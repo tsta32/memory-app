@@ -501,7 +501,7 @@ function saveErrorHistory(records){
   if(!errorHistoryWritable)return false;
   return studyWriteData(ERROR_HISTORY_KEY,JSON.stringify({version:1,records:records||errorHistory}));
 }
-function recordAnswerErrors(cardId,referenceAnswer,actualAnswer,errors){
+function recordAnswerErrors(cardId,referenceAnswer,actualAnswer,errors,analysisCaptured){
   if(!errorHistoryWritable||cardId==null)return false;
   var nextHistory;
   try{nextHistory=JSON.parse(JSON.stringify(errorHistory));}catch(e){return false;}
@@ -514,6 +514,7 @@ function recordAnswerErrors(cardId,referenceAnswer,actualAnswer,errors){
     if(!record){record={id:id,cardId:cardId,errorType:type,referenceAnswer:referenceAnswer,actualAnswer:actualAnswer,count:0,firstAt:0,lastAt:0,occurrences:[]};nextHistory.push(record);}
     var at=Date.now(),event={id:(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():(at+'-'+Math.random().toString(36).slice(2)),at:at,referenceAnswer:referenceAnswer,actualAnswer:actualAnswer,reason:error.reason||''};
     record.occurrences=Array.isArray(record.occurrences)?record.occurrences:[];
+    if(analysisCaptured)event.analysisCaptured=true;
     record.occurrences.push(event);record.count=record.occurrences.length;
     if(!record.firstAt)record.firstAt=at;record.lastAt=at;
     record.actualAnswer=actualAnswer;
@@ -2342,7 +2343,9 @@ on('bizAnswer','keydown',function(e){
 
 function bizSubmitItem(timeUp){
   clearInterval(bizTimer);bizTimer=null;
-  var answer=($('bizAnswer').value||'').trim();
+  var originalAnswer=$('bizAnswer').value||'', answer=originalAnswer.trim(), submittedAt=Date.now();
+  var sourceCardId=bizCurrentSourceCardId, sourceCard=findCard(sourceCardId);
+  var sourceChapter=sourceCard&&chapters.find(function(chapter){return chapter.id===sourceCard.chapterId;});
   $('bizAnswer').disabled=true;$('bizSubmitBtn').style.display='none';
   $('bizLoading').style.display='block';
 
@@ -2363,6 +2366,10 @@ function bizSubmitItem(timeUp){
 
     // 결과 인라인 표시
     var pass=res.pass&&!timeUp;
+    if(!pass&&(typeof res.pass==='boolean'&&res.feedback!=='평가 오류'||timeUp)&&window.MemoryErrorLibrary){
+      window.MemoryErrorLibrary.capture({cardId:sourceCardId,en:typeof res.ideal==='string'&&res.ideal?res.ideal:null,
+        ko:ko,answer:originalAnswer,at:submittedAt,testType:'business',category:sourceChapter?sourceChapter.name:null});
+    }
     var resultHtml='<div style="margin-top:10px;padding:10px 12px;border-radius:var(--r-md);background:var(--surface-2);border:1.5px solid '+(pass?'#34A96E':'#E05555')+';">'+
       '<div style="font-weight:800;color:'+(pass?'#34A96E':'#E05555')+';">'+(timeUp&&!answer?'⏰ 시간 초과':pass?'✅ 합격':'❌ 불합격')+'</div>'+
       '<div style="font-size:12px;color:var(--text-2);margin-top:3px;">'+esc(res.feedback||'')+'</div>'+
@@ -2501,7 +2508,11 @@ function finalizeCorrect(manual){
   }, 150);
 }
 function showDiff(y,a){
-  pendingDiff={y:y,a:a,result:deterministicGrade(a,y,settings.grammarOptions)};updateQuizInspection();var d=diffHL(y,a,settings.grammarOptions);
+  var chapter=findChapter(current.chapterId);
+  pendingDiff={y:y,a:a,at:Date.now(),analysisId:window.MemoryErrorLibrary&&crypto.randomUUID?crypto.randomUUID():null,
+    ko:current.ko,category:chapter?chapter.name:null,
+    result:deterministicGrade(a,y,settings.grammarOptions)};
+  updateQuizInspection();var d=diffHL(y,a,settings.grammarOptions);
   $('diffYour').innerHTML='내 답변: '+(y.trim()?d.y:'(입력 없음)');$('diffAns').innerHTML='모범 답안: '+d.a;
   $('diffYour').style.display='';$('diffAns').style.display='';
   $('diffMessage').textContent=currentIsRetest
@@ -2527,10 +2538,18 @@ function advanceAfterRetestCorrect(){
   var token=++autoAdvanceToken;setTimeout(function(){if(token===autoAdvanceToken)loadNext();},100);
 }
 function handleResultNext(){if(retestCorrectWaiting)advanceAfterRetestCorrect();else confirmWrongAnswer();}
+function captureWrongAttempt(card, decision){
+  if(!window.MemoryErrorLibrary)return false;
+  var type=currentIsRetest?'retest-'+currentRetestStage:
+    practiceMode?'practice':currentIsRetry?'retry':'regular';
+  return window.MemoryErrorLibrary.capture({id:decision.analysisId,cardId:card.id,en:decision.a,ko:decision.ko??null,
+    answer:decision.y,at:decision.at||Date.now(),testType:type,category:decision.category??null});
+}
 function confirmWrongAnswer(){
   if(!current||!pendingDiff||answerSettled)return;
   answerSettled=true;
   advanceInputLockUntil=Date.now()+300;
+  var analysisCaptured=captureWrongAttempt(current,pendingDiff);
   if(currentIsRetest){
     var retestCard=current;pendingDiff=null;$('diffPanel').style.display='none';$('nextBtn').style.display='none';$('markCorrectBtn').style.display='none';$('skipRetestBtn').style.display='none';$('answerInput').disabled=true;
     if(currentRetestStage===2)retestStages[retestCard.id]=1;
@@ -2540,7 +2559,7 @@ function confirmWrongAnswer(){
     updateStats();var retestToken=++autoAdvanceToken;
     setTimeout(function(){if(retestToken===autoAdvanceToken)loadNext();},150);return;
   }
-  var decision=pendingDiff,card=current,historySaved=recordAnswerErrors(card.id,decision.a,decision.y,decision.result.errors);
+  var decision=pendingDiff,card=current,historySaved=recordAnswerErrors(card.id,decision.a,decision.y,decision.result.errors,analysisCaptured);
   pendingDiff=null;$('diffPanel').style.display='none';$('nextBtn').style.display='none';$('answerInput').disabled=true;
   $('koreanText').style.color='var(--danger)';flashCP('var(--danger)',true);playWrongSound();
   streak=0;
@@ -2561,6 +2580,7 @@ function skipRetestCard(){
   answerSettled=true;advanceInputLockUntil=Date.now()+300;
   autoAdvanceToken++;
   var cardId=current.id;
+  captureWrongAttempt(current,pendingDiff);
   pendingDiff=null;$('diffPanel').style.display='none';$('nextBtn').style.display='none';$('skipRetestBtn').style.display='none';$('markCorrectBtn').style.display='none';$('answerInput').disabled=true;
   // Explicit stage-one skip advances this same card without recording another result.
   // Reloading through the common loader clears hints/drafts and checkpoints stage two.
@@ -3422,6 +3442,12 @@ var studyNavigation=performance.getEntriesByType('navigation')[0];
 studyDiagnostic(document.wasDiscarded?'boot-discarded':studyNavigation&&studyNavigation.type==='reload'?'boot-reload':'boot-navigation');
 replayStudyWrites(recoveredStudy);
 loadAll();
+if(window.MemoryErrorLibrary){
+  window.MemoryErrorLibrary.install({history:function(){return errorHistory;},send:function(records){
+    return window.memoryUploadErrorRecords(records);
+  }});
+}
+
 if(window.CardOverrides){
   cardEnvelope=window.CardOverrides.defaults(Object.assign({},cardEnvelope,{cards:cards,nextId:nextCardId}),window.BusinessPriority.items,window.BusinessContexts.isDefault);
   cards=cardEnvelope.cards;saveCards(true);

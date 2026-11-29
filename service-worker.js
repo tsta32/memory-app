@@ -1,15 +1,16 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v89';
+var CACHE_NAME = 'srs-app-v90';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=87',
+  './app.js?v=90',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
   './sync-integrity.js?v=87',
   './chatgpt-refresh-config.js?v=89',
-  './sync-bootstrap.js?v=88',
+  './sync-bootstrap.js?v=90',
+  './error-library.js?v=1',
   './card-overrides.js?v=85',
   './sentence-library.js?v=85',
   './manifest.json',
@@ -54,6 +55,7 @@ self.addEventListener('fetch', function(event) {
     url.pathname.endsWith('/business-priorities.js') ||
     url.pathname.endsWith('/sync-integrity.js') ||
     url.pathname.endsWith('/sync-bootstrap.js') ||
+    url.pathname.endsWith('/error-library.js') ||
     url.pathname.endsWith('/chatgpt-refresh-config.js') ||
     url.pathname.endsWith('/card-overrides.js') ||
     url.pathname.endsWith('/sentence-library.js') ||

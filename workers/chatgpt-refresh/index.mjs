@@ -1,3 +1,5 @@
+import { publishErrors } from './error-library.mjs';
+
 const repository = 'tsta32/memory-app-private';
 const workflow = 'private-sentence-library.yml';
 const apiRoot = 'https://api.github.com/repos/' + repository;
@@ -75,6 +77,26 @@ async function status(token, runId, expectedHash) {
   return { state: 'success', checkedAt: receipt.checkedAt, revision: head.object.sha };
 }
 
+async function privateDestination(token) {
+  const repo = await github(token, '');
+  return repo.full_name === repository && repo.private === true &&
+    repo.visibility === 'private' && repo.default_branch === 'main';
+}
+
+async function readLimited(request, limit) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let bytes = 0, raw = '';
+  for (;;) {
+    const item = await reader.read();
+    if (item.done) return raw + decoder.decode();
+    bytes += item.value.byteLength;
+    if (bytes > limit) { await reader.cancel(); return null; }
+    raw += decoder.decode(item.value, { stream: true });
+  }
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin');
@@ -82,28 +104,34 @@ export default {
     if (request.method === 'OPTIONS') return reply(origin, 204, null);
     if (request.method !== 'POST') return reply(origin, 405, { reason: 'method' });
     const path = new URL(request.url).pathname;
-    if (path !== '/start' && path !== '/status') return reply(origin, 404, { reason: 'path' });
-    if (!env.GITHUB_TOKEN || !validHash(env.REFRESH_KEY_SHA256) || !env.REFRESH_LIMIT) {
+    if (path !== '/start' && path !== '/status' && path !== '/errors') return reply(origin, 404, { reason: 'path' });
+    const token = path === '/errors' ? env.ERROR_LIBRARY_GITHUB_TOKEN : env.GITHUB_TOKEN;
+    if (!token || !validHash(env.REFRESH_KEY_SHA256) || !env.REFRESH_LIMIT) {
       return reply(origin, 503, { reason: 'unconfigured' });
     }
     let stage = 'request';
     try {
       const allowed = await env.REFRESH_LIMIT.limit({ key: path + ':' + (request.headers.get('CF-Connecting-IP') || 'unknown') });
       if (!allowed.success) return reply(origin, 429, { reason: 'limited' });
-      const size = Number(request.headers.get('Content-Length'));
-      if (size > 1024) return reply(origin, 413, { reason: 'invalid-request' });
-      const raw = await request.text();
-      if (raw.length > 1024) return reply(origin, 413, { reason: 'invalid-request' });
+      const limit = path === '/errors' ? 524288 : 1024;
+      if (Number(request.headers.get('Content-Length')) > limit) return reply(origin, 413, { reason: 'invalid-request' });
+      const raw = await readLimited(request, limit);
+      if (raw === null) return reply(origin, 413, { reason: 'invalid-request' });
       let body;
       try { body = JSON.parse(raw); } catch { return reply(origin, 400, { reason: 'invalid-request' }); }
       if (!body || !await authenticate(body.refreshKey, env.REFRESH_KEY_SHA256)) {
         return reply(origin, 401, { reason: 'unauthorized' });
       }
+      if (path === '/errors') {
+        stage = 'error-library';
+        const result = await publishErrors(body.records, (endpoint, options) => github(token, endpoint, options),
+          () => privateDestination(token));
+        return reply(origin, result.status, result.data);
+      }
       if (!validHash(body.snapshotSha256)) return reply(origin, 400, { reason: 'invalid-request' });
       if (path === '/start') {
         stage = 'repository';
-        const repo = await github(env.GITHUB_TOKEN, '');
-        if (repo.full_name !== repository || repo.private !== true || repo.visibility !== 'private' || repo.default_branch !== 'main') {
+        if (!await privateDestination(token)) {
           return reply(origin, 409, { reason: 'destination' });
         }
         stage = 'dispatch';

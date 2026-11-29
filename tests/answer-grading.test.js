@@ -79,7 +79,7 @@ assert.doesNotMatch(source('finalizeCorrect'), /manual\?'retry'/);
 assert.match(app, /currentRetestStage===2\)retestStages\[retestCard\.id\]=1/);
 assert.match(app, /retestPendingAction==='complete'[\s\S]*retestUnresolvedIds=retestUnresolvedIds\.filter/);
 assert.match(app, /on\('markCorrectBtn','click',function\(\)\{if\(!current\|\|currentIsRetest\|\|!pendingDiff\|\|answerSettled\)return;finalizeCorrect\(true\);\}\)/);
-assert.match(app, /function confirmWrongAnswer\(\)[\s\S]*recordAnswerErrors\(card\.id,decision\.a,decision\.y,decision\.result\.errors\)/);
+assert.match(app, /function confirmWrongAnswer\(\)[\s\S]*recordAnswerErrors\(card\.id,decision\.a,decision\.y,decision\.result\.errors,analysisCaptured\)/);
 assert.match(app, /on\('nextBtn','click',handleResultNext\)/);
 assert.match(app, /if\(\$\('nextBtn'\)\.style\.display==='block'\)\{e\.preventDefault\(\);handleResultNext\(\);return;\}/);
 assert.match(app, /retestUnresolvedIds=retestUnresolvedIds\.filter/);
@@ -216,7 +216,7 @@ console.log('Passed terminal retest exclusion and stale queue pruning checks.');
 {
   const elements={};const $=id=>elements[id]||(elements[id]={style:{},textContent:'old answer'});
   let loads=0;
-  const sandbox={ $,currentIsRetest:true,current:{id:1},pendingDiff:{y:'wrong',a:'answer'},answerSettled:false,
+  const sandbox={ $,window:{},currentIsRetest:true,current:{id:1},pendingDiff:{y:'wrong',a:'answer'},answerSettled:false,
     advanceInputLockUntil:0,autoAdvanceToken:0,currentRetestStage:1,retestStages:{1:1,2:1,3:1},
     retestQueue:[2,1,3,1],retestUnresolvedIds:[1,2,3],retestCandidateIds:[1,2,3],retestAbandonedIds:[],
     sessionQueue:[],retryQueue:[],retestCorrectWaiting:false,retestPendingAction:'',
@@ -224,7 +224,7 @@ console.log('Passed terminal retest exclusion and stale queue pruning checks.');
     updateStats(){},loadNext(){loads++;}
   };
   vm.createContext(sandbox);
-  vm.runInContext(['pruneAbandonedRetests','abandonRetestId','skipRetestCard'].map(source).join('\n'),sandbox);
+  vm.runInContext(['pruneAbandonedRetests','abandonRetestId','captureWrongAttempt','skipRetestCard'].map(source).join('\n'),sandbox);
   const history=()=>JSON.stringify([sandbox.sessionDoneCount,sandbox.sessionMissedIds,sandbox.sessionCompletedIds,sandbox.streak]);
   const before=history();
   sandbox.skipRetestCard();

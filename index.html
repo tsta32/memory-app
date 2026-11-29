@@ -402,6 +402,8 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
       <div class="card">
         <button type="button" id="chatgptRefreshButton">ChatGPT용 문장 목록 갱신</button>
         <p class="muted" id="chatgptRefreshStatus" role="status"></p>
+        <button type="button" id="chatgptErrorRefreshButton">ChatGPT용 오답 기록 갱신</button>
+        <p class="muted" id="chatgptErrorRefreshStatus" role="status">갱신 대기</p>
       </div>
       <div class="card" id="memory-sync-diagnostic-settings" style="margin-bottom:12px;"><p class="muted" id="memory-sync-status" aria-live="polite"></p></div>
       <div class="card" style="margin-bottom:12px;">
@@ -862,6 +864,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sentence-library.js?v=85"></script>
 <script src="sync-integrity.js?v=87"></script>
 <script src="chatgpt-refresh-config.js?v=89"></script>
-<script src="sync-bootstrap.js?v=88"></script>
+<script src="error-library.js?v=1"></script>
+<script src="sync-bootstrap.js?v=90"></script>
 </body>
 </html>

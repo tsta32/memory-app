@@ -236,7 +236,7 @@ function installStorageHooks(){
   Storage.prototype.removeItem=function(k){oldRemove.call(this,k);if(DATA_KEYS.indexOf(String(k))!==-1)pushLocal(String(k));};
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=87';
+  var s=document.createElement('script');s.src='app.js?v=90';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }
@@ -341,6 +341,21 @@ function hasSettledSync(){
   return !localDirty&&!dirtyKeys.size&&!readLocal(DIRTY_KEY,[]).length&&
     syncStatus.result==='ok'&&!!syncStatus.lastSuccessAt;
 }
+window.memoryUploadErrorRecords=async function(records){
+  if(!syncCode||studyProtected())throw Error('sync');
+  var origin=window.MemoryChatGPTRefreshOrigin;
+  var url=new URL(origin);
+  if(url.protocol!=='https:'||url.origin!==origin)throw Error('configuration');
+  var bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('memory-app:chatgpt-refresh:v1:'+syncCode));
+  var refreshKey=Array.from(new Uint8Array(bytes),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
+  var response=await fetch(origin+'/errors',{
+    method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',redirect:'error',
+    body:JSON.stringify({refreshKey:refreshKey,records:records}),
+    signal:AbortSignal.timeout?AbortSignal.timeout(60000):undefined
+  });
+  if(!response.ok)throw Error('upload');
+  return response.json();
+};
 function installChatGPTRefresh(){
   var button=document.getElementById('chatgptRefreshButton'),status=document.getElementById('chatgptRefreshStatus');
   if(!button||!status)return;
