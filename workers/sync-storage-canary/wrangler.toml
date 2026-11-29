@@ -1,0 +1,13 @@
+name = "memory-sync-storage-canary"
+main = "index.mjs"
+compatibility_date = "2025-03-01"
+workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "TEST_PROFILES"
+class_name = "TestProfile"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TestProfile"]
