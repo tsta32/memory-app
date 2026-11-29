@@ -22,9 +22,11 @@ async function open(browser,{server,offline=false,viewport,userAgent,relay}={}){
    if(state.offline)return route.fulfill({status:503,json:{error:'offline fixture'}});
    const body=route.request().postDataJSON();
    if(body.action==='get'){
-    return route.fulfill({json:{data:copy(server.data)}});
+    server.onRead?.();
+    return route.fulfill({json:{data:copy(server.data)},headers:server.capacityHeaders});
    }
    if(body.action!=='set')return route.abort();
+   if(server.rejectCapacity)return route.fulfill({status:413,json:{error:'Data too large'}});
    server.data=copy(body.data);
    if(server.afterWrite)await server.afterWrite();
    return route.fulfill({json:{ok:true}});
@@ -376,4 +378,43 @@ test('ChatGPT refresh flushes first, verifies on demand, and retains last succes
   await expect(status).toContainText('Worker 저장 또는 기기 일치');
   expect(calls.map(c=>c.path)).toEqual(['/start','/status','/start','/status']);
  }finally{await app.context.close();}
+});
+
+test('storage capacity checks Worker only in settings and reports thresholds and write failure',async({browser})=>{
+ const server=mockServer(),device=await open(browser,{server});
+ const {page}=device;
+ try{
+  await flush(page);
+  let reads=0;
+  server.onRead=()=>{reads++;};
+  const base=JSON.stringify(server.data).length;
+  server.capacityHeaders={'x-memory-sync-max-chars':String(Math.ceil(base/.85)),
+    'x-memory-sync-max-bytes':'8388608',
+    'access-control-expose-headers':'X-Memory-Sync-Max-Chars, X-Memory-Sync-Max-Bytes'};
+  await page.locator('#tabSettings').click();
+  await expect(page.locator('#syncCapacityTotal')).toContainText('주의 · Worker 저장본');
+  await expect(page.locator('#syncCapacityItems li')).toHaveCount(7);
+  await expect(page.locator('#syncCapacityLocal')).toContainText('추정');
+  const counted=reads;
+  await page.locator('#tabQuiz').click();
+  await page.locator('#practiceBtn').click();
+  await expect(page.locator('#answerInput')).toBeVisible();
+  await page.evaluate(()=>memoryShowStorageCapacity());
+  expect(reads).toBe(counted);
+  await page.locator('#cancelSessionBtn').click();
+  await page.locator('#cancelModalConfirm').click();
+  server.capacityHeaders['x-memory-sync-max-chars']=String(Math.ceil(base/.95));
+  await page.locator('#tabSettings').click();
+  await expect(page.locator('#syncCapacityTotal')).toContainText('경고 · Worker 저장본');
+  server.rejectCapacity=true;
+  await page.evaluate(()=>localStorage.setItem('srs_notes_v1','{"new":"fixture"}'));
+  expect((await page.evaluate(()=>memorySyncFlush())).ok).toBe(false);
+  await expect(page.locator('#memory-sync-status')).toContainText('Worker 용량 한도');
+  await page.evaluate(()=>{
+    memoryReportStorageFailure(new DOMException('fixture','QuotaExceededError'));
+    return memoryShowStorageCapacity();
+  });
+  await expect(page.locator('#syncCapacityLocal')).toContainText('저장 공간 부족');
+  await expect(page.locator('#syncCapacityTotal')).toContainText('저장에 실패');
+ }finally{await device.context.close();}
 });

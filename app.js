@@ -305,7 +305,7 @@ function studyWriteData(key,value){
     else studyWrites[key].after=value;
     return true;
   }
-  try{localStorage.setItem(key,value);return true;}catch(e){return false;}
+  try{localStorage.setItem(key,value);return true;}catch(e){window.memoryReportStorageFailure?.(e);return false;}
 }
 function studyState(){return {
   sessionQueue:sessionQueue,sessionUniqueIds:sessionUniqueIds,sessionDoneCount:sessionDoneCount,streak:streak,
@@ -326,7 +326,7 @@ function studyUI(){
 function writeStudyCheckpoint(){
   var record={version:1,id:studyId,revision:Math.max(Date.now(),studyRevision+1),status:studyEnded?'ended':'active',state:studyEnded?null:studyState(),ui:studyEnded?null:studyUI(),writes:studyWrites};
   studyRevision=record.revision;var raw=JSON.stringify(record),localOK=false,tabOK=false;
-  try{localStorage.setItem(STUDY_KEY,raw);localOK=true;}catch(e){}
+  try{localStorage.setItem(STUDY_KEY,raw);localOK=true;}catch(e){window.memoryReportStorageFailure?.(e);}
   try{sessionStorage.setItem(STUDY_KEY,raw);tabOK=true;}catch(e){}
   var status=$('studyRecoveryStatus');
   if(status)status.textContent=localOK?'':tabOK?'기기 저장 공간을 확인해 주세요. 현재 탭에 학습 상태를 임시 보관하고 있습니다.':'학습 상태를 저장하지 못했습니다. 이 화면을 닫기 전에 저장 공간을 확인해 주세요.';
@@ -337,7 +337,7 @@ function persistStudySession(){
   if(!writeStudyCheckpoint())return;
   var changed=false;
   Object.keys(studyWrites).forEach(function(key){
-    try{localStorage.setItem(key,studyWrites[key].after);delete studyWrites[key];changed=true;}catch(e){}
+    try{localStorage.setItem(key,studyWrites[key].after);delete studyWrites[key];changed=true;}catch(e){window.memoryReportStorageFailure?.(e);}
   });
   if(changed)writeStudyCheckpoint();
   if(Object.keys(studyWrites).length&&$('studyRecoveryStatus'))$('studyRecoveryStatus').textContent='일부 학습 기록의 저장을 재시도하고 있습니다. 현재 진행 상태는 복원용으로 보관했습니다.';
@@ -1631,6 +1631,7 @@ function renderSettingsPane(){
   $('ratioValue').textContent=settings.newCardRatio+'문제당 1개';renderChapterManager();
   renderGrammarOptions();renderGrammarErrorStats();renderEssentialCoverage();
   loadApiKeyUI();
+  window.memoryShowStorageCapacity?.();
 }
 function renderEssentialCoverage(){
   var api=window.BusinessPriority;if(!api)return;

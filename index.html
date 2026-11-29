@@ -405,6 +405,13 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
         <button type="button" id="chatgptErrorRefreshButton">ChatGPT용 오답 기록 갱신</button>
         <p class="muted" id="chatgptErrorRefreshStatus" role="status">갱신 대기</p>
       </div>
+      <div class="card" aria-labelledby="syncCapacityHeading">
+        <h2 id="syncCapacityHeading" style="font-size:15px;">동기화 저장 용량</h2>
+        <p class="muted" id="syncCapacityTotal" role="status" style="white-space:pre-line;"></p>
+        <ul class="muted" id="syncCapacityItems"></ul>
+        <p class="muted">항목 크기는 UTF-8 원본, 비율은 JSON으로 저장할 때 전체에서 차지하는 비중입니다.</p>
+        <p class="muted" id="syncCapacityLocal" style="white-space:pre-line;"></p>
+      </div>
       <div class="card" id="memory-sync-diagnostic-settings" style="margin-bottom:12px;"><p class="muted" id="memory-sync-status" aria-live="polite"></p></div>
       <div class="card" style="margin-bottom:12px;">
         <h2 style="font-size:15px;margin-bottom:10px;">💾 데이터 백업 / 복원</h2>
@@ -865,6 +872,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-integrity.js?v=87"></script>
 <script src="chatgpt-refresh-config.js?v=89"></script>
 <script src="error-library.js?v=2"></script>
-<script src="sync-bootstrap.js?v=92"></script>
+<script src="storage-capacity.js?v=1"></script>
+<script src="sync-bootstrap.js?v=93"></script>
 </body>
 </html>

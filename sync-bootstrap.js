@@ -12,12 +12,13 @@ function showSyncStatus(){
   var labels={pending:'저장 대기',ok:'동기화 성공',error:'동기화 실패 · 재시도 대기'};
   node.textContent=(labels[syncStatus.result]||'아직 동기화하지 않음')+
     (syncStatus.lastSuccessAt?' · 마지막 성공 '+new Date(syncStatus.lastSuccessAt).toLocaleString():'')+
+    (syncStatus.capacityFailed?' · Worker 용량 한도로 저장하지 못했습니다.':'')+
     (syncStatus.result==='error'&&syncStatus.lastAttemptAt?' · 실패 시각 '+new Date(syncStatus.lastAttemptAt).toLocaleString():'');
 }
 function setSyncStatus(result){
   syncStatus.result=result;
   syncStatus.lastAttemptAt=new Date().toISOString();
-  if(result==='ok')syncStatus.lastSuccessAt=syncStatus.lastAttemptAt;
+  if(result==='ok'){syncStatus.lastSuccessAt=syncStatus.lastAttemptAt;delete syncStatus.capacityFailed;}
   try{localStorage.setItem(STATUS_KEY,JSON.stringify(syncStatus));}catch(e){}
   showSyncStatus();
 }
@@ -144,11 +145,15 @@ function mergeSnapshots(local,remote,preferLocal,unionRecords,localKeys){
   if(lh||rh){var merged=mergeHistory(lh,rh);if(merged)out.srs_error_history_v1=merged;}
   return out;
 }
-function request(action,data){
+function request(action,data,observeHeaders){
   var payload={action:action,code:syncCode};
   if(action==='set')payload.data=data;
   return fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined})
-    .then(function(r){return r.json().then(function(j){if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j;});});
+    .then(function(r){
+      if(action==='set'&&r.status===413)throw Object.assign(Error('Worker 저장 한도를 초과했습니다.'),{capacityFailed:true});
+      if(observeHeaders)observeHeaders(r.headers);
+      return r.json().then(function(j){if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j;});
+    });
 }
 async function addUploadEvidence(data){
   try{
@@ -196,11 +201,12 @@ function scheduleSyncRetry(delay){
     pushTimer=null;
     if(studyProtected())return;
     enqueueSyncWrite().then(function(result){if(result.dirty)scheduleSyncRetry(250);}).catch(function(e){
-      localDirty=true;retrySync();
+      localDirty=true;retrySync(e);
     });
   },delay);
 }
-function retrySync(){
+function retrySync(error){
+  if(error?.capacityFailed)syncStatus.capacityFailed=true;
   setSyncStatus('error');scheduleSyncRetry(retryDelay);retryDelay=Math.min(60000,retryDelay*2);
 }
 function pushLocal(key){
@@ -221,7 +227,7 @@ window.memorySyncFlush=function(){
   function flushUntilClean(){return enqueueSyncWrite().then(function(result){return result.dirty?flushUntilClean():{ok:true};});}
   return flushUntilClean().catch(function(e){
     console.warn('[Memory sync] Explicit save failed.',e);
-    localDirty=true;retrySync();
+    localDirty=true;retrySync(e);
     return {ok:false,error:e};
   });
 };
@@ -229,14 +235,14 @@ function installStorageHooks(){
   var oldSet=Storage.prototype.setItem;
   Storage.prototype.setItem=function(k,v){
     var tracked=DATA_KEYS.indexOf(String(k))!==-1,previous=tracked?this.getItem(k):null;
-    oldSet.call(this,k,v);
+    try{oldSet.call(this,k,v);}catch(e){window.memoryReportStorageFailure(e);throw e;}
     if(tracked&&previous!==String(v))pushLocal(String(k));
   };
   var oldRemove=Storage.prototype.removeItem;
   Storage.prototype.removeItem=function(k){oldRemove.call(this,k);if(DATA_KEYS.indexOf(String(k))!==-1)pushLocal(String(k));};
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=92';
+  var s=document.createElement('script');s.src='app.js?v=93';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }
@@ -545,6 +551,59 @@ function installSyncDiagnostics(){
     }finally{check.disabled=false;}
   });
 }
+var localCapacityFailure=false,capacityReadInFlight=false;
+window.memoryReportStorageFailure=function(error){
+  if(error?.name==='QuotaExceededError')localCapacityFailure=true;
+};
+window.memoryShowStorageCapacity=async function(){
+  var capacity=window.MemoryStorageCapacity;
+  var totalNode=document.getElementById('syncCapacityTotal');
+  var itemNode=document.getElementById('syncCapacityItems');
+  var localNode=document.getElementById('syncCapacityLocal');
+  if(!capacity||!totalNode||studyProtected()||capacityReadInFlight)return;
+  var number=value=>new Intl.NumberFormat('ko-KR').format(value);
+  var size=value=>number(value)+' B';
+  var percent=ratio=>new Intl.NumberFormat('ko-KR',{style:'percent',maximumFractionDigits:1}).format(ratio);
+  var flagged=ratio=>{var label=capacity.warning(ratio);return label?label+' · ':'';};
+  try{
+    var local=capacity.local(localStorage);
+    localNode.textContent='localStorage 추정 · '+flagged(local.ratio)+'사용 '+size(local.bytes)+
+      ' · 여유 '+size(local.remaining)+' · '+percent(local.ratio)+'\n'+
+      'UTF-16 환산, 5 MiB 기준. 실제 브라우저 한도와 다를 수 있습니다.'+
+      (localCapacityFailure?'\n경고 · 이 탭에서 브라우저 저장 공간 부족이 발생했습니다.':'');
+  }catch(e){localNode.textContent='localStorage 사용량을 읽을 수 없습니다.';}
+  function show(data,limit,worker){
+    var measured=capacity.snapshot(data,DATA_KEYS),ratio=capacity.utilization(measured,limit);
+    totalNode.textContent=flagged(ratio)+(worker?'Worker 저장본':'이 기기의 동기화 항목')+
+      ' · '+size(measured.bytes)+' · '+number(measured.chars)+'자\n'+
+      'Worker 한도 '+number(limit.chars)+'자'+(limit.bytes?' / '+size(limit.bytes):'')+
+      (limit.advertised?'':' (기존 기준)')+' · 사용률 '+percent(ratio)+
+      (syncStatus.capacityFailed?'\n경고 · 최근 Worker 용량 초과로 저장에 실패했습니다.':'');
+    itemNode.replaceChildren();
+    measured.entries.forEach(function(entry,index){
+      var labels=['카드·학습 기록','범주','설정','노트','학습 추이','실전 테스트','기존 오답 이력'];
+      var row=document.createElement('li');
+      row.textContent=labels[index]+' · '+(entry.bytes===null?'저장 항목 없음':
+        size(entry.bytes)+' · 전체 기여 '+percent(entry.share));
+      itemNode.appendChild(row);
+    });
+  }
+  if(!syncCode){show(snapshot(),capacity.limits(),false);return;}
+  capacityReadInFlight=true;
+  totalNode.textContent='Worker 저장 용량 확인 중…';
+  itemNode.replaceChildren();
+  try{
+    var limit;
+    var response=await request('get',undefined,function(headers){limit=capacity.limits(headers);});
+    if(studyProtected())return;
+    if(response.data&&typeof response.data==='object')show(response.data,limit,true);
+    else{show(snapshot(),limit,false);totalNode.textContent+='\nWorker에 저장된 스냅샷이 없습니다.';}
+  }catch(e){
+    if(studyProtected())return;
+    show(snapshot(),capacity.limits(),false);
+    totalNode.textContent+='\nWorker 저장본과 현재 한도를 확인하지 못했습니다.';
+  }finally{capacityReadInFlight=false;}
+};
 function installSyncSettings(){installSyncDiagnostics();installChatGPTRefresh();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installSyncSettings,{once:true});else installSyncSettings();
 
