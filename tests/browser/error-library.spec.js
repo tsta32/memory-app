@@ -172,3 +172,40 @@ test('a local storage failure is visible and never blocks advancement', async ({
   await expect(page.locator('#chatgptErrorRefreshStatus')).toContainText('오답 저장 실패 기록');
   await expect(page.locator('#chatgptErrorRefreshStatus')).toContainText('미반영 3건');
 });
+
+test('backup download and restore preserve IndexedDB records without overwriting existing answers', async ({ page, browser }) => {
+  const confirmed = { id:'11111111-1111-4111-8111-111111111111', cardId:42001, en:'I am ready.',
+    ko:'준비됐습니다.', answer:'  I ready.  ', at:1750000000000, testType:'practice', category:'일반 업무', pending:0 };
+  const queued = { ...confirmed, id:'22222222-2222-4222-8222-222222222222', answer:'Still learning.',
+    at:1750000001000, pending:1 };
+  const archive = { version:1, records:[confirmed,queued], lastSuccess:'2026-10-31T00:00:00.000Z' };
+  await localApp(page);
+  await page.evaluate(data => MemoryErrorLibrary.restore(data), archive);
+  await page.locator('#tabSettings').click();
+  const [download] = await Promise.all([page.waitForEvent('download'),page.locator('#backupBtn').click()]);
+  const path = await download.path();
+
+  const device = await browser.newContext();
+  try {
+    const receiver = await device.newPage();
+    await localApp(receiver);
+    receiver.once('dialog', dialog => dialog.accept());
+    await receiver.locator('#restoreFile').setInputFiles(path);
+    await expect(receiver.locator('#memory-sync-local')).toBeVisible();
+    await receiver.locator('#memory-sync-local').click();
+    await expect(receiver.locator('#practiceBtn')).toBeVisible();
+    await receiver.evaluate(data => MemoryErrorLibrary.restore(data), archive);
+    expect(await receiver.evaluate(() => MemoryErrorLibrary.backup())).toEqual(archive);
+
+    const conflict = { ...confirmed, answer:'Different answer' };
+    const additional = { ...queued, id:'33333333-3333-4333-8333-333333333333' };
+    const accepted = await receiver.evaluate(async records => {
+      try { await MemoryErrorLibrary.restore({ version:1, records }); return true; }
+      catch { return false; }
+    }, [additional, conflict]);
+    expect(accepted).toBe(false);
+    expect(await receiver.evaluate(() => MemoryErrorLibrary.backup())).toEqual(archive);
+  } finally {
+    await device.close();
+  }
+});

@@ -105,7 +105,7 @@ export default {
     if (request.method !== 'POST') return reply(origin, 405, { reason: 'method' });
     const path = new URL(request.url).pathname;
     if (path !== '/start' && path !== '/status' && path !== '/errors') return reply(origin, 404, { reason: 'path' });
-    const token = path === '/errors' ? env.ERROR_LIBRARY_GITHUB_TOKEN : env.GITHUB_TOKEN;
+    const token = path === '/errors' ? env.ERROR_LIBRARY_GITHUB_TOKEN || env.GITHUB_TOKEN : env.GITHUB_TOKEN;
     if (!token || !validHash(env.REFRESH_KEY_SHA256) || !env.REFRESH_LIMIT) {
       return reply(origin, 503, { reason: 'unconfigured' });
     }

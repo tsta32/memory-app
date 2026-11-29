@@ -78,9 +78,9 @@
     const distinct = new Set();
     let batch = [];
     for (const group of history) {
-      if (typeof group?.cardId !== 'number' || !Number.isSafeInteger(group.cardId)) continue;
+      if (typeof group?.cardId !== 'number' || !Number.isSafeInteger(group.cardId) || group.cardId <= 0) continue;
       for (const item of Array.isArray(group.occurrences) ? group.occurrences : []) {
-        if (!item || item.analysisCaptured || !Number.isFinite(item.at) || item.at <= 0 ||
+        if (!item || item.analysisCaptured || !Number.isSafeInteger(item.at) || item.at <= 0 || item.at > 8640000000000000 ||
             typeof item.referenceAnswer !== 'string' || typeof item.actualAnswer !== 'string') continue;
         const occurrence = JSON.stringify([group.cardId, item.at, item.referenceAnswer, item.actualAnswer]);
         if (distinct.has(occurrence)) continue;
@@ -135,6 +135,75 @@
     });
   }
 
+  async function retryStorage() {
+    if (!failures.length) return;
+    const retry = failures.slice();
+    await add(retry);
+    failures = failures.filter(record => !retry.includes(record));
+  }
+
+  async function backup() {
+    await retryStorage();
+    return transaction(['records', 'metadata'], 'readonly', tx => {
+      const records = tx.objectStore('records').getAll();
+      const last = tx.objectStore('metadata').get('lastSuccess');
+      return () => ({ version: 1, records: records.result, lastSuccess: last.result ?? null });
+    });
+  }
+
+  const recordFields = ['id', 'cardId', 'en', 'ko', 'answer', 'at', 'testType', 'category', 'pending'];
+  const idPattern = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|legacy-[0-9a-f]{64})$/;
+  const testTypes = ['regular', 'retry', 'practice', 'retest-1', 'retest-2', 'business'];
+
+  function validBackupRecord(record) {
+    return record && Object.keys(record).length === recordFields.length &&
+      recordFields.every(field => Object.hasOwn(record, field)) &&
+      typeof record.id === 'string' && idPattern.test(record.id) &&
+      (record.cardId === null || Number.isSafeInteger(record.cardId) && record.cardId > 0) &&
+      Number.isSafeInteger(record.at) && record.at > 0 && record.at <= 8640000000000000 &&
+      typeof record.answer === 'string' &&
+      ['en', 'ko', 'category'].every(field => record[field] === null || typeof record[field] === 'string') &&
+      (record.testType === null || testTypes.includes(record.testType)) &&
+      (record.pending === 0 || record.pending === 1);
+  }
+
+  function restore(payload) {
+    if (!payload || payload.version !== 1 || !Array.isArray(payload.records) ||
+        Object.keys(payload).some(key => !['version', 'records', 'lastSuccess'].includes(key)) ||
+        !payload.records.every(validBackupRecord) ||
+        new Set(payload.records.map(record => record.id)).size !== payload.records.length ||
+        (payload.lastSuccess != null &&
+          (typeof payload.lastSuccess !== 'string' || !Number.isFinite(Date.parse(payload.lastSuccess))))) {
+      throw Error('오답 보관소 백업 형식이 올바르지 않습니다.');
+    }
+
+    return transaction(['records', 'metadata'], 'readwrite', tx => {
+      const store = tx.objectStore('records');
+      const metadata = tx.objectStore('metadata');
+      for (const record of payload.records) {
+        const request = store.get(record.id);
+        request.onsuccess = () => {
+          const current = request.result;
+          if (current && recordFields.some(field => field !== 'pending' && current[field] !== record[field])) {
+            tx.abort();
+            return;
+          }
+          if (!current) store.add(record);
+          else if (current.pending && !record.pending) store.put({ ...current, pending: 0 });
+        };
+      }
+      if (payload.lastSuccess) {
+        const request = metadata.get('lastSuccess');
+        request.onsuccess = () => {
+          if (!request.result || Date.parse(request.result) < Date.parse(payload.lastSuccess)) {
+            metadata.put(payload.lastSuccess, 'lastSuccess');
+          }
+        };
+      }
+      return () => undefined;
+    });
+  }
+
   function install({ history, send }) {
     const button = document.getElementById('chatgptErrorRefreshButton');
     const status = document.getElementById('chatgptErrorRefreshStatus');
@@ -153,11 +222,7 @@
     }
 
     async function prepare() {
-      if (failures.length) {
-        const retry = failures.slice();
-        await add(retry);
-        failures = failures.slice(retry.length);
-      }
+      await retryStorage();
       await migrate(history());
     }
 
@@ -201,5 +266,5 @@
     });
   }
 
-  root.MemoryErrorLibrary = { capture, install };
+  root.MemoryErrorLibrary = { capture, install, backup, restore };
 })(window);

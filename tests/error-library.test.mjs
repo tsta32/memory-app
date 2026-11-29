@@ -113,6 +113,14 @@ test('relay requires authentication, checks private visibility and bounds upload
     };
     assert.equal((await send({ refreshKey: key, records: [record()] })).status, 409);
     assert.equal(calls, 1);
+    delete env.ERROR_LIBRARY_GITHUB_TOKEN;
+    env.GITHUB_TOKEN = 'existing-fixture';
+    globalThis.fetch = async (url,options) => {
+      assert.equal(options.headers.Authorization, 'Bearer existing-fixture');
+      assert.equal(url, 'https://api.github.com/repos/tsta32/memory-app-private');
+      return Response.json({ private: false });
+    };
+    assert.equal((await send({ refreshKey:key, records:[record()] })).status, 409);
   } finally {
     globalThis.fetch = original;
   }

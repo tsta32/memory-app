@@ -65,7 +65,9 @@ The app adds one immutable attempt to IndexedDB after the learner confirms an
 incorrect study answer or skips an incorrect retest. A manually corrected
 answer does not count as an error. The business test uses its existing grading
 result and the original input. There are no extra grading calls. IndexedDB is
-outside the learning Worker snapshot and the app's legacy backup format.
+outside the learning Worker snapshot. App backup files include the error archive,
+pending flags and last successful refresh. Restore merges by ID, and a conflicting
+ID aborts that archive restore without replacing stored answers.
 Closing the browser after a transaction completes preserves the local record.
 Clearing browser site data removes the local copy.
 
@@ -81,10 +83,17 @@ before. It has no explicit retention cap, and the settings screen shows only
 the most recent 20 groups. The existing business history caps saved sessions
 at 100.
 
-For a separately approved deployment, set `ERROR_LIBRARY_GITHUB_TOKEN` on
-this relay using a fine-grained token scoped only to
-`tsta32/memory-app-private` with **Contents: Read and write**. Keep the existing
-`GITHUB_TOKEN` for catalog dispatch and readback. The browser derives the same
+Deploy the updated bundle to the existing `memory-app-chatgpt-refresh`
+Worker. The `/errors` route uses `ERROR_LIBRARY_GITHUB_TOKEN` when already set,
+or the existing `GITHUB_TOKEN` otherwise. No additional Cloudflare Worker,
+binding or Secret is needed when reusing a suitable token. The reused GitHub
+token must be fine-grained and limited to `tsta32/memory-app-private`. Its existing
+**Actions: Read and write** permission is used by the sentence refresh.
+Appending error records also requires **Contents: Read and write**. If the
+existing token has only Contents read, a suitably authorized user can update
+that permission on the same repository-scoped token and approve the extra
+write access. Do not broaden a token that is scoped to other repositories.
+The browser derives the same
 refresh credential as the catalog button, and the relay shares the origin
 allowlist and rate limiter with a distinct route key. Keep production request
 body logging off. The relay logs no answer text or credentials and returns
@@ -101,7 +110,15 @@ content matches. A response lost after a commit can be safely retried. Each
 batch is limited to 16 records and 512 KiB on the wire. A batch conflict or rate
 limit leaves the local queue available for another manual attempt. The repo
 must allow non-forced direct updates of the private archive branch by the
-dedicated token. Review this before deploying.
+token. Review this before deploying.
+
+For a manual dashboard release, bundle this directory with
+`wrangler deploy --dry-run --outdir <folder> --config workers/chatgpt-refresh/wrangler.toml`.
+Replace the existing relay's entry module with the generated JavaScript and
+deploy that Worker version while keeping its current bindings and secrets.
+Verify the existing sentence refresh and synthetic error upload before
+publishing the app assets. If the relay must be rolled back, return to its
+previous version. Pending local records remain queued for a later refresh.
 
 After approval, verify the upload against the private repository with
 synthetic answers before uploading a device's real records. For analysis at

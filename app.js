@@ -2816,7 +2816,14 @@ on('templatePatchExport','click',function(){
     status.textContent='내보내기 완료 · GitHub 미반영 (인증된 로컬 반영 필요)';
   }catch(e){status.textContent='내보내기 실패 · '+e.message+' · 앱 수정 데이터는 유지됩니다.';}
 });
-on('backupBtn','click',function(){
+on('backupBtn','click',async function(){
+  var status=$('backupStatus'),archive;
+  try{
+    archive=await window.MemoryErrorLibrary.backup();
+  }catch(e){
+    status.textContent='오답 보관소를 읽지 못했습니다.';
+    if(!confirm('오답 보관소를 제외하고 기존 학습 데이터만 백업할까요?'))return;
+  }
   var currentSettingsRaw=localStorage.getItem(SETTINGS_KEY);
   var settingsForBackup=buildSettingsObject(currentSettingsRaw);
   var data={
@@ -2829,18 +2836,16 @@ on('backupBtn','click',function(){
     errorHistory: localStorage.getItem(ERROR_HISTORY_KEY),
     exported: new Date().toLocaleString('ko-KR')
   };
-  var json=JSON.stringify(data, null, 2);
-  var blob=new Blob([json], {type:'application/json'});
-  var url=URL.createObjectURL(blob);
-  var a=document.createElement('a');
+  if(archive)data.errorLibrary=archive;
+  var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  var url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date();
   a.href=url;
-  var d=new Date();
   a.download='memory-backup-'+d.getFullYear()+('0'+(d.getMonth()+1)).slice(-2)+('0'+d.getDate()).slice(-2)+'.json';
   a.click();
   URL.revokeObjectURL(url);
-  $('backupStatus').textContent='✓ 백업 파일이 다운로드됐어요';
-  $('backupStatus').style.color='var(--success-text)';
-  setTimeout(function(){$('backupStatus').textContent='';},3000);
+  status.textContent=archive?'✓ 백업 파일이 다운로드됐어요':'기존 학습 데이터 백업 완료 · 오답 보관소 제외';
+  status.style.color=archive?'var(--success-text)':'var(--warning)';
+  setTimeout(function(){status.textContent='';},3000);
 });
 
 on('restoreBtn','click',function(){
@@ -2851,7 +2856,7 @@ on('restoreBtn','click',function(){
 $('restoreFile').addEventListener('change',function(e){
   var file=e.target.files[0];if(!file)return;
   var reader=new FileReader();
-  reader.onload=function(ev){
+  reader.onload=async function(ev){
     if(quizIsActive()){studyDiagnostic('deferred-backup-restore');return;}
     try{
       var data=JSON.parse(ev.target.result);
@@ -2860,6 +2865,9 @@ $('restoreFile').addEventListener('change',function(e){
         $('backupStatus').style.color='var(--danger-text)';return;
       }
       if(!confirm('현재 데이터가 백업 파일로 교체됩니다. 계속할까요?'))return;
+      if(data.errorHistory&&JSON.parse(data.errorHistory)?.version===2)throw Error('요약 형식의 오답 이력은 이 버전에서 복원할 수 없습니다.');
+      if(Object.hasOwn(data,'errorLibrary'))await window.MemoryErrorLibrary.restore(data.errorLibrary);
+      if(quizIsActive())return;
       if(data.cards)    localStorage.setItem(CARDS_KEY,    data.cards);
       if(data.chapters) localStorage.setItem(CHAPTERS_KEY, data.chapters);
       if(data.settings) localStorage.setItem(SETTINGS_KEY, mergeRestoredSettings(data.settings,localStorage.getItem(SETTINGS_KEY))||data.settings);
