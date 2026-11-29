@@ -1,16 +1,21 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v89';
+var CACHE_NAME = 'srs-app-v96';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=87',
+  './app.js?v=94',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
   './sync-integrity.js?v=87',
   './chatgpt-refresh-config.js?v=89',
-  './sync-bootstrap.js?v=88',
-  './card-overrides.js?v=85',
+  './sync-retry.js?v=1',
+  './sync-delta.js?v=3',
+  './sync-merge.js?v=1',
+  './sync-bootstrap.js?v=96',
+  './storage-capacity.js?v=1',
+  './error-library.js?v=2',
+  './card-overrides.js?v=94',
   './sentence-library.js?v=85',
   './manifest.json',
   './icons/icon-192.png',
@@ -53,7 +58,9 @@ self.addEventListener('fetch', function(event) {
     url.pathname.endsWith('/business-contexts.js') ||
     url.pathname.endsWith('/business-priorities.js') ||
     url.pathname.endsWith('/sync-integrity.js') ||
-    url.pathname.endsWith('/sync-bootstrap.js') ||
+    url.pathname.endsWith('/sync-retry.js') || url.pathname.endsWith('/sync-delta.js') || url.pathname.endsWith('/sync-merge.js') || url.pathname.endsWith('/sync-bootstrap.js') ||
+    url.pathname.endsWith('/storage-capacity.js') ||
+    url.pathname.endsWith('/error-library.js') ||
     url.pathname.endsWith('/chatgpt-refresh-config.js') ||
     url.pathname.endsWith('/card-overrides.js') ||
     url.pathname.endsWith('/sentence-library.js') ||

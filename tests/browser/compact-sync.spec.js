@@ -1,0 +1,180 @@
+const { test, expect } = require('@playwright/test');
+const { prepare } = require('../../scripts/prepare-compact-sync.cjs');
+const { pack } = require('../../sync-delta');
+const { keys } = require('../../sync-integrity');
+
+const generation = '00000000-0000-4000-8000-000000000000';
+const devices = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+const code = 'compact_browser_fixture';
+
+for (const mode of ['compact','delta']) test(mode+' browser profiles use separate slots and reject legacy restores', async ({ browser, baseURL }) => {
+  const legacy = {
+    srs_cards_v2: JSON.stringify({ nextId: 24, cards: [{ id: 23, en: 'I am ready.', ko: '준비됐습니다.',
+      context: '준비 상태', chapterId: 8, stage: 2, dueAt: 123, ngCount: 1, lastTestedAt: 8, everAnswered: true }] }),
+    srs_chapters_v1: '{"chapters":[{"id":8,"name":"Fixture"}],"nextId":9}',
+    srs_settings_v1: '{"volume":0}',
+    srs_notes_v1: '{}',
+    srs_trends_v1: '[]',
+    srs_biz_sessions_v1: '[]',
+    srs_error_history_v1: '{"version":1,"records":[]}',
+    __memorySyncSnapshotV1: { version: 1, keys: keys.slice().sort() },
+  };
+  const { slots, config } = prepare(legacy, generation, devices);
+  const { default: worker } = await import('../../workers/toeic-cloud-sync/worker.mjs');
+  const stored = new Map([
+    ['compact:' + code, JSON.stringify(config)],
+    ...slots.map(slot => [`compact:${code}:${generation}:${slot.slot}`, JSON.stringify(slot)]),
+  ]);
+  const metadata=new Map();
+  if(mode==='delta'){
+    const {refs,blocks}=await pack(slots[0].data);
+    const prefix=`delta:${code}:${generation}`;
+    stored.set('compact:'+code,JSON.stringify({...config,mode}));
+    for(const [hash,bytes] of blocks) stored.set(prefix+':block:'+hash,Buffer.from(bytes));
+    for(const slot of [0,1]){
+      const key=prefix+':slot:'+slot;
+      stored.set(key,JSON.stringify({slot,sequence:0,revisions:{},refs}));
+      metadata.set(key,{sequence:0});
+    }
+  }
+  const kv = {
+    async get(name,type){
+      if(!stored.has(name))return null;
+      const bytes=Buffer.from(stored.get(name));
+      if(type==='arrayBuffer')return bytes;
+      if(type==='stream')return new Response(bytes).body;
+      const text=bytes.toString();
+      return type==='json'?JSON.parse(text):text;
+    },
+    async getWithMetadata(name,{type}){return { value:await this.get(name,type),metadata:metadata.get(name) };},
+    async put(name,value,options){stored.set(name,Buffer.from(value));metadata.set(name,options?.metadata);}
+  };
+  const contextList = [];
+  const reach = [true, true];
+  const blockReads=[0,0];
+  let rejectCommit=false,quotaHits=0,dropAck=false,acceptedCommits=0;
+  try {
+    for (const [index, device] of devices.entries()) {
+      const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+      contextList.push(context);
+      await context.addInitScript(({ device, code, legacy, keys }) => {
+        if (localStorage.getItem('compact-fixture')) return;
+        localStorage.setItem('compact-fixture', '1');
+        localStorage.setItem('memory_sync_code_v1', code);
+        localStorage.setItem('memory_edit_device_v1', device);
+        keys.forEach(key => localStorage.setItem(key, legacy[key]));
+      }, { device, code, legacy, keys });
+      await context.route('**/*', async route => {
+        const request = route.request(), url = new URL(request.url());
+        if (url.hostname !== 'toeic-cloud-sync.tsta32.workers.dev') {
+          return url.origin === new URL(baseURL).origin ? route.continue() : route.fulfill({ body: '' });
+        }
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS',
+          'access-control-expose-headers': 'x-memory-kv-limit, retry-after',
+          'access-control-allow-headers': 'content-type, authorization, x-memory-device, x-memory-generation' };
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        if (!reach[index]) return route.fulfill({ status: 503, json: { error: 'Offline fixture' }, headers: cors });
+        if(url.pathname.startsWith('/delta/read/'))blockReads[index]++;
+        if(index===0&&url.pathname==='/delta/commit'&&rejectCommit){
+          quotaHits++;
+          return route.fulfill({status:429,json:{error:'daily quota'},headers:{...cors,'x-memory-kv-limit':'write-daily'}});
+        }
+        const browserHeaders = await request.allHeaders();
+        const headers = { Origin: 'https://tsta32.github.io' };
+        for (const name of ['authorization', 'x-memory-device', 'x-memory-generation']) {
+          if (browserHeaders[name]) headers[name] = browserHeaders[name];
+        }
+        const result = await worker.fetch(new Request(url, { method: 'POST', body: request.postDataBuffer(), headers }),
+          { TOEIC_SYNC_KV: kv });
+        if(index===0&&url.pathname==='/delta/commit'&&result.ok){
+          acceptedCommits++;
+          if(dropAck){dropAck=false;return route.abort('failed');}
+        }
+        return route.fulfill({ status: result.status, headers: cors, body: Buffer.from(await result.arrayBuffer()),
+          contentType: result.headers.get('Content-Type') });
+      });
+      const page = await context.newPage();
+      await page.goto('./');
+      await expect(page.locator('#chapterSelectList')).toContainText('Fixture');
+    }
+    const [phone, chromebook] = contextList.map(context => context.pages()[0]);
+    const state = page => page.evaluate(() => JSON.parse(localStorage.getItem('srs_cards_v2')));
+    for (const page of [phone, chromebook]) {
+      expect((await state(page)).compactEdits.generation).toBe(generation);
+      expect(await page.evaluate(() => JSON.parse(localStorage['srs_cards_v2']).compactEdits)).toBeUndefined();
+    }
+    if(mode==='delta'){
+      const before=blockReads[0];
+      expect(before).toBeGreaterThan(0);
+      await phone.reload();
+      await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
+      expect(blockReads[0]).toBe(before);
+    }
+    const offlineEdit = (page, changes) => page.evaluate(changed => {
+      const previous = JSON.parse(localStorage.getItem('srs_cards_v2')), next = structuredClone(previous);
+      Object.assign(next.cards[0], changed);
+      const tracked = window.CardOverrides.track(previous, next, localStorage.getItem('memory_edit_device_v1'));
+      localStorage.setItem('srs_cards_v2', JSON.stringify(tracked));
+    }, changes);
+    reach.fill(false);
+    await Promise.all([offlineEdit(phone, { ko: '휴대전화 번역' }), offlineEdit(chromebook, { ko: '크롬북 번역' })]);
+    reach.fill(true);
+    await Promise.all([phone, chromebook].map(async page => expect(await page.evaluate(async () =>
+      (await window.memorySyncFlush()).ok)).toBe(true)));
+    await phone.reload();
+    await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
+    await phone.locator('#tabSettings').click();
+    await expect(phone.locator('#cardEditConflicts')).toContainText('수정 충돌');
+    await phone.locator('#cardEditConflicts').getByRole('button', { name: /크롬북 번역/ }).click();
+    expect(await phone.evaluate(async () => (await window.memorySyncFlush()).ok)).toBe(true);
+    await chromebook.reload();
+    await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
+    expect((await state(chromebook)).cards[0]).toMatchObject({ ko: '크롬북 번역', ngCount: 1, stage: 2, dueAt: 123 });
+    expect((await state(chromebook)).editConflicts).toHaveLength(0);
+    if(mode==='delta'){
+      rejectCommit=true;
+      await offlineEdit(phone,{en:'Pending during KV quota'});
+      await expect.poll(()=>quotaHits).toBe(1);
+      await expect.poll(()=>phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_limits_v1')||'{}').write))
+        .toBeGreaterThan(Date.now());
+      await phone.reload();
+      await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
+      expect((await state(phone)).cards[0].en).toBe('Pending during KV quota');
+      expect(quotaHits).toBe(1);
+      // Reset the test clock to the persisted retry deadline and deliver a normal online event.
+      const retryAt=await phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_limits_v1')).write);
+      const before=acceptedCommits;
+      rejectCommit=false;
+      dropAck=true;
+      await phone.clock.setFixedTime(new Date(retryAt+5000));
+      await phone.bringToFront();
+      await phone.evaluate(()=>{
+        Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});
+        dispatchEvent(new Event('online'));
+      });
+      await expect.poll(()=>acceptedCommits).toBe(before+1);
+      await expect.poll(()=>phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_dirty_v1')||'[]').length),
+        {timeout:12000}).toBe(0);
+      expect(acceptedCommits).toBe(before+1);
+      await chromebook.reload();
+      await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
+      expect((await state(chromebook)).cards[0].en).toBe('Pending during KV quota');
+    }
+    await chromebook.locator('#restoreFile').setInputFiles({ name: 'legacy.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ cards: legacy.srs_cards_v2 })) });
+    await expect(chromebook.locator('#backupStatus')).toContainText('다른 동기화 세대');
+    expect((await state(chromebook)).cards[0].ko).toBe('크롬북 번역');
+    chromebook.once('dialog', dialog => dialog.accept());
+    await chromebook.locator('#restoreFile').setInputFiles({ name: 'same-generation.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ cards: slots[0].data.srs_cards_v2 })) });
+    await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
+    await expect.poll(async () => {
+      try{return (await state(chromebook)).cards[0].ko;}catch(error){
+        if(error.message.includes('Execution context was destroyed'))return null;
+        throw error;
+      }
+    }).toBe('크롬북 번역');
+  } finally {
+    await Promise.all(contextList.map(context => context.close()));
+  }
+});

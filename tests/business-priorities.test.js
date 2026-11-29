@@ -44,7 +44,7 @@ console.log('Passed template parity, valid user grades, honest unreviewed metada
 // Existing sync stores entire card objects; the new facts survive a legacy/partial snapshot merge.
 {
   const fs=require('node:fs'),vm=require('node:vm');
-  const sync=fs.readFileSync(require('node:path').join(__dirname,'..','sync-bootstrap.js'),'utf8');
+  const sync=fs.readFileSync(require('node:path').join(__dirname,'..','sync-merge.js'),'utf8');
   const start=sync.indexOf('function mergeRecordArrays('),end=sync.indexOf('function mergeNotes(',start);
   const scope={};vm.createContext(scope);vm.runInContext(sync.slice(start,end),scope);
   const local={nextId:9,cards:[{id:1,en:'User edited',priority:'supplementary',businessTemplateKey:p.items[0].key,firstCorrectAt:123,stage:5,ngCount:8}]};

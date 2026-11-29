@@ -4,7 +4,9 @@ var API='https://toeic-cloud-sync.tsta32.workers.dev/';
 var CODE_KEY='memory_sync_code_v1';
 var DIRTY_KEY='memory_sync_dirty_v1',STATUS_KEY='memory_sync_status_v1';
 function readLocal(key,fallback){try{return JSON.parse(localStorage.getItem(key))||fallback;}catch(e){return fallback;}}
-var dirtyKeys=new Set(readLocal(DIRTY_KEY,[])),retryDelay=2000,pulling=false;
+var COMPACT_STATE='memory_compact_sync_v2',DEVICE_KEY='memory_edit_device_v1';
+var compactState=readLocal(COMPACT_STATE,null);
+var dirtyKeys=new Set(readLocal(compactState?'compact:'+compactState.generation+':'+DIRTY_KEY:DIRTY_KEY,[])),retryDelay=2000,pulling=false;
 var syncStatus=readLocal(STATUS_KEY,{});
 function showSyncStatus(){
   var node=document.getElementById('memory-sync-status');
@@ -12,12 +14,14 @@ function showSyncStatus(){
   var labels={pending:'저장 대기',ok:'동기화 성공',error:'동기화 실패 · 재시도 대기'};
   node.textContent=(labels[syncStatus.result]||'아직 동기화하지 않음')+
     (syncStatus.lastSuccessAt?' · 마지막 성공 '+new Date(syncStatus.lastSuccessAt).toLocaleString():'')+
+    (syncLimits.until('write')>Date.now()?' · 다음 시도 '+new Date(syncLimits.until('write')).toLocaleString():'')+
+    (syncStatus.capacityFailed?' · Worker 용량 한도로 저장하지 못했습니다.':'')+
     (syncStatus.result==='error'&&syncStatus.lastAttemptAt?' · 실패 시각 '+new Date(syncStatus.lastAttemptAt).toLocaleString():'');
 }
 function setSyncStatus(result){
   syncStatus.result=result;
   syncStatus.lastAttemptAt=new Date().toISOString();
-  if(result==='ok')syncStatus.lastSuccessAt=syncStatus.lastAttemptAt;
+  if(result==='ok'){syncStatus.lastSuccessAt=syncStatus.lastAttemptAt;delete syncStatus.capacityFailed;}
   try{localStorage.setItem(STATUS_KEY,JSON.stringify(syncStatus));}catch(e){}
   showSyncStatus();
 }
@@ -26,6 +30,7 @@ var SNAPSHOT_META_KEY='__memorySyncSnapshotV1';
 var DATA_KEYS=window.SyncIntegrity.keys;
 var applyingRemote=false, localDirty=dirtyKeys.size>0, pushTimer=null, lastSnapshot='',syncWriteQueue=Promise.resolve();
 var syncCode=localStorage.getItem(CODE_KEY)||'';
+var syncLimits=window.MemorySyncRetry.gate(localStorage);
 
 function validCode(v){return /^[A-Za-z0-9_-]{12,80}$/.test(v);}
 function snapshot(){var d={};DATA_KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!==null)d[k]=v;});return d;}
@@ -38,117 +43,117 @@ function completeSnapshot(d){
 function snapshotPayload(d){var out=snapshotData(d);out[SNAPSHOT_META_KEY]={version:1,keys:DATA_KEYS.slice().sort()};return out;}
 function signature(d){return JSON.stringify(snapshotData(d));}
 function hasData(d){return Object.keys(snapshotData(d)).length>0;}
-function mergeSettings(localRaw,remoteRaw,preferLocal){
-  var defaults={tense:true,number:true,modal:true,article:true,preposition:true},local={},remote={};
-  try{local=localRaw?JSON.parse(localRaw):{};}catch(e){return localRaw;}
-  try{remote=remoteRaw?JSON.parse(remoteRaw):{};}catch(e){}
-  if(!local||typeof local!=='object'||Array.isArray(local))local={};
-  if(!remote||typeof remote!=='object'||Array.isArray(remote))remote={};
-  var merged=preferLocal?Object.assign({},remote,local):Object.assign({},local,remote);
-  var opts=preferLocal?Object.assign({},defaults,remote.grammarOptions||{},local.grammarOptions||{}):Object.assign({},defaults,local.grammarOptions||{},remote.grammarOptions||{});
-  Object.keys(defaults).forEach(function(k){if(typeof opts[k]!=='boolean')opts[k]=true;});
-  merged.grammarOptions=opts;
-  function events(s){return Array.isArray(s.manualCorrectEvents)?s.manualCorrectEvents.filter(function(id){return typeof id==='string';}):[];}
-  function baseline(s,list){return Math.max(0,(Number(s.manualCorrectTotal)||Number(s.manualCorrectCount)||0)-new Set(list).size);}
-  var le=events(local),re=events(remote),ids=Array.from(new Set(le.concat(re))).sort();
-  if(ids.length)merged.manualCorrectEvents=ids;
-  if(ids.length||local.manualCorrectTotal!==undefined||remote.manualCorrectTotal!==undefined){
-    merged.manualCorrectTotal=Math.max(baseline(local,le),baseline(remote,re))+ids.length;
+var merger=window.MemorySyncMerge.create(DATA_KEYS,window.CardOverrides,window.BusinessPriority.items,window.BusinessContexts.isDefault);
+var mergeSnapshots=merger.mergeSnapshots;
+function syncDevice(){
+  var device=localStorage.getItem(DEVICE_KEY);
+  if(!device){device=crypto.randomUUID();localStorage.setItem(DEVICE_KEY,device);}
+  return device;
+}
+function persistCompact(value){
+  localStorage.setItem(COMPACT_STATE,JSON.stringify(value));
+  compactState=value;
+}
+async function verifyLegacy(profile){
+  var local=snapshot();
+  if(!hasData(local))return;
+  if(dirtyKeys.size)throw Error('Pending changes need a migration backup');
+  var canonical=window.SyncIntegrity.inspect(local).canonical;
+  var bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical));
+  var digest=Array.from(new Uint8Array(bytes),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
+  if(digest!==profile.legacySha256||signature(snapshot())!==signature(local))throw Error('Local data differs from migration backup');
+}
+function currentRevisions(slots){
+  var revisions={};
+  DATA_KEYS.forEach(function(key){
+    var a=slots[0].revisions[key],b=slots[1].revisions[key];
+    var latest=!a?b:!b||a[0]>b[0]||a[0]===b[0]&&a[1]>b[1]?a:b;
+    if(latest)revisions[key]=latest;
+  });
+  return revisions;
+}
+var deltaTransport=null,deltaCode=null;
+function deltaClient(){
+  if(deltaCode!==syncCode){
+    deltaCode=syncCode;
+    deltaTransport=window.MemorySyncDelta.transport(API,syncCode,syncDevice(),DATA_KEYS,fetch,{
+      gate:syncLimits,cache:window.MemorySyncDelta.browserCache(window.caches,window.location.origin)
+    });
   }
-  return JSON.stringify(merged);
+  return deltaTransport;
 }
-function mergeHistory(localRaw,remoteRaw){
-  function parse(raw){if(!raw)return{version:1,records:[]};try{var x=JSON.parse(raw);return Array.isArray(x)?{version:1,records:x}:x&&Array.isArray(x.records)?x:null;}catch(e){return null;}}
-  var l=parse(localRaw),r=parse(remoteRaw);if(!l)return localRaw;if(!r)return localRaw||remoteRaw;
-  var map={};l.records.concat(r.records).forEach(function(rec){
-    if(!rec||rec.cardId==null||!rec.errorType)return;
-    var id=rec.id||JSON.stringify([rec.cardId,rec.errorType]);
-    if(!map[id])map[id]={id:id,cardId:rec.cardId,errorType:rec.errorType,referenceAnswer:rec.referenceAnswer||'',actualAnswer:rec.actualAnswer||'',count:0,firstAt:rec.firstAt||0,lastAt:rec.lastAt||0,occurrences:[]};
-    var target=map[id],seen={};
-    function eventKey(o){return o&&o.id?'id:'+o.id:'anon:'+JSON.stringify([o&&o.at,o&&o.referenceAnswer,o&&o.actualAnswer,o&&o.reason]);}
-    target.occurrences.forEach(function(o){seen[eventKey(o)]=1;});
-    (Array.isArray(rec.occurrences)?rec.occurrences:[]).forEach(function(o){if(o){var key=eventKey(o);if(!seen[key]){seen[key]=1;target.occurrences.push(o);}}});
-    target.count=Math.max(target.count,rec.count||0);
-    if(rec.firstAt&&(!target.firstAt||rec.firstAt<target.firstAt)){target.firstAt=rec.firstAt;target.referenceAnswer=rec.referenceAnswer||target.referenceAnswer;}
-    if((rec.lastAt||0)>=target.lastAt){target.lastAt=rec.lastAt||target.lastAt;target.actualAnswer=rec.actualAnswer||target.actualAnswer;}
-  });
-  var records=Object.keys(map).map(function(id){var x=map[id];x.occurrences.sort(function(a,b){return(a.at||0)-(b.at||0);});if(x.occurrences.length){x.count=Math.max(x.count||0,x.occurrences.length);x.firstAt=x.occurrences[0].at||x.firstAt;x.lastAt=x.occurrences[x.occurrences.length-1].at||x.lastAt;x.referenceAnswer=x.occurrences[0].referenceAnswer||x.referenceAnswer;x.actualAnswer=x.occurrences[x.occurrences.length-1].actualAnswer||x.actualAnswer;}return x;});
-  return JSON.stringify({version:1,records:records});
-}
-function mergeRecordArrays(localList,remoteList,preferLocal){
-  var out=Array.isArray(remoteList)?remoteList.slice():[],positions={};
-  function key(item){return item&&item.id!=null?'id:'+typeof item.id+':'+String(item.id):'value:'+JSON.stringify(item);}
-  out.forEach(function(item,i){positions[key(item)]=i;});
-  (Array.isArray(localList)?localList:[]).forEach(function(item){
-    var k=key(item);
-    if(Object.prototype.hasOwnProperty.call(positions,k)){if(preferLocal)out[positions[k]]=item;}
-    else{positions[k]=out.length;out.push(item);}
-  });
-  return out;
-}
-function mergeWrappedRecords(localRaw,remoteRaw,listKey){
-  var local,remote;
-  try{local=localRaw?JSON.parse(localRaw):{};}catch(e){return localRaw;}
-  try{remote=remoteRaw?JSON.parse(remoteRaw):{};}catch(e){return localRaw||remoteRaw;}
-  if(!local||typeof local!=='object'||Array.isArray(local)||!remote||typeof remote!=='object'||Array.isArray(remote))return localRaw||remoteRaw;
-  var merged=Object.assign({},remote,local);
-  merged[listKey]=mergeRecordArrays(local[listKey],remote[listKey],true);
-  if(typeof local.nextId==='number'||typeof remote.nextId==='number')merged.nextId=Math.max(local.nextId||0,remote.nextId||0);
-  return JSON.stringify(merged);
-}
-function mergeNotes(localRaw,remoteRaw){
-  var local,remote;
-  try{local=localRaw?JSON.parse(localRaw):{};}catch(e){return localRaw;}
-  try{remote=remoteRaw?JSON.parse(remoteRaw):{};}catch(e){return localRaw||remoteRaw;}
-  if(!local||typeof local!=='object'||Array.isArray(local)||!remote||typeof remote!=='object'||Array.isArray(remote))return localRaw||remoteRaw;
-  var merged=Object.assign({},remote,local);
-  Object.keys(remote).forEach(function(cardId){merged[cardId]=mergeRecordArrays(local[cardId],remote[cardId],true);});
-  Object.keys(local).forEach(function(cardId){merged[cardId]=mergeRecordArrays(local[cardId],remote[cardId],true);});
-  return JSON.stringify(merged);
-}
-function mergePlainArrays(localRaw,remoteRaw,preferLocal){
-  var local,remote;
-  try{local=localRaw?JSON.parse(localRaw):[];}catch(e){return localRaw;}
-  try{remote=remoteRaw?JSON.parse(remoteRaw):[];}catch(e){return localRaw||remoteRaw;}
-  if(!Array.isArray(local)||!Array.isArray(remote))return localRaw||remoteRaw;
-  return JSON.stringify(mergeRecordArrays(local,remote,preferLocal));
-}
-function mergeDataValue(key,localRaw,remoteRaw,preferLocal,unionRecords){
-  if(key==='srs_cards_v2'&&window.CardOverrides){
-    try{
-      var l=JSON.parse(localRaw||'{"cards":[]}'),r=JSON.parse(remoteRaw||'{"cards":[]}');
-      if(Array.isArray(l.cards)&&Array.isArray(r.cards)){
-        window.CardOverrides.seed(l,window.BusinessPriority.items,window.BusinessContexts.isDefault);
-        window.CardOverrides.seed(r,window.BusinessPriority.items,window.BusinessContexts.isDefault);
-        return JSON.stringify(window.CardOverrides.merge(l,r,preferLocal));
-      }
-    }catch(e){console.warn('[Memory sync] Card edit merge failed; keeping local data.',e);return localRaw||remoteRaw;}
+async function request(action,data,observeHeaders){
+  var payload={action:action,code:syncCode},url=API,headers={'Content-Type':'application/json'};
+  if(data?.compactWrite){
+    url=new URL('compact/write',API).href;
+    headers.Authorization='Bearer '+syncCode;
+    headers['X-Memory-Device']=syncDevice();
+    headers['X-Memory-Generation']=data.generation;
+    payload=data.compactWrite;
+  }else if(action==='get'){
+    url=new URL('compact',API).href;
+    if(compactState||localStorage.getItem(DEVICE_KEY))payload.device=syncDevice();
+  }else if(action==='set')payload.data=data;
+  var direction=action==='get'?'read':'write';
+  syncLimits.check(direction);
+  var r=await fetch(url,{method:'POST',headers:headers,body:JSON.stringify(payload),redirect:'error',
+    signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined});
+  if(action==='set'&&r.status===413)throw Object.assign(Error('Worker 저장 한도를 초과했습니다.'),{capacityFailed:true});
+  if(observeHeaders)observeHeaders(r.headers);
+  if(!r.ok){
+    var error=window.MemorySyncRetry.fromResponse(r,direction);
+    syncLimits.remember(error);
+    throw error;
   }
-  if(key==='srs_settings_v1')return mergeSettings(localRaw,remoteRaw,preferLocal);
-  if(key==='srs_trends_v1'||key==='srs_biz_sessions_v1')return mergePlainArrays(localRaw,remoteRaw,preferLocal);
-  if(!unionRecords)return preferLocal?localRaw:remoteRaw;
-  if(key==='srs_cards_v2')return mergeWrappedRecords(localRaw,remoteRaw,'cards');
-  if(key==='srs_chapters_v1')return mergeWrappedRecords(localRaw,remoteRaw,'chapters');
-  if(key==='srs_notes_v1')return mergeNotes(localRaw,remoteRaw);
-  return preferLocal?localRaw:remoteRaw;
+  var result=await r.json();
+  if(result.error)throw Error(result.error);
+  if(action==='get'){
+    if(!result.profile){
+      if(compactState||JSON.parse(localStorage.getItem('srs_cards_v2')||'null')?.compactEdits)throw Error('Compact profile unavailable');
+      return result;
+    }
+    var profile=result.profile,slots=result.slots,deltaSources=null;
+    if(result.delta&&profile.slot>=0){
+      var resolved=await deltaClient().resolve(result);
+      deltaSources=resolved.sources;
+    }
+    if(profile.slot<0||!Array.isArray(slots)||slots.length!==2||
+      slots.some(function(slot,index){return slot.slot!==index||!Number.isSafeInteger(slot.sequence)||
+        JSON.parse(slot.data.srs_cards_v2).compactEdits?.generation!==profile.generation;}))throw Error('Invalid compact profile');
+    var state=readLocal(COMPACT_STATE,null);
+    if(state&&(state.generation!==profile.generation||state.slot!==profile.slot))throw Error('Compact device changed');
+    if(state&&slots.some(function(slot,index){return slot.sequence<(state.seen[index]||0);}))throw Error('Waiting for current KV revision');
+    if(!state)await verifyLegacy(profile);
+    var revisions=currentRevisions(slots);
+    var own=slots[profile.slot];
+    return {data:merger.compactSnapshots(slots),compact:{profile:profile,slots:slots,revisions:revisions,deltaSources:deltaSources,
+      state:state||{generation:profile.generation,slot:profile.slot,sequence:own.sequence,seen:[0,0],revisions:{}}}};
+  }
+  return result;
 }
-function mergeSnapshots(local,remote,preferLocal,unionRecords,localKeys){
-  var out={};
-  DATA_KEYS.forEach(function(k){
-    var hasLocal=Object.prototype.hasOwnProperty.call(local||{},k),hasRemote=Object.prototype.hasOwnProperty.call(remote||{},k);
-    if(hasLocal&&hasRemote)out[k]=mergeDataValue(k,local[k],remote[k],preferLocal&&(!localKeys||localKeys.has(k)),unionRecords);
-    else if(hasLocal)out[k]=local[k];
-    else if(hasRemote)out[k]=remote[k];
-  });
-  var lh=(local||{}).srs_error_history_v1,rh=(remote||{}).srs_error_history_v1;
-  if(lh||rh){var merged=mergeHistory(lh,rh);if(merged)out.srs_error_history_v1=merged;}
-  return out;
-}
-function request(action,data){
-  var payload={action:action,code:syncCode};
-  if(action==='set')payload.data=data;
-  return fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined})
-    .then(function(r){return r.json().then(function(j){if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j;});});
+async function writeCompact(current,local,changedKeys){
+  var info=current.compact,state=info.state,own=info.slots[state.slot];
+  if(!compactState||JSON.parse(local.srs_cards_v2||'null')?.compactEdits?.generation!==state.generation){
+    throw Error('Reload to complete compact migration');
+  }
+  if(!changedKeys.size)return;
+  if(info.deltaSources&&state.sequence===own.sequence&&
+    window.SyncIntegrity.inspect(own.data).canonical===window.SyncIntegrity.inspect(local).canonical){
+    var confirmed=info.slots.map(function(slot){return slot.sequence;});
+    persistCompact(Object.assign({},state,{seen:confirmed,revisions:own.revisions}));
+    return;
+  }
+  var revisions=Object.assign({},state.revisions);
+  var revision=Math.max(0,...Object.values(info.revisions).concat(Object.values(revisions)).map(function(v){return v[0];}))+1;
+  changedKeys.forEach(function(key){revisions[key]=[revision,state.slot];});
+  var sequence=Math.max(state.sequence,own.sequence)+1;
+  // Reserve the sequence before sending, including requests whose response is lost.
+  persistCompact(Object.assign({},state,{sequence:sequence}));
+  var payload={slot:state.slot,sequence:sequence,revisions:revisions,data:snapshotPayload(local)};
+  if(info.deltaSources)await deltaClient().write(payload,state.generation,info.deltaSources.get(state.slot),function(){return !studyProtected();});
+  else await request('set',{generation:state.generation,compactWrite:payload});
+  var seen=info.slots.map(function(slot){return slot.sequence;});seen[state.slot]=sequence;
+  persistCompact(Object.assign({},compactState,{revisions:revisions,seen:seen}));
 }
 async function addUploadEvidence(data){
   try{
@@ -161,9 +166,19 @@ async function addUploadEvidence(data){
 }
 function enqueueSyncWrite(){
   async function write(){
+    syncLimits.check('write');
     var local=snapshot(),localSignature=signature(local),changedKeys=new Set(dirtyKeys);
     for(var attempt=0;attempt<3;attempt++){
-      var current=(await request('get')).data;
+      var received=await request('get');
+      if(received.compact){
+        if(studyProtected())return {ok:true,dirty:true,deferred:true};
+        await writeCompact(received,local,changedKeys);
+        lastSnapshot='';localDirty=signature(snapshot())!==localSignature;
+        if(!localDirty){dirtyKeys.clear();saveDirtyKeys();setSyncStatus('ok');}
+        retryDelay=2000;
+        return {ok:true,dirty:localDirty};
+      }
+      var current=received.data;
       var data=snapshotPayload(mergeSnapshots(local,snapshotData(current),true,!completeSnapshot(current),completeSnapshot(current)?changedKeys:null));
       if(signature(data)!==signature(current)||!completeSnapshot(current)){
         await addUploadEvidence(data);
@@ -185,6 +200,7 @@ function enqueueSyncWrite(){
     throw new Error('Concurrent sync could not be verified');
   }
   var job=syncWriteQueue.then(function(){
+    if(compactState&&!navigator.locks)throw Error('Safe compact writes require browser storage locks');
     return navigator.locks?navigator.locks.request('memory-app-sync-write',write):write();
   });
   syncWriteQueue=job.then(function(){},function(){});
@@ -192,16 +208,19 @@ function enqueueSyncWrite(){
 }
 function scheduleSyncRetry(delay){
   clearTimeout(pushTimer);
+  delay=Math.max(delay,syncLimits.until('write')-Date.now());
   pushTimer=setTimeout(function(){
     pushTimer=null;
     if(studyProtected())return;
     enqueueSyncWrite().then(function(result){if(result.dirty)scheduleSyncRetry(250);}).catch(function(e){
-      localDirty=true;retrySync();
+      localDirty=true;retrySync(e);
     });
   },delay);
 }
-function retrySync(){
-  setSyncStatus('error');scheduleSyncRetry(retryDelay);retryDelay=Math.min(60000,retryDelay*2);
+function retrySync(error){
+  if(error?.capacityFailed)syncStatus.capacityFailed=true;
+  if(error)syncLimits.remember(error);
+  setSyncStatus('error');scheduleSyncRetry(Math.max(retryDelay,(error?.retryAt||0)-Date.now()));retryDelay=Math.min(60000,retryDelay*2);
 }
 function pushLocal(key){
   if(applyingRemote||!syncCode)return;
@@ -217,30 +236,59 @@ window.memorySyncFlush=function(){
     return Promise.resolve({ok:true,localOnly:true});
   }
 
+  if(compactState&&hasSettledSync())return Promise.resolve({ok:true});
   localDirty=true;
-  function flushUntilClean(){return enqueueSyncWrite().then(function(result){return result.dirty?flushUntilClean():{ok:true};});}
+  function flushUntilClean(){return enqueueSyncWrite().then(function(result){
+    if(result.deferred)return {ok:false,error:Error('Sync deferred during study')};
+    return result.dirty?flushUntilClean():{ok:true};
+  });}
   return flushUntilClean().catch(function(e){
     console.warn('[Memory sync] Explicit save failed.',e);
-    localDirty=true;retrySync();
+    localDirty=true;retrySync(e);
     return {ok:false,error:e};
   });
 };
+var rawGet=Storage.prototype.getItem,rawSet=Storage.prototype.setItem,rawRemove=Storage.prototype.removeItem;
+function compactStorageKey(generation,key){return 'compact:'+generation+':'+key;}
 function installStorageHooks(){
-  var oldSet=Storage.prototype.setItem;
+  function physicalKey(storage,key){
+    return compactState&&(key==='memory_study_session_v1'||storage===localStorage&&
+      (key===DIRTY_KEY||DATA_KEYS.includes(key)))?compactStorageKey(compactState.generation,key):key;
+  }
+  Storage.prototype.getItem=function(key){return rawGet.call(this,physicalKey(this,String(key)));};
   Storage.prototype.setItem=function(k,v){
-    var tracked=DATA_KEYS.indexOf(String(k))!==-1,previous=tracked?this.getItem(k):null;
-    oldSet.call(this,k,v);
-    if(tracked&&previous!==String(v))pushLocal(String(k));
+    var key=String(k),tracked=this===localStorage&&DATA_KEYS.includes(key),previous=tracked?this.getItem(key):null;
+    if(tracked&&previous!==String(v))pushLocal(key);
+    try{rawSet.call(this,physicalKey(this,key),v);}catch(e){window.memoryReportStorageFailure(e);throw e;}
   };
-  var oldRemove=Storage.prototype.removeItem;
-  Storage.prototype.removeItem=function(k){oldRemove.call(this,k);if(DATA_KEYS.indexOf(String(k))!==-1)pushLocal(String(k));};
+  Storage.prototype.removeItem=function(k){
+    var key=String(k);
+    if(this===localStorage&&DATA_KEYS.includes(key))pushLocal(key);
+    rawRemove.call(this,physicalKey(this,key));
+  };
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=87';
+  var s=document.createElement('script');s.src='app.js?v=94';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }
-function applyRemote(d){
+function applyRemote(d,info){
+  if(info){
+    if(dirtyKeys.size)throw Error('Pending local compact changes');
+    var merged=snapshotData(d);
+    applyingRemote=true;
+    try{
+      window.SyncIntegrity.inspect(d);
+      DATA_KEYS.forEach(function(key){
+        var physical=compactStorageKey(info.state.generation,key);
+        if(rawGet.call(localStorage,physical)!==merged[key])rawSet.call(localStorage,physical,merged[key]);
+      });
+      persistCompact(Object.assign({},info.state,{seen:info.slots.map(function(slot){return slot.sequence;}),revisions:info.revisions}));
+    }catch(e){window.memoryReportStorageFailure(e);throw e;}
+    finally{applyingRemote=false;}
+    lastSnapshot=signature(merged);localDirty=false;setSyncStatus('ok');
+    return;
+  }
   var remote=snapshotData(d),isComplete=completeSnapshot(d),current=snapshot();
   // Old/unknown snapshots cannot prove completeness: preserve local values on conflicts.
   var merged=mergeSnapshots(current,remote,!isComplete||dirtyKeys.size>0,!isComplete,isComplete?dirtyKeys:null);
@@ -278,15 +326,15 @@ function canRefresh(){
     !document.querySelector('.modal.show, .modal-overlay.show');
 }
 function refreshRemote(){
-  if(pulling||!canRefresh())return;
+  if(pulling||!canRefresh()||syncLimits.until('read')>Date.now())return;
   pulling=true;
   var requestedSignature=signature(snapshot());
   request('get').then(function(r){
     if(!canRefresh()||signature(snapshot())!==requestedSignature)return;
     if(!hasData(r.data)&&!completeSnapshot(r.data))return;
     var remoteSignature=signature(r.data);
-    if(remoteSignature!==requestedSignature&&remoteSignature!==lastSnapshot){
-      applyRemote(r.data);
+    if(r.compact||remoteSignature!==requestedSignature&&remoteSignature!==lastSnapshot){
+      applyRemote(r.data,r.compact);
       if(signature(snapshot())!==requestedSignature)window.location.reload();
     }else if(completeSnapshot(r.data))setSyncStatus('ok');
   }).catch(function(){setSyncStatus('error');}).finally(function(){pulling=false;});
@@ -331,7 +379,8 @@ function connectAndLoad(){
   // Restore local session/card journal before any remote snapshot can replace it.
   if(studyProtected()){loadApp();startPolling();return;}
   request('get').then(function(r){
-    if(hasData(r.data)||completeSnapshot(r.data)){applyRemote(r.data);loadApp();startPolling();}
+    if(r.compact&&compactState&&dirtyKeys.size){loadApp();startPolling();scheduleSyncRetry(0);return;}
+    if(hasData(r.data)||completeSnapshot(r.data)){applyRemote(r.data,r.compact);loadApp();startPolling();}
     else{return enqueueSyncWrite().then(function(){loadApp();startPolling();});}
   }).catch(function(){setSyncStatus('error');loadApp();startPolling();if(localDirty)scheduleSyncRetry(2000);});
 }
@@ -341,6 +390,21 @@ function hasSettledSync(){
   return !localDirty&&!dirtyKeys.size&&!readLocal(DIRTY_KEY,[]).length&&
     syncStatus.result==='ok'&&!!syncStatus.lastSuccessAt;
 }
+window.memoryUploadErrorRecords=async function(records){
+  if(!syncCode||studyProtected())throw Error('sync');
+  var origin=window.MemoryChatGPTRefreshOrigin;
+  var url=new URL(origin);
+  if(url.protocol!=='https:'||url.origin!==origin)throw Error('configuration');
+  var bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('memory-app:chatgpt-refresh:v1:'+syncCode));
+  var refreshKey=Array.from(new Uint8Array(bytes),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
+  var response=await fetch(origin+'/errors',{
+    method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',redirect:'error',
+    body:JSON.stringify({refreshKey:refreshKey,records:records}),
+    signal:AbortSignal.timeout?AbortSignal.timeout(60000):undefined
+  });
+  if(!response.ok)throw Error('upload');
+  return response.json();
+};
 function installChatGPTRefresh(){
   var button=document.getElementById('chatgptRefreshButton'),status=document.getElementById('chatgptRefreshStatus');
   if(!button||!status)return;
@@ -382,7 +446,7 @@ function installChatGPTRefresh(){
       var result=await request('get');
       if(!completeSnapshot(result.data))throw Error('sync');
       var local=window.SyncIntegrity.inspect(snapshot()),remote=window.SyncIntegrity.inspect(result.data);
-      if(local.canonical!==remote.canonical)throw Error('sync');
+      if(!result.compact&&local.canonical!==remote.canonical)throw Error('sync');
       if(remote.conflictCount)throw Error('conflicts');
       function sha256(value){
         return crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)).then(function(bytes){
@@ -407,7 +471,7 @@ function installChatGPTRefresh(){
         if(!unchanged())throw Error('snapshot-changed');
         last=check.checkedAt;
         try{localStorage.setItem(key,last);}catch(e){}
-        show('갱신 성공 · 문장 목록과 수정 이력이 확인됐습니다.');
+        show('갱신 성공 · 문장 목록이 확인됐습니다.');
         return;
       }
       throw Error('timeout');
@@ -482,7 +546,7 @@ function installSyncDiagnostics(){
   host.appendChild(button);host.appendChild(panel);showSyncStatus();
   function localStatus(){
     var count=Object.keys(snapshot()).length;
-    return '앱 동기화 코드: '+(syncCode?'등록됨':'미등록')+'\n로컬 학습 저장 항목: '+count+' / '+DATA_KEYS.length+'\n서버: 아직 조회하지 않음';
+    return '기기 ID: '+syncDevice()+'\n앱 동기화 코드: '+(syncCode?'등록됨':'미등록')+'\n로컬 학습 저장 항목: '+count+' / '+DATA_KEYS.length+'\n서버: 아직 조회하지 않음';
   }
   function hideSecret(){secretInput.value='';secretInput.type='password';toggle.textContent='보기';secretArea.style.display='none';secretMsg.textContent='';}
   button.addEventListener('click',function(){hideSecret();panel.style.display='block';button.setAttribute('aria-expanded','true');status.textContent=localStatus();});
@@ -530,6 +594,75 @@ function installSyncDiagnostics(){
     }finally{check.disabled=false;}
   });
 }
+var localCapacityFailure=false,capacityReadInFlight=false;
+window.memoryReportStorageFailure=function(error){
+  if(error?.name==='QuotaExceededError')localCapacityFailure=true;
+};
+window.memoryShowStorageCapacity=async function(){
+  var capacity=window.MemoryStorageCapacity;
+  var totalNode=document.getElementById('syncCapacityTotal');
+  var itemNode=document.getElementById('syncCapacityItems');
+  var localNode=document.getElementById('syncCapacityLocal');
+  if(!capacity||!totalNode||studyProtected()||capacityReadInFlight)return;
+  var number=value=>new Intl.NumberFormat('ko-KR').format(value);
+  var size=value=>number(value)+' B';
+  var percent=ratio=>new Intl.NumberFormat('ko-KR',{style:'percent',maximumFractionDigits:1}).format(ratio);
+  var flagged=ratio=>{var label=capacity.warning(ratio);return label?label+' · ':'';};
+  try{
+    var local=capacity.local(localStorage);
+    localNode.textContent='localStorage 추정 · '+flagged(local.ratio)+'사용 '+size(local.bytes)+
+      ' · 여유 '+size(local.remaining)+' · '+percent(local.ratio)+'\n'+
+      'UTF-16 환산, 5 MiB 기준. 실제 브라우저 한도와 다를 수 있습니다.'+
+      (localCapacityFailure?'\n경고 · 이 탭에서 브라우저 저장 공간 부족이 발생했습니다.':'');
+  }catch(e){localNode.textContent='localStorage 사용량을 읽을 수 없습니다.';}
+  function show(data,limit,worker,slot){
+    var measured=capacity.snapshot(data,DATA_KEYS);
+    if(slot){var raw=JSON.stringify(slot);measured.chars=raw.length;measured.bytes=new TextEncoder().encode(raw).length;}
+    var ratio=capacity.utilization(measured,limit);
+    totalNode.textContent=flagged(ratio)+(worker?'Worker 저장본':'이 기기의 동기화 항목')+
+      ' · '+size(measured.bytes)+' · '+number(measured.chars)+'자\n'+
+      'Worker 한도 '+number(limit.chars)+'자'+(limit.bytes?' / '+size(limit.bytes):'')+
+      (limit.advertised?'':' (기존 기준)')+' · 사용률 '+percent(ratio)+
+      (syncStatus.capacityFailed?'\n경고 · 최근 Worker 용량 초과로 저장에 실패했습니다.':'');
+    itemNode.replaceChildren();
+    measured.entries.forEach(function(entry,index){
+      var labels=['카드·학습 기록','범주','설정','노트','학습 추이','실전 테스트','기존 오답 이력'];
+      var row=document.createElement('li');
+      row.textContent=labels[index]+' · '+(entry.bytes===null?'저장 항목 없음':
+        size(entry.bytes)+' · 전체 기여 '+percent(entry.share));
+      itemNode.appendChild(row);
+    });
+  }
+  if(!syncCode){show(snapshot(),capacity.limits(),false);return;}
+  capacityReadInFlight=true;
+  totalNode.textContent='Worker 저장 용량 확인 중…';
+  itemNode.replaceChildren();
+  try{
+    var limit;
+    var response=await request('get',undefined,function(headers){limit=capacity.limits(headers);});
+    if(studyProtected())return;
+    if(response.compact){
+      var largest=response.compact.slots.reduce(function(a,b){return JSON.stringify(a).length>=JSON.stringify(b).length?a:b;});
+      if(response.compact.deltaSources){
+        var refs=response.compact.deltaSources.get(largest.slot);
+        var manifest=JSON.stringify({slot:largest.slot,sequence:largest.sequence,revisions:largest.revisions,refs:refs});
+        var measured=capacity.snapshot(largest.data,DATA_KEYS),ratio=new TextEncoder().encode(manifest).length/65536;
+        show(largest.data,{chars:measured.chars*2,advertised:true},true);
+        totalNode.textContent='기기 저장본 복원 크기 '+size(measured.bytes)+
+          ' · 블록당 한도 16 KiB\n'+flagged(ratio)+'목록 한도 64 KiB · 사용률 '+percent(ratio)+
+          (syncStatus.capacityFailed?'\n경고 · 최근 Worker 용량 초과로 저장에 실패했습니다.':'');
+      }else{
+        show(largest.data,limit,true,largest);
+        totalNode.textContent+='\n기기별 저장본 중 더 큰 값 기준';
+      }
+    }else if(response.data&&typeof response.data==='object')show(response.data,limit,true);
+    else{show(snapshot(),limit,false);totalNode.textContent+='\nWorker에 저장된 스냅샷이 없습니다.';}
+  }catch(e){
+    if(studyProtected())return;
+    show(snapshot(),capacity.limits(),false);
+    totalNode.textContent+='\nWorker 저장본과 현재 한도를 확인하지 못했습니다.';
+  }finally{capacityReadInFlight=false;}
+};
 function installSyncSettings(){installSyncDiagnostics();installChatGPTRefresh();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installSyncSettings,{once:true});else installSyncSettings();
 

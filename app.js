@@ -305,7 +305,7 @@ function studyWriteData(key,value){
     else studyWrites[key].after=value;
     return true;
   }
-  try{localStorage.setItem(key,value);return true;}catch(e){return false;}
+  try{localStorage.setItem(key,value);return true;}catch(e){window.memoryReportStorageFailure?.(e);return false;}
 }
 function studyState(){return {
   sessionQueue:sessionQueue,sessionUniqueIds:sessionUniqueIds,sessionDoneCount:sessionDoneCount,streak:streak,
@@ -326,7 +326,7 @@ function studyUI(){
 function writeStudyCheckpoint(){
   var record={version:1,id:studyId,revision:Math.max(Date.now(),studyRevision+1),status:studyEnded?'ended':'active',state:studyEnded?null:studyState(),ui:studyEnded?null:studyUI(),writes:studyWrites};
   studyRevision=record.revision;var raw=JSON.stringify(record),localOK=false,tabOK=false;
-  try{localStorage.setItem(STUDY_KEY,raw);localOK=true;}catch(e){}
+  try{localStorage.setItem(STUDY_KEY,raw);localOK=true;}catch(e){window.memoryReportStorageFailure?.(e);}
   try{sessionStorage.setItem(STUDY_KEY,raw);tabOK=true;}catch(e){}
   var status=$('studyRecoveryStatus');
   if(status)status.textContent=localOK?'':tabOK?'기기 저장 공간을 확인해 주세요. 현재 탭에 학습 상태를 임시 보관하고 있습니다.':'학습 상태를 저장하지 못했습니다. 이 화면을 닫기 전에 저장 공간을 확인해 주세요.';
@@ -337,7 +337,7 @@ function persistStudySession(){
   if(!writeStudyCheckpoint())return;
   var changed=false;
   Object.keys(studyWrites).forEach(function(key){
-    try{localStorage.setItem(key,studyWrites[key].after);delete studyWrites[key];changed=true;}catch(e){}
+    try{localStorage.setItem(key,studyWrites[key].after);delete studyWrites[key];changed=true;}catch(e){window.memoryReportStorageFailure?.(e);}
   });
   if(changed)writeStudyCheckpoint();
   if(Object.keys(studyWrites).length&&$('studyRecoveryStatus'))$('studyRecoveryStatus').textContent='일부 학습 기록의 저장을 재시도하고 있습니다. 현재 진행 상태는 복원용으로 보관했습니다.';
@@ -501,7 +501,7 @@ function saveErrorHistory(records){
   if(!errorHistoryWritable)return false;
   return studyWriteData(ERROR_HISTORY_KEY,JSON.stringify({version:1,records:records||errorHistory}));
 }
-function recordAnswerErrors(cardId,referenceAnswer,actualAnswer,errors){
+function recordAnswerErrors(cardId,referenceAnswer,actualAnswer,errors,analysisCaptured){
   if(!errorHistoryWritable||cardId==null)return false;
   var nextHistory;
   try{nextHistory=JSON.parse(JSON.stringify(errorHistory));}catch(e){return false;}
@@ -514,6 +514,7 @@ function recordAnswerErrors(cardId,referenceAnswer,actualAnswer,errors){
     if(!record){record={id:id,cardId:cardId,errorType:type,referenceAnswer:referenceAnswer,actualAnswer:actualAnswer,count:0,firstAt:0,lastAt:0,occurrences:[]};nextHistory.push(record);}
     var at=Date.now(),event={id:(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():(at+'-'+Math.random().toString(36).slice(2)),at:at,referenceAnswer:referenceAnswer,actualAnswer:actualAnswer,reason:error.reason||''};
     record.occurrences=Array.isArray(record.occurrences)?record.occurrences:[];
+    if(analysisCaptured)event.analysisCaptured=true;
     record.occurrences.push(event);record.count=record.occurrences.length;
     if(!record.firstAt)record.firstAt=at;record.lastAt=at;
     record.actualAnswer=actualAnswer;
@@ -1630,6 +1631,7 @@ function renderSettingsPane(){
   $('ratioValue').textContent=settings.newCardRatio+'문제당 1개';renderChapterManager();
   renderGrammarOptions();renderGrammarErrorStats();renderEssentialCoverage();
   loadApiKeyUI();
+  window.memoryShowStorageCapacity?.();
 }
 function renderEssentialCoverage(){
   var api=window.BusinessPriority;if(!api)return;
@@ -2342,7 +2344,9 @@ on('bizAnswer','keydown',function(e){
 
 function bizSubmitItem(timeUp){
   clearInterval(bizTimer);bizTimer=null;
-  var answer=($('bizAnswer').value||'').trim();
+  var originalAnswer=$('bizAnswer').value||'', answer=originalAnswer.trim(), submittedAt=Date.now();
+  var sourceCardId=bizCurrentSourceCardId, sourceCard=findCard(sourceCardId);
+  var sourceChapter=sourceCard&&chapters.find(function(chapter){return chapter.id===sourceCard.chapterId;});
   $('bizAnswer').disabled=true;$('bizSubmitBtn').style.display='none';
   $('bizLoading').style.display='block';
 
@@ -2363,6 +2367,10 @@ function bizSubmitItem(timeUp){
 
     // 결과 인라인 표시
     var pass=res.pass&&!timeUp;
+    if(!pass&&(typeof res.pass==='boolean'&&res.feedback!=='평가 오류'||timeUp)&&window.MemoryErrorLibrary){
+      window.MemoryErrorLibrary.capture({cardId:sourceCardId,en:typeof res.ideal==='string'&&res.ideal?res.ideal:null,
+        ko:ko,answer:originalAnswer,at:submittedAt,testType:'business',category:sourceChapter?sourceChapter.name:null});
+    }
     var resultHtml='<div style="margin-top:10px;padding:10px 12px;border-radius:var(--r-md);background:var(--surface-2);border:1.5px solid '+(pass?'#34A96E':'#E05555')+';">'+
       '<div style="font-weight:800;color:'+(pass?'#34A96E':'#E05555')+';">'+(timeUp&&!answer?'⏰ 시간 초과':pass?'✅ 합격':'❌ 불합격')+'</div>'+
       '<div style="font-size:12px;color:var(--text-2);margin-top:3px;">'+esc(res.feedback||'')+'</div>'+
@@ -2501,7 +2509,11 @@ function finalizeCorrect(manual){
   }, 150);
 }
 function showDiff(y,a){
-  pendingDiff={y:y,a:a,result:deterministicGrade(a,y,settings.grammarOptions)};updateQuizInspection();var d=diffHL(y,a,settings.grammarOptions);
+  var chapter=findChapter(current.chapterId);
+  pendingDiff={y:y,a:a,at:Date.now(),analysisId:window.MemoryErrorLibrary&&crypto.randomUUID?crypto.randomUUID():null,
+    ko:current.ko,category:chapter?chapter.name:null,
+    result:deterministicGrade(a,y,settings.grammarOptions)};
+  updateQuizInspection();var d=diffHL(y,a,settings.grammarOptions);
   $('diffYour').innerHTML='내 답변: '+(y.trim()?d.y:'(입력 없음)');$('diffAns').innerHTML='모범 답안: '+d.a;
   $('diffYour').style.display='';$('diffAns').style.display='';
   $('diffMessage').textContent=currentIsRetest
@@ -2527,10 +2539,18 @@ function advanceAfterRetestCorrect(){
   var token=++autoAdvanceToken;setTimeout(function(){if(token===autoAdvanceToken)loadNext();},100);
 }
 function handleResultNext(){if(retestCorrectWaiting)advanceAfterRetestCorrect();else confirmWrongAnswer();}
+function captureWrongAttempt(card, decision){
+  if(!window.MemoryErrorLibrary)return false;
+  var type=currentIsRetest?'retest-'+currentRetestStage:
+    practiceMode?'practice':currentIsRetry?'retry':'regular';
+  return window.MemoryErrorLibrary.capture({id:decision.analysisId,cardId:card.id,en:decision.a,ko:decision.ko??null,
+    answer:decision.y,at:decision.at||Date.now(),testType:type,category:decision.category??null});
+}
 function confirmWrongAnswer(){
   if(!current||!pendingDiff||answerSettled)return;
   answerSettled=true;
   advanceInputLockUntil=Date.now()+300;
+  var analysisCaptured=captureWrongAttempt(current,pendingDiff);
   if(currentIsRetest){
     var retestCard=current;pendingDiff=null;$('diffPanel').style.display='none';$('nextBtn').style.display='none';$('markCorrectBtn').style.display='none';$('skipRetestBtn').style.display='none';$('answerInput').disabled=true;
     if(currentRetestStage===2)retestStages[retestCard.id]=1;
@@ -2540,7 +2560,7 @@ function confirmWrongAnswer(){
     updateStats();var retestToken=++autoAdvanceToken;
     setTimeout(function(){if(retestToken===autoAdvanceToken)loadNext();},150);return;
   }
-  var decision=pendingDiff,card=current,historySaved=recordAnswerErrors(card.id,decision.a,decision.y,decision.result.errors);
+  var decision=pendingDiff,card=current,historySaved=recordAnswerErrors(card.id,decision.a,decision.y,decision.result.errors,analysisCaptured);
   pendingDiff=null;$('diffPanel').style.display='none';$('nextBtn').style.display='none';$('answerInput').disabled=true;
   $('koreanText').style.color='var(--danger)';flashCP('var(--danger)',true);playWrongSound();
   streak=0;
@@ -2561,6 +2581,7 @@ function skipRetestCard(){
   answerSettled=true;advanceInputLockUntil=Date.now()+300;
   autoAdvanceToken++;
   var cardId=current.id;
+  captureWrongAttempt(current,pendingDiff);
   pendingDiff=null;$('diffPanel').style.display='none';$('nextBtn').style.display='none';$('skipRetestBtn').style.display='none';$('markCorrectBtn').style.display='none';$('answerInput').disabled=true;
   // Explicit stage-one skip advances this same card without recording another result.
   // Reloading through the common loader clears hints/drafts and checkpoints stage two.
@@ -2796,7 +2817,14 @@ on('templatePatchExport','click',function(){
     status.textContent='내보내기 완료 · GitHub 미반영 (인증된 로컬 반영 필요)';
   }catch(e){status.textContent='내보내기 실패 · '+e.message+' · 앱 수정 데이터는 유지됩니다.';}
 });
-on('backupBtn','click',function(){
+on('backupBtn','click',async function(){
+  var status=$('backupStatus'),archive;
+  try{
+    archive=await window.MemoryErrorLibrary.backup();
+  }catch(e){
+    status.textContent='오답 보관소를 읽지 못했습니다.';
+    if(!confirm('오답 보관소를 제외하고 기존 학습 데이터만 백업할까요?'))return;
+  }
   var currentSettingsRaw=localStorage.getItem(SETTINGS_KEY);
   var settingsForBackup=buildSettingsObject(currentSettingsRaw);
   var data={
@@ -2809,18 +2837,16 @@ on('backupBtn','click',function(){
     errorHistory: localStorage.getItem(ERROR_HISTORY_KEY),
     exported: new Date().toLocaleString('ko-KR')
   };
-  var json=JSON.stringify(data, null, 2);
-  var blob=new Blob([json], {type:'application/json'});
-  var url=URL.createObjectURL(blob);
-  var a=document.createElement('a');
+  if(archive)data.errorLibrary=archive;
+  var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  var url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date();
   a.href=url;
-  var d=new Date();
   a.download='memory-backup-'+d.getFullYear()+('0'+(d.getMonth()+1)).slice(-2)+('0'+d.getDate()).slice(-2)+'.json';
   a.click();
   URL.revokeObjectURL(url);
-  $('backupStatus').textContent='✓ 백업 파일이 다운로드됐어요';
-  $('backupStatus').style.color='var(--success-text)';
-  setTimeout(function(){$('backupStatus').textContent='';},3000);
+  status.textContent=archive?'✓ 백업 파일이 다운로드됐어요':'기존 학습 데이터 백업 완료 · 오답 보관소 제외';
+  status.style.color=archive?'var(--success-text)':'var(--warning)';
+  setTimeout(function(){status.textContent='';},3000);
 });
 
 on('restoreBtn','click',function(){
@@ -2831,7 +2857,7 @@ on('restoreBtn','click',function(){
 $('restoreFile').addEventListener('change',function(e){
   var file=e.target.files[0];if(!file)return;
   var reader=new FileReader();
-  reader.onload=function(ev){
+  reader.onload=async function(ev){
     if(quizIsActive()){studyDiagnostic('deferred-backup-restore');return;}
     try{
       var data=JSON.parse(ev.target.result);
@@ -2839,7 +2865,37 @@ $('restoreFile').addEventListener('change',function(e){
         $('backupStatus').textContent='❌ 올바른 백업 파일이 아니에요';
         $('backupStatus').style.color='var(--danger-text)';return;
       }
+      var currentCards=JSON.parse(localStorage.getItem(CARDS_KEY)||'null');
+      var backupCards=JSON.parse(data.cards);
+      if(!Array.isArray(backupCards?.cards))throw Error('올바른 카드 백업이 아닙니다.');
+      if(currentCards?.compactEdits||backupCards.compactEdits||localStorage.getItem('memory_compact_sync_v2')){
+        if(!currentCards?.compactEdits||currentCards.compactEdits.generation!==backupCards.compactEdits?.generation){
+          throw Error('다른 동기화 세대의 백업입니다. 현재 데이터를 보호하기 위해 복원할 수 없습니다.');
+        }
+        if(!confirm('현재 카드와 백업을 병합하고 이 기기의 오답 보관소를 복원할까요?'))return;
+        if(Object.hasOwn(data,'errorLibrary'))await window.MemoryErrorLibrary.restore(data.errorLibrary);
+        if(quizIsActive())return;
+        // A backup is an older replica. It must never replace live settings or
+        // erase newer changes, and its original revisions are kept on merge.
+        var mapping={cards:CARDS_KEY,chapters:CHAPTERS_KEY,settings:SETTINGS_KEY,notes:NOTES_KEY,
+          trends:TRENDS_KEY,bizSessions:BIZ_SESSIONS_KEY,errorHistory:ERROR_HISTORY_KEY};
+        var live={},saved={};
+        Object.entries(mapping).forEach(function(entry){
+          var raw=localStorage.getItem(entry[1]);if(raw!==null)live[entry[1]]=raw;
+          if(typeof data[entry[0]]==='string')saved[entry[1]]=data[entry[0]];
+        });
+        var merged=window.MemorySyncMerge.create(window.SyncIntegrity.keys,window.CardOverrides)
+          .mergeSnapshots(live,saved,true,false);
+        Object.keys(merged).forEach(function(key){if(live[key]!==merged[key])localStorage.setItem(key,merged[key]);});
+        var restored=await window.memorySyncFlush();
+        $('backupStatus').textContent=restored.ok?'✓ 카드와 오답 보관소 복원 완료':'기기 복원 완료 · 클라우드에 저장 대기 중';
+        if(restored.ok&&!quizIsActive())window.location.reload();
+        return;
+      }
       if(!confirm('현재 데이터가 백업 파일로 교체됩니다. 계속할까요?'))return;
+      if(data.errorHistory&&JSON.parse(data.errorHistory)?.version===2)throw Error('요약 형식의 오답 이력은 이 버전에서 복원할 수 없습니다.');
+      if(Object.hasOwn(data,'errorLibrary'))await window.MemoryErrorLibrary.restore(data.errorLibrary);
+      if(quizIsActive())return;
       if(data.cards)    localStorage.setItem(CARDS_KEY,    data.cards);
       if(data.chapters) localStorage.setItem(CHAPTERS_KEY, data.chapters);
       if(data.settings) localStorage.setItem(SETTINGS_KEY, mergeRestoredSettings(data.settings,localStorage.getItem(SETTINGS_KEY))||data.settings);
@@ -3422,6 +3478,12 @@ var studyNavigation=performance.getEntriesByType('navigation')[0];
 studyDiagnostic(document.wasDiscarded?'boot-discarded':studyNavigation&&studyNavigation.type==='reload'?'boot-reload':'boot-navigation');
 replayStudyWrites(recoveredStudy);
 loadAll();
+if(window.MemoryErrorLibrary){
+  window.MemoryErrorLibrary.install({history:function(){return errorHistory;},send:function(records){
+    return window.memoryUploadErrorRecords(records);
+  }});
+}
+
 if(window.CardOverrides){
   cardEnvelope=window.CardOverrides.defaults(Object.assign({},cardEnvelope,{cards:cards,nextId:nextCardId}),window.BusinessPriority.items,window.BusinessContexts.isDefault);
   cards=cardEnvelope.cards;saveCards(true);

@@ -5,7 +5,10 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { complete, validate, getCode } = require('./sync-app-templates.cjs');
-const { key } = require('../card-overrides');
+const CardOverrides = require('../card-overrides');
+const { key } = CardOverrides;
+const { create } = require('../sync-merge');
+const { transport } = require('../sync-delta');
 const { idPattern, fields } = require('../sentence-library');
 const { keys, inspect, validateUploadEvidence } = require('../sync-integrity');
 
@@ -96,14 +99,19 @@ async function checkDestination(repo, token, fetcher = fetch, readRemote = remot
   }
 }
 
-async function getSnapshot(code) {
-  const response = await fetch(source, {
+async function getSnapshot(code, fetcher = fetch) {
+  const response = await fetcher(new URL('compact', source), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'get', code }), redirect: 'error', signal: AbortSignal.timeout(20000)
   });
   if (!response.ok) throw Error('Worker read failed');
   const result = await response.json();
   if (result.error) throw Error('Worker declined the read');
+  if (result.profile) {
+    if (!Array.isArray(result.slots) || result.slots.length !== 2) throw Error('Compact slots unavailable');
+    if(result.delta)await transport(source, code, null, keys, fetcher).resolve(result);
+    return create(keys, CardOverrides).compactSnapshots(result.slots);
+  }
   return result.data;
 }
 
@@ -151,4 +159,4 @@ if (require.main === module) {
     return run(repo).then(count => console.log('Verified private catalog cards: ' + count));
   }).catch(() => { console.error('Sentence catalog sync failed. Check private repository access, Worker authentication, and snapshot validity.'); process.exitCode = 1; });
 }
-module.exports = { catalog, checkDestination, run };
+module.exports = { catalog, checkDestination, getSnapshot, run };
