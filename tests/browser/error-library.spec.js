@@ -18,6 +18,8 @@ async function localApp(page, legacy = []) {
   }, legacy);
   await page.goto('./');
   await page.locator('#memory-sync-local').click();
+  // The setup screen is visible before bootstrap finishes loading app.js.
+  await page.waitForFunction(() => typeof window.memoryStudySession?.isActive === 'function');
   await expect(page.locator('#practiceBtn')).toBeVisible();
 }
 
@@ -189,8 +191,6 @@ test('backup download and restore preserve IndexedDB records without overwriting
   try {
     const receiver = await device.newPage();
     await localApp(receiver);
-    // The setup screen is visible before bootstrap finishes loading app.js.
-    await receiver.waitForFunction(() => typeof window.memoryStudySession?.isActive === 'function');
     await receiver.locator('#tabSettings').click();
     await expect(receiver.locator('#restoreBtn')).toBeVisible();
     receiver.once('dialog', dialog => dialog.accept());
