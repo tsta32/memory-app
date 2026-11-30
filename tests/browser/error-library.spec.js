@@ -189,11 +189,16 @@ test('backup download and restore preserve IndexedDB records without overwriting
   try {
     const receiver = await device.newPage();
     await localApp(receiver);
+    // The setup screen is visible before bootstrap finishes loading app.js.
+    await receiver.waitForFunction(() => typeof window.memoryStudySession?.isActive === 'function');
+    await receiver.locator('#tabSettings').click();
+    await expect(receiver.locator('#restoreBtn')).toBeVisible();
     receiver.once('dialog', dialog => dialog.accept());
     await receiver.locator('#restoreFile').setInputFiles(path);
     await expect(receiver.locator('#memory-sync-local')).toBeVisible();
     await receiver.locator('#memory-sync-local').click();
     await expect(receiver.locator('#practiceBtn')).toBeVisible();
+    expect(await receiver.evaluate(() => MemoryErrorLibrary.backup())).toEqual(archive);
     await receiver.evaluate(data => MemoryErrorLibrary.restore(data), archive);
     expect(await receiver.evaluate(() => MemoryErrorLibrary.backup())).toEqual(archive);
 
