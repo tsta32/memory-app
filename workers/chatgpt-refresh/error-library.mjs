@@ -1,3 +1,5 @@
+import { appendCatalog, catalogPath } from './error-catalog.mjs';
+
 const recordRoot = 'error-library/records';
 const statusPath = 'error-library/status.json';
 const idPattern = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|legacy-[0-9a-f]{64})$/;
@@ -5,7 +7,7 @@ const fields = ['id', 'cardId', 'en', 'ko', 'answer', 'at', 'testType', 'categor
 const testTypes = new Set(['regular', 'retry', 'practice', 'retest-1', 'retest-2', 'business']);
 const shaPattern = /^[0-9a-f]{40}$/;
 
-function valid(record) {
+export function valid(record) {
   return record && Object.keys(record).length === fields.length && fields.every(key => Object.hasOwn(record, key)) &&
     typeof record.id === 'string' && idPattern.test(record.id) &&
     (record.cardId === null || Number.isSafeInteger(record.cardId) && record.cardId > 0) &&
@@ -22,7 +24,7 @@ function parse(entry) {
   ));
 }
 
-function pathFor(id) {
+export function pathFor(id) {
   return recordRoot + '/' + id.replace(/^legacy-/, '').slice(0, 2) + '/' + id + '.json';
 }
 
@@ -65,13 +67,24 @@ export async function publishErrors(records, github, verifyDestination) {
   } else if (await read(recordRoot, head)) {
     throw Error('Missing private status');
   }
+  const catalogEntry = await read(catalogPath, head);
+  const catalog = catalogEntry && parse(catalogEntry);
+  const previousCount = previousStatus?.recordCount || 0;
+  if ((!catalog && previousCount) || (catalog && catalog.recordCount !== previousCount)) {
+    return { status: 409, data: { reason: 'catalog-out-of-sync' } };
+  }
   if (!next.length) return { status: 200, data: { confirmed } };
+  const catalogEntries = await appendCatalog(catalog, next, previousCount, async path => {
+    const entry = await read(path, head);
+    return entry && parse(entry);
+  }, valid);
 
   const status = { version: 1, updatedAt: new Date().toISOString(),
     recordCount: (previousStatus?.recordCount || 0) + next.length, lastBatchAdded: next.length };
   const base = await github('/git/commits/' + head);
   const tree = [
     ...next.map(record => ({ path: pathFor(record.id), content: JSON.stringify(record) + '\n' })),
+    ...catalogEntries,
     { path: statusPath, content: JSON.stringify(status, null, 2) + '\n' }
   ].map(entry => ({ mode: '100644', type: 'blob', ...entry }));
   if (!await verifyDestination()) return { status: 409, data: { reason: 'destination' } };

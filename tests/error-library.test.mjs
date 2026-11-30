@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { publishErrors } from '../workers/chatgpt-refresh/error-library.mjs';
+import { appendCatalog, catalogPath } from '../workers/chatgpt-refresh/error-catalog.mjs';
+import { valid } from '../workers/chatgpt-refresh/error-library.mjs';
 import relay from '../workers/chatgpt-refresh/index.mjs';
 
 const reference = 'a'.repeat(40);
@@ -87,6 +89,41 @@ test('append-only batches, retries and competing devices retain every distinct a
     new Set([first.id, second.id, third.id, fourth.id]));
   assert.deepEqual(JSON.parse(files.find(([name]) => name.includes(first.id))[1]), first);
   assert.equal(JSON.parse(repo.files().get('error-library/status.json')).recordCount, 4);
+  const catalog = JSON.parse(repo.files().get(catalogPath));
+  assert.equal(catalog.recordCount, 4);
+  assert.deepEqual(catalog.records, [first, second, third, fourth]);
+});
+
+test('large catalogs use bounded parts and append by reading only the last part', async () => {
+  const records = Array.from({length: 5000}, (_, index) => ({
+    ...record(), at: 1750000000000 + index, answer: '가나다'.repeat(20),
+    en: null, ko: null, category: null, testType: null
+  }));
+  const entries = await appendCatalog(null, records, 0, undefined, valid);
+  const files = new Map(entries.map(({path, content}) => [path, content]));
+  const index = JSON.parse(files.get(catalogPath));
+  assert.equal(index.recordCount, records.length);
+  assert.ok(index.parts.length > 1);
+  assert.deepEqual(index.parts.flatMap(part => {
+    const content = files.get(part.path);
+    assert.ok(Buffer.byteLength(content) <= 65536);
+    const page = JSON.parse(content);
+    assert.equal(page.records.length, part.recordCount);
+    return page.records;
+  }), records);
+
+  const requests = [];
+  const extra = record();
+  const appended = await appendCatalog(index, [extra], records.length, path => {
+    requests.push(path);
+    return JSON.parse(files.get(path));
+  }, valid);
+  assert.deepEqual(requests, [index.parts.at(-1).path]);
+  for (const {path, content} of appended) files.set(path, content);
+  const updated = JSON.parse(files.get(catalogPath));
+  assert.equal(updated.recordCount, 5001);
+  assert.deepEqual(updated.parts.flatMap(part => JSON.parse(files.get(part.path)).records),
+    [...records, extra]);
 });
 
 test('relay requires authentication, checks private visibility and bounds upload data', async () => {
