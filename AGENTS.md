@@ -1,5 +1,30 @@
 # Codex repository workflow
 
+## Architecture and change approval
+
+1. Before starting work or writing task instructions, read the current
+   [system design and operating rules](docs/private-sentence-library.md) and
+   the applicable repository instructions.
+2. During an incident, restore the existing function before developing a
+   replacement feature or workaround.
+3. Prefer the smallest change that resolves the issue within the existing
+   architecture.
+4. Obtain user approval before changing storage, data flow, sync paths,
+   authentication, security policy, or operating policy.
+5. Continue to allow the documented, filtered publication to the private
+   GitHub repository under its existing security controls.
+6. Check whether an existing function can meet the need before adding a
+   feature or an operating path.
+7. If a structural change is necessary, explain the current and proposed
+   designs, the reason, alternatives, impact, and maintenance cost. Wait for
+   user approval before implementation.
+8. Judge completion against the original design purpose and the user request
+   as well as the test results.
+9. In a new session, use current repository documentation and operating rules
+   as the source of truth.
+10. If a user request conflicts with the documented design, report the concrete
+    conflict and ask for direction before implementing the conflicting change.
+
 ## Mandatory fresh catalog for sentence tasks
 
 Before generating, editing or proposing sentences, run
