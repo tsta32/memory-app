@@ -25,6 +25,14 @@
 10. If a user request conflicts with the documented design, report the concrete
     conflict and ask for direction before implementing the conflicting change.
 
+11. When changing the Worker storage format, API, or sentence exporter, verify
+    compatibility with the exporter pinned in the actual private workflow.
+    If necessary, update only the reviewed exporter commit SHA under the
+    existing controls. Before declaring the work complete, verify a fresh
+    production catalog refresh, its receipt, catalog hash and absence of
+    unresolved conflicts. If verification is blocked, report it and stop
+    sentence work; do not use a stale catalog.
+
 ## Mandatory fresh catalog for sentence tasks
 
 Before generating, editing or proposing sentences, run
