@@ -53,6 +53,16 @@ different purposes and share the same Worker source.
   Wait for explicit user approval for changes to storage, data paths,
   authentication, security or operating policy.
 
+### Exporter compatibility and release checks
+
+When changing the Worker storage format, API, or sentence exporter, inspect
+the actual private workflow's pinned exporter and verify compatibility.
+If needed, update only the reviewed commit SHA while preserving existing
+Secrets, permissions and dispatch conditions. Verify a fresh production
+catalog refresh, its receipt, catalog hash and absence of unresolved
+conflicts before declaring completion. If blocked, report the failure and
+stop sentence work rather than using a stale catalog.
+
 ### Implemented paths and limits
 
 The existing sentence exporter supports the legacy response shape and
@@ -76,8 +86,11 @@ unverified. See the delta protocol notes for KV consistency limitations.
 1. Create a private repository with a default branch. Copy
    [private-sentence-library.yml](examples/private-sentence-library.yml) into its
    `.github/workflows/private-sentence-library.yml`.
-2. Set the Actions variable `MEMORY_APP_EXPORTER_REF` to the full, reviewed
-   exporter commit SHA from the application repository. Set the Actions secret
+2. Pin the exporter to a full, reviewed commit SHA from the application
+   repository. The existing production private workflow uses a literal checkout
+   `ref`; the example workflow uses the `MEMORY_APP_EXPORTER_REF` variable for
+   new setups. Do not add a variable or change the existing pin mechanism
+   merely to match the example. Set the Actions secret
    `MEMORY_APP_SYNC_CODE` privately. Give that workflow permission to write
    contents of the private repository. If branch rules require a PR, run the
    local command below in a private branch and open a private PR.
