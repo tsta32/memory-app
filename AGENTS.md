@@ -33,6 +33,20 @@
     unresolved conflicts. If verification is blocked, report it and stop
     sentence work; do not use a stale catalog.
 
+## User time and operational efficiency
+
+Treat the user's time as a scarce resource. Subject to existing reliability,
+security, data integrity, cost constraints and approval requirements, minimize
+total user effort across setup, deployment, verification and ongoing maintenance.
+Before requesting user action, verify the end-to-end path, prerequisites,
+permissions and likely blockers. Prefer existing supported automation and
+browser-accessible workflows; avoid unnecessary local installations, manual
+commands, file transfers and repeated confirmations. Perform authorized work
+with available agent tools rather than delegating it to the user. Consolidate
+unavoidable user actions into the smallest practical set with clear instructions.
+Do not skip required checks, weaken safeguards, expand permissions or change
+architecture or operating policy without the required approval.
+
 ## Mandatory fresh catalog for sentence tasks
 
 Before generating, editing or proposing sentences, run
