@@ -2,7 +2,8 @@
 
 ## Mandatory fresh catalog for sentence tasks
 
-Before generating, editing or proposing sentences, run
+Before generating, editing or proposing sentences, use the local-only path
+below or run
 `node scripts/refresh-sentence-task.cjs` from the application checkout.
 The default scope is the latest data stored in the Worker. The command
 dispatches a fresh private workflow and verifies that run, its complete
@@ -21,6 +22,27 @@ parity from the default path. If pending edits are known, wait for sync
 before starting. When a user explicitly requests device parity, obtain a
 recent receipt and use `--device-receipt <file>`. Worker-only diagnostics
 do not authorize sentence work.
+
+### Local-only Worker catalog
+
+When the task requires keeping recovered data out of Git, use
+`scripts/refresh-sentence-task-local.cjs` as an alternative to publishing the
+private catalog. Pass the sentence task as the consumer of `refreshLocal`;
+the fresh catalog and snapshot are provided in memory only after validation.
+Run the CLI for a metadata-only diagnostic. Printed metadata and saved catalog
+files are not accepted as evidence for another invocation.
+
+Use the existing `MEMORY_APP_SYNC_CODE` environment binding. Require a fresh
+read-only `/compact` delta response with both slots, verified reference hashes,
+a common generation, all seven storage entries, no identity or edit conflicts,
+and preserved causal edits and deletion records. Re-read the manifests before
+accepting the result. Use the run timestamps, snapshot hash, catalog hash, and
+verification result generated in that same invocation. Stop on any failure.
+This path verifies Worker-stored data only. For device parity, use the existing
+device-receipt path. Do not store personal cards, snapshots, or study history in
+Git. The published workflow and its verification requirements remain in force
+when using that workflow. Follow the existing template dry-run requirements
+for tasks that change repository template assets.
 
 ## Cloud review-only sync
 
