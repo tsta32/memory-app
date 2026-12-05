@@ -67,6 +67,32 @@ unavoidable user actions into the smallest practical set with clear instructions
 Do not skip required checks, weaken safeguards, expand permissions or change
 architecture or operating policy without the required approval.
 
+### Agent collaboration and evidence handoff
+
+Use GitHub as the shared record for ChatGPT and Codex collaboration. Codex
+should independently implement, test and resolve routine issues within the
+approved design and task scope without requiring ChatGPT approval at every
+step. Preserve all existing approval gates and mandatory verification.
+Record material decisions, changed files, exact commit SHAs, test and CI
+results, remaining blockers, and unavoidable user actions in the relevant
+PR or existing authorized GitHub record. Keep records concise and sanitized;
+never publish credentials, private learning data, raw answers or private
+snapshots in the public repository. Use the existing authorized private
+destination when private evidence is necessary.
+
+ChatGPT should retrieve available repository evidence directly rather than
+asking the user to relay Codex responses. Independently review material
+design decisions, release readiness, operational risks and unresolved
+blockers when needed. Do not make routine independent review an additional
+approval gate. Escalate only decisions requiring user approval, material
+risks, conflicting requirements or blockers that agents cannot resolve.
+A GitHub record is not proof of external deployment or device verification
+unless supported by actual evidence. If evidence or access is missing,
+report the precise gap and request only the minimum necessary information.
+Do not assume direct access to another agent's conversation or execution
+environment. This collaboration policy does not authorize new permissions,
+automatic merges, deployments or changes to existing operating paths.
+
 ### Exporter compatibility and release checks
 
 When changing the Worker storage format, API, or sentence exporter, inspect
