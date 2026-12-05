@@ -23,7 +23,8 @@ function catalog(snapshot, forbidden = []) {
   if (!Array.isArray(state.cards) || !Array.isArray(chapters)) throw Error('Malformed sentence profile');
   if (state.identityConflicts?.length) throw Error('Unresolved sentence identity conflicts');
   const names = new Map(chapters.map(chapter => [chapter.id, typeof chapter.name === 'string' ? chapter.name : '']));
-  const events = Array.isArray(state.editHistory) ? state.editHistory : [];
+  const storedHistory = state.compactEdits ? state.compactEdits.heads : state.editHistory;
+  const events = Array.isArray(storedHistory) ? storedHistory : [];
   const byId = new Map(events.map(event => [event.id, event]));
   function priorValues(event, convert) {
     const seen = new Set([event.id]), pending = [...(event.parents || [])], values = [];

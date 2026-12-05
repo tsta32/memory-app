@@ -15,6 +15,62 @@ names for personal details before enabling export. The exporter omits learner
 profile metadata and rejects known credentials, but cannot identify personal
 details typed into arbitrary sentence text.
 
+## System design and operating policy
+
+The system gives the learner one study profile across iPhone and Chromebook
+and gives ChatGPT and Codex a fresh view of the cards when a sentence task is
+requested. The device-to-device sync and the on-demand sentence catalog serve
+different purposes and share the same Worker source.
+
+- **PWA and Worker.** Devices persist local study data and sync with the
+  Cloudflare Worker using the same existing sync code. An enrolled delta
+  profile stores two device slots in the existing KV namespace. The app
+  restores manifests and hash-verified blocks, merges card identities,
+  causal edits and tombstones, and retains study progress. See
+  [the delta protocol](../workers/toeic-cloud-sync/DELTA-SYNC.md).
+- **On-demand sentence tasks.** Refresh the private catalog through the
+  existing dispatch-only workflow. Its pinned exporter uses the existing
+  Actions secret for a read-only Worker request. The delta-aware exporter
+  reads `/compact`, reconstructs the two slots using the app's merge code,
+  and validates completeness. The refresh helper verifies the exact dispatch,
+  published receipt and catalog bytes, then checks conflicts and upload
+  evidence. Compare the full catalog for duplicates and use verified direct
+  edits for expression preferences. Use the existing PWA proposal import
+  to apply approved changes, then let normal device sync propagate them.
+- **Public and private GitHub.** The public repository contains app code,
+  public templates, synthetic tests and documentation. The private repository
+  may contain the filtered sentence catalog, necessary edit history,
+  verification metadata and approved proposals. Sync codes, tokens, full
+  snapshots and unnecessary study history stay outside both repositories.
+  Verify private destination and use scoped credentials and the existing
+  secret bindings. Keep temporary private material access-restricted.
+- **Operating cadence.** Refresh the catalog on request. Device sync remains
+  independent of GitHub catalog refresh. Preserve existing edits, study and
+  review history, and deletion records. Keep untransmitted device changes
+  outside any Worker-only freshness claim.
+- **Approvals.** Before changing architecture or policy, record the current
+  and proposed flows, reason, alternatives, impact and maintenance cost.
+  Wait for explicit user approval for changes to storage, data paths,
+  authentication, security or operating policy.
+
+### Implemented paths and limits
+
+The existing sentence exporter supports the legacy response shape and
+compact or delta profiles through `/compact`. The older template CLI, template
+review planner and live audit use the legacy root reader. An active delta
+profile can return HTTP 409 to those callers. A root response with
+`data: null` cannot establish current profile contents. Investigate the
+configured reader and credential source before proposing secret changes or
+starting sentence work. Keep sentence requests on the established private
+catalog path.
+
+Device parity is available through the existing receipt flow. The PWA can
+request a catalog refresh via the existing relay. Its button first flushes
+pending device changes, so it is a normal operational action rather than a
+read-only diagnostic. The PWA requires user-driven proposal import and has
+no automatic private GitHub proposal pull. Pending offline edits remain
+unverified. See the delta protocol notes for KV consistency limitations.
+
 ## One-time GitHub setup
 
 1. Create a private repository with a default branch. Copy
@@ -69,7 +125,9 @@ Offline pending edits remain unknown. For device parity, use the separate
   `priority`, `category`, and optionally a public `templateKey`.
   Use the entire list for duplicate checks. In `history`, use
   `userEdited: true` and `beforeKnown: true` for before/after preference
-  analysis. Keep older unknown baselines and automated changes out of that
+  analysis. Delta snapshots retain current causal edit heads. A head without
+  an explicit earlier value can show the user's current edit but cannot prove
+  a before/after preference. Keep unknown baselines and automated changes out of that
   analysis. Conflicting variants can appear in history and do not prove a
   preference. The current card value is the app's current projection.
   Device IDs, full card snapshots, review timing, answer history, statistics,
@@ -102,9 +160,9 @@ from GitHub. Restore from that screen only after confirming the backup date
 and taking a new backup. Use local-only mode to inspect an older backup
 before reconnecting it to a shared Worker profile.
 
-The current Worker replaces snapshots through get/set. Rechecking and retrying
-reduces races during device handoff but cannot guarantee atomic multi-device
-writes. Fully automatic private imports would require a server-side, scoped
+The legacy path replaces snapshots through get/set. The delta path uses
+slot manifests and hash-verified blocks. Cloudflare KV does not guarantee
+atomic multi-device writes. Fully automatic private imports would require a server-side, scoped
 read-only GitHub credential and a protected proposal endpoint. An atomic
 conditional write would require control of the deployed Worker source and its
 storage binding. Neither credential belongs in the public PWA.

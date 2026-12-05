@@ -35,6 +35,15 @@ assert.deepEqual(parsed.cards.find(card => card.id === 'id:number:1').history.ma
 for (const omitted of ['private-device-marker','private-wrong-answer','private-settings','private-note','dueAt','ngCount','stage']) {
   assert.equal(exported.output.includes(omitted),false);
 }
+const compact = overrides.compact(edited, 'synthetic-generation');
+const compactExport = catalog({ ...snapshot, srs_cards_v2: JSON.stringify(compact) });
+const compactHistory = JSON.parse(compactExport.output).cards.find(card => card.id === 'id:number:1').history;
+assert.deepEqual(compactHistory.map(({ field, beforeKnown, before, after, userEdited }) =>
+  ({ field, beforeKnown, before, after, userEdited })), [
+  { field: 'ko', beforeKnown: false, before: null, after: '변경한 한국어', userEdited: true }
+]);
+assert.equal(compactExport.output.includes('private-device-marker'), false);
+assert.equal(compactExport.output.includes('synthetic-generation'), false);
 const injected = {...snapshot, srs_cards_v2: JSON.stringify({cards:[{...cards[0],en:confusableCode}]})};
 assert.throws(() => catalog(injected,[confusableCode]), /Possible credential/);
 const document = { kind: 'memory-app-sentence-proposals', version: 1, changes: [
