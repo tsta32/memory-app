@@ -549,6 +549,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
         <button type="button" id="voiceMic" aria-label="마이크로 영어 답변">🎙 말하기</button>
         <input type="password" id="voiceToken" aria-label="음성 전용 키" autocomplete="off" spellcheck="false" hidden>
         <button type="button" id="voiceStop" hidden>녹음 종료</button>
+        <button type="button" id="voiceCancel" hidden>음성 요청 취소</button>
         <p class="muted" id="voiceStatus" role="status"></p>
         <div id="voiceResult" hidden>
           <div id="voiceReview" hidden>
@@ -897,7 +898,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
 <script src="sync-merge.js?v=1"></script>
-<script src="voice-answer.js?v=1"></script>
+<script src="voice-answer.js?v=2"></script>
 <script src="sync-bootstrap.js?v=97"></script>
 </body>
 </html>

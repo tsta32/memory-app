@@ -25,8 +25,12 @@ fallback, and the key cannot disclose the resource SKU to the Worker.
 Use a dedicated **Speech F0** resource. Do not share its key with other
 apps or upgrade that resource to S0. The Worker reserves the duration of both
 requests, rounded up per request, even if a request fails. A Durable Object
-keeps a four-hour rolling 31-day cap and a 25-second minimum interval between
-accepted submissions. Only numeric quota metadata is persisted. A missing
+keeps a four-hour rolling 31-day cap, a one-second minimum interval between
+accepted submissions and one Azure request pair in flight. A completed pair
+releases its lease immediately. An interrupted upstream connection leaves a
+lease for at most 30 seconds. The browser shows short retry countdowns before
+recording again and distinguishes them from monthly exhaustion. The browser
+also permits cancellation and ends a stuck request after 25 seconds. Only numeric quota metadata is persisted. A missing
 quota binding, quota exhaustion, or provider failure leaves typing available.
 Cloudflare infrastructure has its own plan and limits. Verify its free
 allowance before attaching a Worker or Durable Object. Browser speech

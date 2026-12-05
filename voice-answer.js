@@ -2,6 +2,7 @@
 'use strict';
 const seconds = 20;
 const sampleRate = 16000;
+const requestTimeoutMs = 25000;
 // Set only to the reviewed pronunciation Worker HTTPS origin before deploying the PWA.
 const endpoint = '';
 
@@ -74,7 +75,7 @@ function capture(signal,onLimit) {
 
 function mount({canAnswer,reference,compare,commit},options={}) {
   const at=id=>document.getElementById(id);
-  const mic=at('voiceMic'), stop=at('voiceStop'), key=at('voiceToken'), status=at('voiceStatus');
+  const mic=at('voiceMic'), stop=at('voiceStop'), cancel=at('voiceCancel'), key=at('voiceToken'), status=at('voiceStatus');
   const result=at('voiceResult'), audio=at('voiceAudio'), retry=at('voiceRetry'), review=at('voiceReview');
   const scores=at('voiceScores'), heard=at('voiceHeard'), expected=at('voiceExpected');
   const origin=options.endpoint??endpoint;
@@ -82,7 +83,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
   const Offline=root.OfflineAudioContext||root.webkitOfflineAudioContext;
   if(!/^https:\/\/[a-z0-9.-]+$/i.test(origin)||!navigator.mediaDevices?.getUserMedia||!Audio||!Offline) return null;
   at('voiceControls').hidden=false;
-  let job, audioURL, token;
+  let job, audioURL, token, cooldownTimer, retryAt=0, retryReason;
   function release() {
     job?.controller.abort();
     clearTimeout(job?.timer);
@@ -92,6 +93,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     if(audioURL){audio.load();URL.revokeObjectURL(audioURL);audioURL=undefined;}
     mic.disabled=false;
     stop.hidden=true;
+    cancel.hidden=true;
     result.hidden=true;
     review.hidden=true;
     retry.hidden=true;
@@ -99,8 +101,42 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     heard.textContent='';expected.textContent='';
     status.textContent='';
   }
-  function reset() {release();mic.hidden=false;key.hidden=true;key.value='';}
-  function abandon() {reset();token=undefined;}
+  function showCooldown() {
+    clearTimeout(cooldownTimer);
+    const remaining=Math.ceil((retryAt-Date.now())/1000);
+    if (remaining<=0) {
+      mic.disabled=false;
+      return false;
+    }
+    mic.disabled=true;
+    status.textContent=(retryReason==='busy'?'다른 음성 요청을 처리 중입니다. ':'음성 요청 간격 제한입니다. ')+
+      remaining+'초 뒤 다시 녹음할 수 있어요.';
+    cooldownTimer=setTimeout(()=>{
+      if(!showCooldown())status.textContent='다시 녹음하거나 타이핑으로 계속할 수 있어요.';
+    },Math.min(1000,retryAt-Date.now()));
+    return true;
+  }
+  function reset() {
+    release();mic.hidden=false;key.hidden=true;key.value='';
+    showCooldown();
+  }
+  function abandon() {
+    reset();token=undefined;clearTimeout(cooldownTimer);
+  }
+  function interrupt(message) {
+    if(job?.phase!=='processing')return;
+    reset();status.textContent=message+' 다시 녹음하거나 타이핑으로 계속할 수 있어요.';
+  }
+  function handleLimit(response,payload) {
+    const reason=payload?.error;
+    const wait=Number(response.headers.get('Retry-After'));
+    if((reason==='interval'||reason==='busy')&&Number.isSafeInteger(wait)&&wait>0&&wait<=30){
+      retryAt=Date.now()+wait*1000;retryReason=reason;reset();return;
+    }
+    reset();
+    status.textContent=reason==='monthly-quota'?'월간 음성 사용 한도를 넘었습니다. 타이핑으로 계속할 수 있어요.':
+      '음성 서비스가 요청을 제한했습니다. 타이핑으로 계속할 수 있어요.';
+  }
   function showScores(assessment) {
     scores.replaceChildren();
     if (!assessment) {scores.textContent='발음 점수를 받지 못했습니다.';return;}
@@ -123,7 +159,10 @@ function mount({canAnswer,reference,compare,commit},options={}) {
   async function finish() {
     const active=job;
     if (!active?.stop || active.phase!=='recording')return;
-    active.phase='processing';clearTimeout(active.timer);stop.hidden=true;
+    active.phase='processing';clearTimeout(active.timer);stop.hidden=true;cancel.hidden=false;
+    active.timer=setTimeout(()=>{
+      if(job===active)interrupt('음성 요청 제한시간을 넘었습니다.');
+    },requestTimeoutMs);
     status.textContent='음성 인식 및 발음 평가 중…';
     try {
       const blob=await active.stop();
@@ -136,12 +175,15 @@ function mount({canAnswer,reference,compare,commit},options={}) {
         body:blob,signal:active.controller.signal
       });
       if(job!==active||!canAnswer(active.reference))return;
+      const payload=await response.json().catch(()=>null);
+      if(job!==active||!canAnswer(active.reference))return;
+      if(response.status===429){handleLimit(response,payload);return;}
       if(!response.ok){
         if(response.status===401)token=undefined;
-        throw Error(response.status===429?'quota':response.status===401?'auth':'api');
+        throw Error(response.status===401?'auth':'api');
       }
-      const payload=await response.json();
-      if(job!==active||!canAnswer(active.reference))return;
+      if(!payload)throw Error('api');
+      clearTimeout(active.timer);cancel.hidden=true;
       if(typeof payload.transcript!=='string'||!payload.transcript.trim())throw Error('api');
       active.transcript=payload.transcript;
       showScores(payload.assessment);
@@ -160,8 +202,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     } catch(error){
       if(job!==active)return;
       reset();
-      status.textContent=error.message==='quota'?'음성 사용 한도 또는 요청 간격 제한입니다. 타이핑으로 계속할 수 있어요.':
-        error.message==='auth'?'음성 기능 인증에 실패했습니다. 타이핑으로 계속할 수 있어요.':
+      status.textContent=error.message==='auth'?'음성 기능 인증에 실패했습니다. 타이핑으로 계속할 수 있어요.':
         '음성을 처리하지 못했습니다. 타이핑으로 계속할 수 있어요.';
     } finally {
       if(job===active && active.phase==='processing'){reset();}
@@ -169,7 +210,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
   }
   async function start(){
     if(job && job.phase!=='review')return;
-    if(!canAnswer())return;
+    if(!canAnswer()||showCooldown())return;
     if(!token){
       if(!/^[a-f0-9]{64}$/.test(key.value.trim())){
         key.hidden=false;key.focus();
@@ -201,6 +242,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
   }
   mic.addEventListener('click',start);retry.addEventListener('click',start);
   stop.addEventListener('click',finish);
+  cancel.addEventListener('click',()=>interrupt('음성 요청을 취소했습니다.'));
   at('voiceCorrect').addEventListener('click',()=>decide('correct'));
   at('voiceWrong').addEventListener('click',()=>decide('wrong'));
   root.addEventListener('pagehide',abandon);

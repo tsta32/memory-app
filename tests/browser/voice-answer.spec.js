@@ -2,15 +2,23 @@ const {test,expect}=require('@playwright/test');
 const voiceToken='a'.repeat(64);
 const answer='We can finish today.';
 
-async function open(page,{denied=false,transcript='unrelated speech',status=200,wait}={}){
-  await page.addInitScript(({answer})=>{
+async function open(page,{denied=false,transcript='unrelated speech',status=200,wait,responseLimit,
+  second=false,ignoreAbort=false}={}){
+  let requests=0;
+  await page.addInitScript(({answer,second,ignoreAbort})=>{
     localStorage.setItem('srs_cards_v2',JSON.stringify({cards:[
-      {id:901,en:answer,ko:'가상 음성 시험',chapterId:9,stage:0,dueAt:1,ngCount:0}
-    ],nextId:902}));
+      {id:901,en:answer,ko:'가상 음성 시험',chapterId:9,stage:0,dueAt:1,ngCount:0},
+      ...(second?[{id:902,en:'This is another answer.',ko:'두 번째 문제',chapterId:9,stage:0,dueAt:1,ngCount:0}]:[])
+    ],nextId:903}));
     localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:9,name:'Voice fixture'}],nextId:10}));
     localStorage.setItem('srs_settings_v1',JSON.stringify({volume:0}));
     window.voiceReleased=0;
-  },{answer});
+    if(ignoreAbort){
+      const fetcher=window.fetch;
+      window.fetch=(url,init)=>String(url).startsWith('https://voice-fixture.invalid')?
+        fetcher(url,{...init,signal:undefined}):fetcher(url,init);
+    }
+  },{answer,second,ignoreAbort});
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(url.pathname.endsWith('/voice-answer.js')){
@@ -29,11 +37,18 @@ async function open(page,{denied=false,transcript='unrelated speech',status=200,
     }
     if(url.origin==='https://voice-fixture.invalid'){
       const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST,OPTIONS',
-        'Access-Control-Allow-Headers':'Authorization,Content-Type,X-Pronunciation-Reference'};
+        'Access-Control-Allow-Headers':'Authorization,Content-Type,X-Pronunciation-Reference',
+        'Access-Control-Expose-Headers':'Retry-After'};
       if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
       expect(route.request().headers().authorization).toBe('Bearer '+voiceToken);
-      if(wait)await wait();
-      return route.fulfill({status,headers,json:{transcript,assessment:{accuracy:61,fluency:90,
+      requests++;
+      if(wait)await wait(requests);
+      if(requests===1&&responseLimit){
+        if(responseLimit.retry)headers['Retry-After']=String(responseLimit.retry);
+        return route.fulfill({status:429,headers,json:{error:responseLimit.reason}});
+      }
+      const heard=second?decodeURIComponent(route.request().headers()['x-pronunciation-reference']):transcript;
+      return route.fulfill({status,headers,json:{transcript:heard,assessment:{accuracy:61,fluency:90,
         words:[{word:'example',accuracy:60,phonemes:[{symbol:'e',accuracy:60}]}]}}}).catch(()=>{});
     }
     if(url.hostname.endsWith('workers.dev'))return route.abort();
@@ -99,3 +114,58 @@ test('a delayed response cannot commit after the quiz is cancelled',async({page}
   expect(await page.evaluate(()=>window.voiceReleased)).toBe(1);
   expect((await card(page)).stage).toBe(0);
 });
+
+test('consecutive questions accept speech without a 25-second wait',async({page})=>{
+  await open(page,{second:true});await stop(page);
+  await expect(page.locator('#progressCount')).toHaveText('1/2');
+  await expect(page.locator('#answerInput')).toBeEnabled({timeout:7000});
+  await page.locator('#voiceMic').click();await stop(page);
+  await expect(page.locator('#progressCount')).toHaveText('2/2');
+});
+
+test('interval reports remaining time before recording again',async({page})=>{
+  await open(page,{responseLimit:{reason:'interval',retry:2}});await stop(page);
+  await expect(page.locator('#voiceStatus')).toContainText('초 뒤 다시 녹음');
+  await expect(page.locator('#voiceMic')).toBeDisabled();
+  await expect(page.locator('#answerInput')).toBeEnabled();
+  await expect(page.locator('#voiceMic')).toBeEnabled();
+  await page.locator('#voiceMic').click();await stop(page);
+  await expect(page.locator('#voiceReview')).toBeVisible();
+  expect((await card(page)).stage).toBe(0);
+});
+
+test('monthly quota does not show a short cooldown',async({page})=>{
+  await open(page,{responseLimit:{reason:'monthly-quota'}});await stop(page);
+  await expect(page.locator('#voiceStatus')).toContainText('월간');
+  await expect(page.locator('#voiceMic')).toBeEnabled();
+  await expect(page.locator('#answerInput')).toBeEnabled();
+  expect((await card(page)).stage).toBe(0);
+});
+
+for(const action of ['cancel','timeout']){
+  test(action+' allows retry, releases audio and ignores a late matching response',async({page})=>{
+    let release,started;
+    const pending=new Promise(resolve=>{release=resolve;});
+    const begun=new Promise(resolve=>{started=resolve;});
+    const completed=page.waitForResponse(res=>res.url()==='https://voice-fixture.invalid/assess'&&res.status()===200);
+    await open(page,{ignoreAbort:true,transcript:answer,wait:attempt=>{
+      if(attempt===1){started();return pending;}
+    }});
+    const before=await card(page);
+    if(action==='timeout')await page.clock.install();
+    await stop(page);await begun;
+    await expect(page.locator('#voiceCancel')).toBeVisible();
+    if(action==='cancel')await page.locator('#voiceCancel').click();
+    else await page.clock.fastForward(25001);
+    await expect(page.locator('#voiceStatus')).toContainText(action==='cancel'?'취소':'제한시간');
+    await expect(page.locator('#voiceAudio')).not.toHaveAttribute('src',/blob:/);
+    await expect(page.locator('#answerInput')).toBeEnabled();
+    expect(await page.evaluate(()=>window.voiceReleased)).toBe(1);
+    release();
+    await completed;
+    await expect(page.locator('#progressCount')).toHaveText('0/1');
+    expect(await card(page)).toEqual(before);
+    await page.locator('#voiceMic').click();await stop(page);
+    await expect(page.locator('#progressCount')).toHaveText('1/1');
+  });
+}
