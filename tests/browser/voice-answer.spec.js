@@ -3,7 +3,7 @@ const voiceToken='a'.repeat(64);
 const answer='We can finish today.';
 
 async function open(page,{denied=false,transcript='unrelated speech',status=200,wait,responseLimit,
-  second=false,ignoreAbort=false}={}){
+  second=false,ignoreAbort=false,assessmentError}={}){
   let requests=0;
   await page.addInitScript(({answer,second,ignoreAbort})=>{
     localStorage.setItem('srs_cards_v2',JSON.stringify({cards:[
@@ -48,7 +48,7 @@ async function open(page,{denied=false,transcript='unrelated speech',status=200,
         return route.fulfill({status:429,headers,json:{error:responseLimit.reason}});
       }
       const heard=second?decodeURIComponent(route.request().headers()['x-pronunciation-reference']):transcript;
-      return route.fulfill({status,headers,json:{transcript:heard,assessment:{accuracy:61,fluency:90,
+      return route.fulfill({status,headers,json:{transcript:heard,assessmentError,assessment:assessmentError?null:{accuracy:61,fluency:90,
         words:[{word:'example',accuracy:60,phonemes:[{symbol:'e',accuracy:60}]}]}}}).catch(()=>{});
     }
     if(url.hostname.endsWith('workers.dev'))return route.abort();
@@ -169,3 +169,24 @@ for(const action of ['cancel','timeout']){
     await expect(page.locator('#progressCount')).toHaveText('1/1');
   });
 }
+
+test('matching recognition counts once without a pronunciation score after upstream 429',async({page})=>{
+  await open(page,{transcript:answer,assessmentError:'upstream-limit'});
+  await stop(page);
+  await expect(page.locator('#voiceScores')).toContainText('요청이 제한');
+  await expect(page.locator('#progressCount')).toHaveText('1/1');
+  expect((await card(page)).ngCount).toBe(0);
+});
+
+test('recognition mismatch still waits for a verdict after assessment returns 503',async({page})=>{
+  await open(page,{assessmentError:'unavailable'});
+  const before=await card(page);
+  await stop(page);
+  await expect(page.locator('#voiceScores')).toContainText('점수를 받지 못했습니다');
+  await expect(page.locator('#voiceHeard')).toHaveText('unrelated speech');
+  await expect(page.locator('#progressCount')).toHaveText('0/1');
+  expect(await card(page)).toEqual(before);
+  await page.locator('#voiceCorrect').click();
+  await expect(page.locator('#progressCount')).toHaveText('1/1');
+  expect((await card(page)).ngCount).toBe(0);
+});

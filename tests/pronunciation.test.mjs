@@ -116,13 +116,28 @@ test('keeps the lease when Azure times out after accepting a connection',async()
   assert.equal(released,false);
 });
 
-test('a failed assessment does not expose a matching transcript for grading',async()=>{
-  let calls=0;
-  const handle=createHandler(async()=>{
-    if (++calls === 1) return Response.json({RecognitionStatus:'Success',NBest:[{Lexical:'expected sentence'}]});
-    return new Response(null,{status:503});
+
+for (const [status, assessmentError] of [[429,'upstream-limit'],[503,'unavailable']]) {
+  test('keeps independent recognition when assessment returns '+status,async()=>{
+    let calls=0;
+    const handle=createHandler(async()=>{
+      if (++calls === 1) return Response.json({RecognitionStatus:'Success',NBest:[{Lexical:'independent result'}]});
+      return new Response(null,{status});
+    });
+    const response=await handle(post('Bearer '+token),environment());
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{transcript:'independent result',assessment:null,assessmentError});
   });
-  const response=await handle(post('Bearer '+token),environment());
-  assert.equal(response.status,503);
-  assert.deepEqual(await response.json(),{error:'unavailable'});
-});
+
+  test('recognition failure still refuses grading and skips assessment for '+status,async()=>{
+    let calls=0;
+    const handle=createHandler(async()=>{
+      calls++;
+      return new Response(null,{status});
+    });
+    const response=await handle(post('Bearer '+token),environment());
+    assert.equal(response.status,status);
+    assert.equal((await response.json()).transcript,undefined);
+    assert.equal(calls,1);
+  });
+}

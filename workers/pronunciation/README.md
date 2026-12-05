@@ -5,7 +5,9 @@ of up to 20 seconds and an English reference sentence. The Worker makes one
 unprompted Azure short-audio recognition request for the quiz transcript,
 then a separate scripted request for pronunciation accuracy, fluency,
 word accuracy and phoneme accuracy when provided. The second transcript
-is discarded. No prosody, content, translation, custom model or paid
+is discarded. If recognition succeeds but assessment fails, the quiz can still
+use the independent transcript and shows that the pronunciation score is
+unavailable. No prosody, content, translation, custom model or paid
 add-on is requested. Audio, answers and assessment responses are not stored
 by the Worker or included in its logs. Azure receives the audio and, in the
 second request, the reference sentence. Do not enable audio logging or
@@ -43,6 +45,11 @@ Sources: [Azure Speech pricing](https://azure.microsoft.com/en-us/pricing/detail
 [Speech quotas](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits).
 
 ## Staging and deployment after review
+
+The [browser-only staging procedure](staging/README.md) prepares a separate
+voice Worker and static PWA through GitHub Actions. It requires separate
+approval for live deployment. The details below describe the underlying
+Worker configuration.
 
 1. In Azure, create a dedicated Speech resource with SKU **F0** in a
    supported region. Confirm the SKU in the resource overview, and retain its
