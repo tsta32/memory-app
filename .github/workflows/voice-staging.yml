@@ -1,0 +1,68 @@
+name: Voice staging
+on:
+  push:
+    branches: [codex/voice-staging-prep, codex/voice-staging-deploy]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - name: Verify staging gates and token generator
+        run: node --test tests/voice-staging.test.cjs
+      - name: Bundle both staging targets and validate the SQLite migration
+        run: |
+          node workers/pronunciation/staging/prepare.cjs build "$RUNNER_TEMP/voice-stage-check" fixture-account "$GITHUB_SHA"
+          npx --yes wrangler@4.171.0 deploy --dry-run --config "$RUNNER_TEMP/voice-stage-check/voice.json"
+          npx --yes wrangler@4.171.0 deploy --dry-run --config "$RUNNER_TEMP/voice-stage-check/pwa.json"
+
+  deploy:
+    if: github.repository == 'tsta32/memory-app' && github.event_name == 'push' && github.ref == 'refs/heads/codex/voice-staging-deploy'
+    needs: verify
+    environment: voice-staging
+    concurrency:
+      group: voice-staging-external
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.VOICE_STAGING_ACCOUNT_ID }}
+      CLOUDFLARE_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check pinned revision and latest main ancestry
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/codex/voice-staging-deploy | cut -f1)" = "$GITHUB_SHA"
+          git fetch origin main
+          git merge-base --is-ancestor FETCH_HEAD HEAD
+          node workers/pronunciation/staging/prepare.cjs build "$RUNNER_TEMP/voice-stage" "$VOICE_STAGING_SUBDOMAIN" "$GITHUB_SHA"
+      - name: Verify the isolated Cloudflare account and deploy the two staging Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.VOICE_STAGING_CLOUDFLARE_TOKEN }}
+        run: |
+          node workers/pronunciation/staging/prepare.cjs guard
+          npx --yes wrangler@4.171.0 deploy --config "$RUNNER_TEMP/voice-stage/voice.json" --keep-vars
+          npx --yes wrangler@4.171.0 deploy --config "$RUNNER_TEMP/voice-stage/pwa.json" --keep-vars
+      - name: Verify the exact staging build and unauthenticated rejection
+        run: node workers/pronunciation/staging/smoke.cjs

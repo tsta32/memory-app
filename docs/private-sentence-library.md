@@ -95,6 +95,22 @@ read-only diagnostic. The PWA requires user-driven proposal import and has
 no automatic private GitHub proposal pull. Pending offline edits remain
 unverified. See the delta protocol notes for KV consistency limitations.
 
+## Optional quiz voice answer
+
+The approved draft keeps quiz grading and study records in the PWA. Its
+separate pronunciation Worker takes a short WAV recording and the English
+reference sentence. It asks Azure first for ordinary English recognition
+without a reference, then for basic pronunciation assessment against the
+reference. Only the ordinary transcript reaches the existing quiz grader.
+A mismatch remains uncommitted until the learner chooses a verdict. Scores
+and recordings are temporary. Neither the approved voice path nor the
+normal quiz needs any change to device sync, catalog refresh, or saved schema.
+
+The voice Worker implementation and test fixtures are in source. Production
+activation requires a reviewed HTTPS origin, dedicated free-tier resource,
+separate access key distribution and device verification. See the
+[voice deployment checklist](../workers/pronunciation/README.md).
+
 ## One-time GitHub setup
 
 1. Create a private repository with a default branch. Copy

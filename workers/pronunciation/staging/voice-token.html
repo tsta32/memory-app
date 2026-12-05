@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>음성 시험 전용 키 만들기</title>
+<h1>음성 시험 전용 키 만들기</h1>
+<p>이 브라우저에서만 생성합니다. 원본은 암호 관리자에 저장하고, SHA-256만 Cloudflare Secret에 입력하세요.</p>
+<button type="button" id="generate">새 키 생성</button>
+<p><label for="token">음성 키</label><br><textarea id="token" rows="3" cols="35" readonly autocomplete="off"></textarea></p>
+<p><label for="hash">SHA-256</label><br><textarea id="hash" rows="3" cols="35" readonly autocomplete="off"></textarea></p>
+<p id="status" role="status"></p>
+<script src="./voice-token.js" defer></script>
+</html>

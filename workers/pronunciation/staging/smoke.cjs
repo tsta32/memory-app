@@ -1,0 +1,21 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {targets,verifyInvocation}=require('./prepare.cjs');
+(async()=>{
+  verifyInvocation(process.env);
+  const {voiceOrigin,appOrigin}=targets(process.env.VOICE_STAGING_SUBDOMAIN);
+  const get=(url,options)=>fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(15000)});
+  const build=await get(appOrigin+'/voice-staging-build.json');
+  assert.equal(build.status,200);
+  assert.equal((await build.json()).sha,process.env.GITHUB_SHA);
+  const ui=await get(appOrigin+'/index.html');
+  assert.equal(ui.status,200);
+  assert.match(ui.headers.get('content-security-policy')??'',new RegExp("connect-src 'self' "+voiceOrigin.replaceAll('.','\\.')+';'));
+  const tokenPage=await get(appOrigin+'/voice-token.html');
+  assert.equal(tokenPage.status,200);
+  assert.match(tokenPage.headers.get('content-security-policy')??'',/connect-src 'none'/);
+  const rejected=await get(voiceOrigin+'/assess',{method:'POST',headers:{Origin:appOrigin}});
+  assert.equal(rejected.status,401);
+  assert.equal(rejected.headers.get('access-control-allow-origin'),appOrigin);
+  console.log('Exact staging SHA, connection policy and unauthenticated rejection verified');
+})().catch(()=>{console.error('Staging smoke check failed');process.exitCode=1;});
