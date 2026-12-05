@@ -53,6 +53,20 @@ different purposes and share the same Worker source.
   Wait for explicit user approval for changes to storage, data paths,
   authentication, security or operating policy.
 
+### User time and operational efficiency
+
+Treat the user's time as a scarce resource. Subject to existing reliability,
+security, data integrity, cost constraints and approval requirements, minimize
+total user effort across setup, deployment, verification and ongoing maintenance.
+Before requesting user action, verify the end-to-end path, prerequisites,
+permissions and likely blockers. Prefer existing supported automation and
+browser-accessible workflows; avoid unnecessary local installations, manual
+commands, file transfers and repeated confirmations. Perform authorized work
+with available agent tools rather than delegating it to the user. Consolidate
+unavoidable user actions into the smallest practical set with clear instructions.
+Do not skip required checks, weaken safeguards, expand permissions or change
+architecture or operating policy without the required approval.
+
 ### Exporter compatibility and release checks
 
 When changing the Worker storage format, API, or sentence exporter, inspect
