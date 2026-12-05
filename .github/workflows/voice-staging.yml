@@ -39,8 +39,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.VOICE_STAGING_ACCOUNT_ID }}
       CLOUDFLARE_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +49,10 @@ jobs:
         with:
           node-version: 24
       - name: Check pinned revision and latest main ancestry
+        env:
+          VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
         run: |
+          test "$VOICE_STAGING_SUBDOMAIN" = memory-app-voice-test || { echo "Expected VOICE_STAGING_SUBDOMAIN to be memory-app-voice-test"; exit 1; }
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/codex/voice-staging-deploy | cut -f1)" = "$GITHUB_SHA"
           git fetch origin main
@@ -59,10 +60,14 @@ jobs:
           node workers/pronunciation/staging/prepare.cjs build "$RUNNER_TEMP/voice-stage" "$VOICE_STAGING_SUBDOMAIN" "$GITHUB_SHA"
       - name: Verify the isolated Cloudflare account and deploy the two staging Workers
         env:
+          VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.VOICE_STAGING_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.VOICE_STAGING_CLOUDFLARE_TOKEN }}
         run: |
           node workers/pronunciation/staging/prepare.cjs guard
           npx --yes wrangler@4.171.0 deploy --config "$RUNNER_TEMP/voice-stage/voice.json" --keep-vars
           npx --yes wrangler@4.171.0 deploy --config "$RUNNER_TEMP/voice-stage/pwa.json" --keep-vars
       - name: Verify the exact staging build and unauthenticated rejection
+        env:
+          VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
         run: node workers/pronunciation/staging/smoke.cjs
