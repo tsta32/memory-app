@@ -1,10 +1,11 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v96';
+var CACHE_NAME = 'srs-app-v97';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=94',
+  './app.js?v=95',
+  './voice-answer.js?v=1',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
   './sync-integrity.js?v=87',
@@ -12,7 +13,7 @@ var ASSETS = [
   './sync-retry.js?v=1',
   './sync-delta.js?v=3',
   './sync-merge.js?v=1',
-  './sync-bootstrap.js?v=96',
+  './sync-bootstrap.js?v=97',
   './storage-capacity.js?v=1',
   './error-library.js?v=2',
   './card-overrides.js?v=94',
@@ -55,6 +56,7 @@ self.addEventListener('fetch', function(event) {
   var isAppFile =
     url.pathname.endsWith('/index.html') ||
     url.pathname.endsWith('/app.js') ||
+    url.pathname.endsWith('/voice-answer.js') ||
     url.pathname.endsWith('/business-contexts.js') ||
     url.pathname.endsWith('/business-priorities.js') ||
     url.pathname.endsWith('/sync-integrity.js') ||
