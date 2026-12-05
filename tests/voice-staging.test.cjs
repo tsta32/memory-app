@@ -47,18 +47,31 @@ test('account and worker ownership guards fail closed before deployment',async()
   await verifyCloudflare({...args,fetcher:async url=>{
     paths.push(new URL(url).pathname);
     if(url.endsWith('/subdomain'))return Response.json({result:{subdomain:'fixture'}});
+    if(url.endsWith('/scripts'))return Response.json({result:[{id:'memory-app-pronunciation-test'}]});
     if(url.endsWith('/memory-app-pronunciation-test/settings')){
       return Response.json({result:{bindings:[{name:'VOICE_STAGING_OWNER',type:'plain_text',text:'memory-app-voice-staging-v1'}]}});
     }
     return Response.json({errors:[{code:10007}]},{status:404});
   }});
   assert.deepEqual(paths.map(path=>path.split('/workers/')[1]),[
-    'subdomain','scripts/memory-app-pronunciation-test/settings','scripts/memory-app-voice-ui-test/settings']);
+    'subdomain','scripts','scripts/memory-app-pronunciation-test/settings','scripts/memory-app-voice-ui-test/settings']);
   await assert.rejects(verifyCloudflare({...args,fetcher:async()=>Response.json({result:{subdomain:'different'}})}),/subdomain/);
-  await assert.rejects(verifyCloudflare({...args,fetcher:async url=>url.endsWith('/subdomain')?
-    Response.json({result:{subdomain:'fixture'}}):Response.json({result:{bindings:[]}})}),/ownership marker/);
-  await assert.rejects(verifyCloudflare({...args,fetcher:async url=>url.endsWith('/subdomain')?
-    Response.json({result:{subdomain:'fixture'}}):Response.json({errors:[{code:10000}]},{status:403})}),/ownership marker/);
+  await assert.rejects(verifyCloudflare({...args,subdomain:'tsta32',fetcher:async()=>assert.fail('production API call')}),/production/);
+  const accountThen=(inventoryResponse, settingsResponse=Response.json({result:{bindings:[]}}))=>async url=>{
+    if(url.endsWith('/subdomain'))return Response.json({result:{subdomain:'fixture'}});
+    if(url.endsWith('/scripts'))return inventoryResponse;
+    return settingsResponse;
+  };
+  await assert.rejects(verifyCloudflare({...args,fetcher:accountThen(
+    Response.json({result:[{id:'toeic-cloud-sync'}]}))}),/dedicated account/);
+  await assert.rejects(verifyCloudflare({...args,fetcher:accountThen(
+    Response.json({result:[],result_info:{total_count:2,total_pages:2}}))}),/dedicated account/);
+  await assert.rejects(verifyCloudflare({...args,fetcher:accountThen(
+    Response.json({errors:[{code:10000}]},{status:403}))}),/inventory/);
+  await assert.rejects(verifyCloudflare({...args,fetcher:accountThen(
+    Response.json({result:[]}))}),/ownership marker/);
+  await assert.rejects(verifyCloudflare({...args,fetcher:accountThen(
+    Response.json({result:[]}),Response.json({errors:[{code:10000}]},{status:403}))}),/ownership marker/);
 });
 
 test('the browser generates and clears a 256-bit token and digest without network APIs',async()=>{

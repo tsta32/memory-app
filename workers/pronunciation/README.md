@@ -5,7 +5,9 @@ of up to 20 seconds and an English reference sentence. The Worker makes one
 unprompted Azure short-audio recognition request for the quiz transcript,
 then a separate scripted request for pronunciation accuracy, fluency,
 word accuracy and phoneme accuracy when provided. The second transcript
-is discarded. No prosody, content, translation, custom model or paid
+is discarded. If recognition succeeds but assessment fails, the quiz can still
+use the independent transcript and shows that the pronunciation score is
+unavailable. No prosody, content, translation, custom model or paid
 add-on is requested. Audio, answers and assessment responses are not stored
 by the Worker or included in its logs. Azure receives the audio and, in the
 second request, the reference sentence. Do not enable audio logging or

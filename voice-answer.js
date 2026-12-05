@@ -137,9 +137,13 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     status.textContent=reason==='monthly-quota'?'월간 음성 사용 한도를 넘었습니다. 타이핑으로 계속할 수 있어요.':
       '음성 서비스가 요청을 제한했습니다. 타이핑으로 계속할 수 있어요.';
   }
-  function showScores(assessment) {
+  function showScores(assessment,error) {
     scores.replaceChildren();
-    if (!assessment) {scores.textContent='발음 점수를 받지 못했습니다.';return;}
+    if (!assessment) {
+      scores.textContent=error==='upstream-limit'?'발음 평가 요청이 제한되어 점수를 받지 못했습니다.':
+        '발음 점수를 받지 못했습니다.';
+      return;
+    }
     const summary=document.createElement('p');
     const display=value=>Number.isFinite(value)?Math.round(value)+'/100':'—';
     summary.textContent='발음 정확도 '+display(assessment.accuracy)+' · 유창성 '+display(assessment.fluency);
@@ -186,7 +190,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       clearTimeout(active.timer);cancel.hidden=true;
       if(typeof payload.transcript!=='string'||!payload.transcript.trim())throw Error('api');
       active.transcript=payload.transcript;
-      showScores(payload.assessment);
+      showScores(payload.assessment,payload.assessmentError);
       result.hidden=false;
       const comparison=compare(active.transcript,active.reference);
       if(comparison.pass){

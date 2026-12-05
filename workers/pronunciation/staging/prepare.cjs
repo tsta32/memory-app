@@ -26,6 +26,7 @@ function verifyInvocation(context) {
 
 async function verifyCloudflare({account,token,subdomain,fetcher=fetch}) {
   targets(subdomain);
+  if (subdomain==='tsta32') throw Error('The production workers.dev subdomain cannot be used for staging');
   if (!/^[0-9a-f]{32}$/.test(account ?? '') || !token) throw Error('Dedicated staging Cloudflare credentials are required');
   const api = `https://api.cloudflare.com/client/v4/accounts/${account}/workers`;
   const get = route => fetcher(api + route, {headers:{Authorization:'Bearer '+token},redirect:'error',
@@ -33,6 +34,15 @@ async function verifyCloudflare({account,token,subdomain,fetcher=fetch}) {
   const accountResponse=await get('/subdomain');
   if (!accountResponse.ok || (await accountResponse.json()).result?.subdomain !== subdomain) {
     throw Error('Cloudflare account/subdomain could not be verified');
+  }
+  const inventoryResponse=await get('/scripts');
+  if (!inventoryResponse.ok) throw Error('The dedicated staging account inventory could not be read');
+  const inventory=await inventoryResponse.json();
+  const scripts=inventory.result;
+  if (!Array.isArray(scripts) || (inventory.result_info?.total_count ?? 0)>scripts.length ||
+      (inventory.result_info?.total_pages ?? 1)>1 ||
+      scripts.some(script=>![worker,app].includes(script.id))) {
+    throw Error('Use a dedicated account that contains only the staging Workers');
   }
   for (const name of [worker,app]) {
     const response=await get('/scripts/'+name+'/settings');
@@ -77,8 +87,8 @@ function prepare(output, subdomain, sha) {
   fs.writeFileSync(manifest,JSON.stringify({...JSON.parse(fs.readFileSync(manifest,'utf8')),
     name:'Memory Voice Test',short_name:'Voice Test'}));
   fs.copyFileSync(path.join(__dirname,'fixture.js'),path.join(assets,'staging-fixture.js'));
-  replace(path.join(assets,'service-worker.js'),"  './voice-answer.js?v=2',",
-    "  './voice-answer.js?v=2',\n  './staging-fixture.js',");
+  replace(path.join(assets,'service-worker.js'),"  './voice-answer.js?v=3',",
+    "  './voice-answer.js?v=3',\n  './staging-fixture.js',");
   for (const name of ['voice-token.html','voice-token.js']) {
     fs.copyFileSync(path.join(__dirname,name),path.join(assets,name));
   }

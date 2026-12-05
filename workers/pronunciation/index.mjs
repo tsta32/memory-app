@@ -125,9 +125,8 @@ export function createHandler(fetcher = fetch) {
       const settings = {ReferenceText:reference,GradingSystem:'HundredMark',Granularity:'Phoneme',Dimension:'Comprehensive'};
       const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(settings))));
       const graded = await recognize({'Pronunciation-Assessment':encoded}).catch(() => ({error:'unavailable'}));
-      if (graded.error) return reply(graded.error === 'upstream-limit' ? 429 : 503,{error:graded.error});
       return reply(200,{transcript:transcript.slice(0,2000),assessment:graded.recognized ? assessment(graded.candidate) : null,
-        assessmentError:null});
+        assessmentError:graded.error ?? null});
     } catch {
       return reply(503,{error:'unavailable'});
     } finally {

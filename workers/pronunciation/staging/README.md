@@ -15,13 +15,15 @@ rely on GitHub's default-branch workflow_dispatch discovery.
 
 ## One-time browser setup after approval
 
-1. In Cloudflare confirm **Workers Free**, the account ID and its workers.dev
-   subdomain. Create a dedicated token with **Account → Workers Scripts →
-   Edit**, scoped to that account only and with a test-appropriate expiry.
-   The permission covers Worker scripts in the selected account. A separate
-   test account provides stronger isolation if needed. The workflow checks
-   subdomain ownership and the exact two staging names. It allows creating
-   missing Workers and refuses existing Workers without the staging marker.
+1. Use a **dedicated Cloudflare test account** with **Workers Free** and
+   confirm its account ID and workers.dev subdomain. Create a new **Account →
+   Workers Scripts → Edit** token for that account only, with a test-appropriate
+   expiry. This permission can create or modify any Worker in that account;
+   a name check in CI is not a token permission boundary. Do not scope it to
+   the production account, all accounts, Pages, Zones, or billing. The
+   workflow rejects the production subdomain, accounts with other scripts or
+   unreadable/incomplete inventories, and existing targets without its
+   staging ownership marker.
 2. In **GitHub → Settings → Environments**, create **voice-staging**. Set
    **Selected branches and tags** to allow only the branch
    **codex/voice-staging-deploy**, and configure a required reviewer who can
@@ -60,8 +62,9 @@ rely on GitHub's default-branch workflow_dispatch discovery.
 
 - To update, incorporate current main, move only the dedicated deploy ref
   after review, and approve its exact tested run. Origins stay stable.
-- After a partial failure, inspect the failed step and rerun the same
-  current SHA. For rollback use Cloudflare Deployments on the two test
+- After a partial failure, inspect the failed step and Cloudflare's current
+  versions first. With confirmed ownership and migration state, rerun the same
+  current SHA. Stop on an ownership mismatch or ambiguous migration state. For rollback use Cloudflare Deployments on the two test
   Workers only and select the last tested versions. Verify the PWA build
   SHA and authentication again. Keep the quota namespace during recovery;
   a migration is separate from a code rollback.
