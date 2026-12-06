@@ -1,0 +1,47 @@
+name: Publish approved sentence proposal
+on:
+  workflow_dispatch:
+    inputs:
+      proposal_path:
+        required: true
+        type: string
+      proposal_revision:
+        required: true
+        type: string
+      catalog_run_id:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: sentence-proposal-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'tsta32/memory-app-private' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: private
+      - uses: actions/checkout@v4
+        with:
+          repository: tsta32/memory-app
+          # Pin to the reviewed full public commit containing the publisher.
+          ref: REVIEWED_PUBLIC_COMMIT
+          persist-credentials: false
+          path: application
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Recheck the approved proposal and queue delivery
+        env:
+          MEMORY_APP_SYNC_CODE: ${{ secrets.MEMORY_APP_SYNC_CODE }}
+          PROPOSAL_PATH: ${{ inputs.proposal_path }}
+          PROPOSAL_REVISION: ${{ inputs.proposal_revision }}
+          CATALOG_RUN_ID: ${{ inputs.catalog_run_id }}
+        run: node application/scripts/publish-sentence-proposal.cjs private "$PROPOSAL_REVISION" "$PROPOSAL_PATH" "$CATALOG_RUN_ID"
