@@ -1,0 +1,17 @@
+name = "memory-app-pronunciation"
+main = "index.mjs"
+compatibility_date = "2025-05-01"
+
+[observability]
+enabled = false
+
+[vars]
+PWA_ORIGIN = "https://tsta32.github.io"
+
+[[durable_objects.bindings]]
+name = "VOICE_QUOTA"
+class_name = "VoiceQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VoiceQuota"]

@@ -349,6 +349,7 @@ function runStudyMutation(fn){
 }
 function studyAction(fn){return function(){var args=arguments,self=this;return runStudyMutation(function(){return fn.apply(self,args);});};}
 function endStudySession(reason){
+  voiceAnswer?.abandon();
   autoAdvanceToken++;studyEnded=true;studyDiagnostic(reason);persistStudySession();
 }
 function validStudyState(s){
@@ -1950,7 +1951,7 @@ function maskWord(w,lv){return w.split('').map(function(ch,i){if(!/[a-zA-Z]/.tes
 function buildHint(en,lv){return en.split(' ').map(function(w){return maskWord(w,lv);}).join('   ');}
 function showHint(lv){var ht=$('hintText'),hl=$('hintLabel');if(lv<=0||contextMode){ht.style.display='none';hl.style.display='none';return;}ht.textContent=buildHint(current.en,lv);ht.style.color=lv>=3?'var(--danger-text)':'var(--warning)';ht.style.display='block';hl.textContent=['','실루엣 힌트','첫 글자 힌트','전체 정답'][lv]||'';hl.style.display='block';}
 
-function resetInputUI(){var inp=$('answerInput');inp.value='';inp.disabled=false;$('checkBtn').style.display='block';$('nextBtn').style.display='none';$('markCorrectBtn').style.display='';$('skipRetestBtn').style.display='none';$('diffPanel').style.display='none';pendingDiff=null;setTimeout(function(){if(quizIsActive()&&!quizModalOpen()&&!answerSettled)inp.focus();},50);}
+function resetInputUI(){voiceAnswer?.reset();var inp=$('answerInput');inp.value='';inp.disabled=false;$('checkBtn').style.display='block';$('nextBtn').style.display='none';$('markCorrectBtn').style.display='';$('skipRetestBtn').style.display='none';$('diffPanel').style.display='none';pendingDiff=null;setTimeout(function(){if(quizIsActive()&&!quizModalOpen()&&!answerSettled)inp.focus();},50);}
 
 // Exclusions win over any retained/rebuilt queue. Preserve the relative order of other IDs.
 function pruneAbandonedRetests(){
@@ -2443,7 +2444,7 @@ on('bizNextBtn','click',function(){bizAllResults=[];bizStepResults=[];bizFinaliz
 
 
 
-function finalizeCorrect(manual){
+function finalizeCorrect(manual,voice){
   if(!current||answerSettled)return;
   answerSettled=true;
   updateQuizInspection();
@@ -2496,7 +2497,7 @@ function finalizeCorrect(manual){
   // 짧은 딜레이(150ms)만 주고 바로 다음 문제 - OK 텍스트 잠깐 보이는 정도
   setTimeout(function(){
     if(token===autoAdvanceToken) loadNext();
-  }, 150);
+  }, voice ? 5000 : 150);
 }
 function showDiff(y,a){
   var chapter=findChapter(current.chapterId);
@@ -2592,6 +2593,7 @@ function skipRetestCard(){
 function checkAnswer(){
   if(!current||answerSettled||pendingDiff||$('checkBtn').disabled||Date.now()<advanceInputLockUntil)return;
   if(quizModalOpen())return;
+  voiceAnswer?.reset();
   if(sessionSubmittedIds.indexOf(current.id)===-1)sessionSubmittedIds.push(current.id);
   var raw=$('answerInput').value;
   var reference=current.en,options=Object.assign({},settings.grammarOptions);
@@ -2603,6 +2605,25 @@ function checkAnswer(){
 checkAnswer=studyAction(checkAnswer);finalizeCorrect=studyAction(finalizeCorrect);
 confirmWrongAnswer=studyAction(confirmWrongAnswer);advanceAfterRetestCorrect=studyAction(advanceAfterRetestCorrect);skipRetestCard=studyAction(skipRetestCard);
 
+var voiceAnswer=window.MemoryVoiceAnswer?.mount({
+  canAnswer:function(reference){
+    return quizIsActive() && current && !answerSettled && !pendingDiff && !quizModalOpen() &&
+      !$('checkBtn').disabled && Date.now()>=advanceInputLockUntil &&
+      (reference===undefined || current.en===reference);
+  },
+  reference:function(){return current.en;},
+  compare:function(answer,reference){
+    var grade=deterministicGrade(reference,answer,settings.grammarOptions);
+    return grade.pass?{pass:true}:diffHL(answer,reference,settings.grammarOptions);
+  },
+  commit:studyAction(function(answer,verdict){
+    if(sessionSubmittedIds.indexOf(current.id)===-1)sessionSubmittedIds.push(current.id);
+    if(verdict==='wrong'){
+      showDiff(answer,current.en);confirmWrongAnswer();return;
+    }
+    finalizeCorrect(verdict==='correct',verdict==='match');
+  })
+});
 if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizUI){
   window.MemoryWordQuizUI.mount({
     getCards:function(){
