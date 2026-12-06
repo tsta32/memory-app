@@ -73,7 +73,7 @@ async function stop(page){await page.locator('#voiceStop').click();}
 test('matches independent transcript and scores pronunciation separately',async({page})=>{
   await open(page,{transcript:answer});await stop(page);
   await expect(page.locator('#voiceScores')).toContainText('발음 정확도 61');
-  await expect(page.locator('#voiceScores').getByRole('heading',{name:'발음',exact:true})).toBeVisible();
+  await expect(page.locator('#voiceScores').locator('h3')).toHaveText('발음');
   await expect(page.locator('#voiceScores .voice-score-word')).toHaveCount(2);
   await expect(page.locator('.voice-low')).toContainText('example');
   await expect(page.locator('#progressCount')).toHaveText('1/1');
