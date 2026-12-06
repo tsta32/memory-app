@@ -49,7 +49,7 @@ async function open(page,{denied=false,transcript='unrelated speech',status=200,
       }
       const heard=second?decodeURIComponent(route.request().headers()['x-pronunciation-reference']):transcript;
       return route.fulfill({status:typeof status==='function'?status(requests):status,headers,json:{transcript:heard,assessmentError,assessment:assessmentError?null:{accuracy:61,fluency:90,
-        words:[{word:'example',accuracy:60,phonemes:[{symbol:'e',accuracy:60}]}]}}}).catch(()=>{});
+        words:[{word:'example',accuracy:60,phonemes:[{symbol:'e',accuracy:60}]},{word:'word',accuracy:90}]}}}).catch(()=>{});
     }
     if(url.hostname.endsWith('workers.dev'))return route.abort();
     if(url.hostname.includes('google'))return route.fulfill({body:''});
@@ -73,6 +73,8 @@ async function stop(page){await page.locator('#voiceStop').click();}
 test('matches independent transcript and scores pronunciation separately',async({page})=>{
   await open(page,{transcript:answer});await stop(page);
   await expect(page.locator('#voiceScores')).toContainText('발음 정확도 61');
+  await expect(page.locator('#voiceScores').getByRole('heading',{name:'발음',exact:true})).toBeVisible();
+  await expect(page.locator('#voiceScores .voice-score-word')).toHaveCount(2);
   await expect(page.locator('.voice-low')).toContainText('example');
   await expect(page.locator('#progressCount')).toHaveText('1/1');
   expect((await card(page)).ngCount).toBe(0);
