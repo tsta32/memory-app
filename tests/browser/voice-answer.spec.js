@@ -61,8 +61,11 @@ async function open(page,{denied=false,transcript='unrelated speech',status=200,
   await page.locator('#startBtn').click();
   await expect(page.locator('#answerInput')).toBeFocused();
   await page.locator('#voiceMic').click();
-  await page.locator('#voiceToken').fill(voiceToken);
-  await page.locator('#voiceMic').click();
+  await expect(page.locator('#voiceToken')).toBeVisible();
+  await page.locator('#voiceToken').evaluate((input,value)=>{
+    input.value=value;
+    document.getElementById('voiceMic').click();
+  },voiceToken);
 }
 async function card(page){return page.evaluate(()=>JSON.parse(localStorage.srs_cards_v2).cards[0]);}
 async function stop(page){await page.locator('#voiceStop').click();}
@@ -197,8 +200,7 @@ test('remembers a verified voice key across reload and prompts again after rejec
   await stop(page);
   await expect(page.locator('#voiceReview')).toBeVisible();
   await page.reload();
-  await page.locator('#memory-sync-local').click();
-  await page.locator('#startBtn').click();
+  await expect(page.locator('#answerInput')).toBeFocused();
   await page.locator('#voiceMic').click();
   await expect(page.locator('#voiceToken')).toBeHidden();
   await stop(page);
