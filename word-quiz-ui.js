@@ -89,7 +89,9 @@ function mount(hooks){
       const defined=await api.define(card,selection());
       if(!dialog.open||epoch!==token||source.value!==card.id||previous!==edit)return;
       const {definitions,retired}=api.records(read());
-      if(definitions.some(item=>item.id!==previous&&!retired.has(item.id)&&item.cardId===defined.cardId&&
+      const latest=currentSources().get(card.id);
+      if(latest?.en!==card.en||latest?.ko!==card.ko)throw Error('Stale range');
+      if(definitions.some(item=>!retired.has(item.id)&&item.cardId===defined.cardId&&
           item.sourceSha256===defined.sourceSha256&&String(item.en)===String(defined.en)&&String(item.ko)===String(defined.ko))){
         announce('이미 등록된 범위입니다.');return;
       }
@@ -118,6 +120,11 @@ function mount(hooks){
         changes.push(['definition',entry.id,entry]);
       }
       if(!dialog.open||epoch!==token)return;
+      const latest=currentSources();
+      for(const [, , entry] of changes){
+        const before=cards.get(entry.cardId), after=latest.get(entry.cardId);
+        if(after?.en!==before.en||after?.ko!==before.ko)throw Error('Stale range');
+      }
       write(changes);refreshEditor();announce('검증된 범위 '+changes.length+'개를 가져왔습니다.');
     }catch(error){if(epoch===token)announce(message(error));}
     finally{if(epoch===token)checking=false;}
@@ -145,10 +152,12 @@ function mount(hooks){
     try{
       const {definitions,retired}=api.records(read());
       const definition=definitions.find(item=>item.id===active.prompt.id);
-      const fresh=!retired.has(active.prompt.id)&&await api.resolve(currentSources().get(active.prompt.cardId),definition);
+      const sourceCard=currentSources().get(active.prompt.cardId);
+      const fresh=!retired.has(active.prompt.id)&&await api.resolve(sourceCard,definition);
       if(epoch!==token||current!==active||!dialog.open)return;
-      if(!fresh){
-        active.saved=true;input.disabled=true;check.hidden=true;review.hidden=true;next.hidden=false;
+      const latest=currentSources().get(active.prompt.cardId);
+      if(!fresh||latest?.en!==sourceCard.en||latest?.ko!==sourceCard.ko||api.records(read()).retired.has(active.prompt.id)){
+        active.saved=true;input.disabled=true;check.hidden=true;review.hidden=true;skip.hidden=true;next.hidden=false;
         announce('문장 또는 범위가 변경되어 이 답을 기록하지 않았습니다.');return;
       }
       const attempt={target:active.prompt.id,at:Date.now(),verdict,retest:active.retest||0};
