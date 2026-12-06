@@ -75,15 +75,15 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 .stat .val{font-size:22px;font-weight:800;margin-top:2px;}
 @media(max-width:420px){.stats-bar{gap:4px;}.stat{min-width:0;padding:8px 3px;}.stat .lbl{font-size:8px;letter-spacing:0;}#manualCorrectStat .lbl{font-size:7px;}}
 .badge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;padding:5px 14px;border-radius:var(--r-full);margin-bottom:12px;background:var(--accent-light);color:var(--accent-text);border:1.5px solid rgba(42,157,143,0.2);}
-#quizCard{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r-xl);padding:22px;box-shadow:0 4px 24px rgba(0,0,0,0.06);}
-#koreanText{font-size:20px;font-weight:700;line-height:1.6;margin-bottom:10px;min-height:58px;transition:color 0.15s;}
+#quizCard,#wordQuizPrompt{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r-xl);padding:22px;box-shadow:0 4px 24px rgba(0,0,0,0.06);}
+#koreanText,#wordQuizKorean{font-size:20px;font-weight:700;line-height:1.6;margin-bottom:10px;min-height:58px;transition:color 0.15s;}
 #hintText{font-size:15px;font-family:ui-monospace,"SF Mono",monospace;letter-spacing:2px;margin-bottom:10px;display:none;color:var(--warning);}
 #hintLabel{font-size:11px;color:var(--text-3);margin-top:-4px;margin-bottom:10px;display:none;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;}
-#voiceControls{margin-bottom:12px;}
-#voiceStatus{margin:6px 0;}
-#voiceAudio{width:100%;max-width:320px;}
+#voiceControls,#word-voiceControls{margin-bottom:12px;}
+#voiceStatus,#word-voiceStatus{margin:6px 0;}
+#voiceAudio,#word-voiceAudio{width:100%;max-width:320px;}
 .voice-low{color:var(--danger-text);font-weight:700;}
-#answerInput{border-radius:var(--r-full);margin-bottom:12px;}
+#answerInput,#wordQuizInput{border-radius:var(--r-full);margin-bottom:12px;}
 #diffPanel{display:none;margin-bottom:12px;padding:12px 16px;background:var(--surface-2);border-radius:var(--r-lg);border:1.5px solid var(--border);}
 #diffPanel .row{font-size:15px;font-family:ui-monospace,"SF Mono",monospace;margin-bottom:4px;}
 .diff-actions{display:flex;gap:8px;margin-top:10px;}
@@ -92,7 +92,7 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 .action-row{display:flex;gap:8px;}
 .action-row button{flex:1;font-weight:800;font-size:16px;}
 .footer-hint{margin-top:10px;font-size:12px;color:var(--text-3);text-align:center;font-weight:700;}
-#checkBtn{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;font-size:16px;box-shadow:0 3px 12px rgba(42,157,143,0.28);}
+#checkBtn,#wordQuizCheck{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;font-size:16px;box-shadow:0 3px 12px rgba(42,157,143,0.28);}
 #startWordBtn{width:100%;margin-bottom:8px;padding:14px;border-color:var(--accent);background:var(--accent-light);color:#70e0d4;font-weight:800;}
 #wordQuizDialog{width:min(92vw,540px);max-height:88dvh;overflow:auto;color:var(--text);padding:18px;}
 #wordQuizDialog::backdrop{background:rgba(0,0,0,.48);}
@@ -102,8 +102,20 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
   #wordQuizDialog .word-quiz-highlight{color:#126a62;}
 }
 #wordQuizDialog textarea{box-sizing:border-box;width:100%;padding:8px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;}
-#wordQuizDialog button{margin:3px;}
-#wordQuizKorean,#wordQuizEnglish{font-size:1.1rem;overflow-wrap:anywhere;}
+#wordQuizDialog:not([data-mode="exam"]) button{margin:3px;}
+#wordQuizDialog[data-mode="exam"]{box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--bg);padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));}
+#wordQuizDialog[data-mode="exam"]::backdrop{background:var(--bg);}
+#wordQuizLayout{max-width:480px;margin:auto;}
+#wordQuizEnglish{margin:0 0 12px;font-size:16px;overflow-wrap:anywhere;}
+#wordQuizKorean{min-height:0;margin:0 0 10px;overflow-wrap:anywhere;}
+#wordQuizClue{margin:0 0 10px;}
+#wordQuizClue:empty{display:none;}
+#wordQuizCheck,#wordQuizNext{width:100%;padding:12px;}
+#wordQuizReview{margin-top:10px;flex-wrap:wrap;}
+#wordQuizReview[hidden]{display:none;}
+#wordQuizStatus{margin:10px 0 0;}
+.word-quiz-count-accent{color:var(--info);}
+.word-quiz-count-remaining{color:var(--warning);}
 #startBtn{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;box-shadow:0 3px 12px rgba(42,157,143,0.22);}
 #practiceBtn{background:var(--surface-2);color:var(--text-2);border-color:var(--border-strong);}
 .ac-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;}
@@ -901,19 +913,26 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <div id="memToast" style="display:none;position:fixed;bottom:max(env(safe-area-inset-bottom),20px);left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.75);color:#fff;padding:10px 20px;border-radius:20px;font-size:14px;white-space:nowrap;z-index:400;pointer-events:none;"></div>
 
 <dialog class="card" id="wordQuizDialog" aria-labelledby="wordQuizTitle">
-  <h2 id="wordQuizTitle"></h2>
+  <div id="wordQuizLayout">
+  <div class="quiz-top">
+    <button type="button" class="cancel-link" id="wordQuizClose">닫기</button>
+    <h2 class="badge" id="wordQuizTitle"></h2>
+  </div>
   <section id="wordQuizExam" hidden>
-    <p id="wordQuizProgress"></p>
-    <p id="wordQuizTotals" class="muted"></p>
-    <div id="wordQuizPrompt" hidden>
+    <div class="stats-bar">
+      <div class="stat"><div class="lbl">정답 처리</div><div class="val" id="wordQuizProgress">0/0</div></div>
+      <div class="stat"><div class="lbl">연속 정답</div><div class="val word-quiz-count-accent" id="wordQuizStreak">0</div></div>
+      <div class="stat"><div class="lbl">수동판정정답</div><div class="val" id="wordQuizManualCount">0</div></div>
+      <div class="stat"><div class="lbl">미처리 남음</div><div class="val word-quiz-count-remaining" id="wordQuizRemaining">0</div></div>
+    </div>
+    <div class="card" id="wordQuizPrompt" hidden>
       <p id="wordQuizKorean"></p>
       <p id="wordQuizEnglish" lang="en"></p>
       <p id="wordQuizClue"></p>
-      <label for="wordQuizInput">빈칸 답변</label>
-      <input id="wordQuizInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input id="wordQuizInput" type="text" aria-label="빈칸 답변" placeholder="빈칸에 들어갈 영어를 입력하세요" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div id="wordQuizVoice"></div>
       <button type="button" id="wordQuizCheck">확인</button>
-      <div id="wordQuizReview" hidden>
+      <div class="action-row" id="wordQuizReview" hidden>
         <button type="button" id="wordQuizManual">수동 정답 처리</button>
         <button type="button" id="wordQuizWrong">오답 확정</button>
         <button type="button" id="wordQuizSkip" hidden>재출제 건너뛰기</button>
@@ -934,7 +953,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <input id="wordQuizImport" type="file" accept=".json,application/json">
   </section>
   <p id="wordQuizStatus" role="status"></p>
-  <button type="button" id="wordQuizClose">닫기</button>
+  </div>
 </dialog>
 
 <script src="business-contexts.js?v=80"></script>
@@ -949,7 +968,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
 <script src="word-quiz.js?v=2"></script>
-<script src="word-quiz-ui.js?v=3"></script>
+<script src="word-quiz-ui.js?v=4"></script>
 <script src="sync-merge.js?v=2"></script>
 <script src="voice-answer.js?v=9"></script>
 <script src="sync-bootstrap.js?v=99"></script>
