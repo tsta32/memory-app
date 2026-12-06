@@ -4,7 +4,7 @@ const seconds = 20;
 const sampleRate = 16000;
 const requestTimeoutMs = 25000;
 // Set only to the reviewed pronunciation Worker HTTPS origin before deploying the PWA.
-const endpoint = '';
+const endpoint = 'https://memory-app-pronunciation-test.memory-app-voice-test.workers.dev';
 
 function wav(samples) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
