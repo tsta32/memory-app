@@ -371,14 +371,7 @@ async function checkProposals(received, expected){
       var applied=window.MemorySentenceProposal.applyToReplica(cards,chapterState.chapters,batch.proposal,Date.now(),chapterState.nextId);
       if(!applied.changed)continue;
       candidate.srs_cards_v2=JSON.stringify(applied.state);
-      var changed=new Set(['srs_cards_v2']);
-      if(JSON.stringify(applied.chapters)!==JSON.stringify(chapterState.chapters)){
-        chapterState.chapters=applied.chapters;
-        chapterState.nextId=Math.max(chapterState.nextId||1,...applied.chapters.map(function(chapter){return chapter.id+1;}));
-        candidate.srs_chapters_v1=JSON.stringify(chapterState);
-        changed.add('srs_chapters_v1');
-      }
-      await writeCompact(current,candidate,changed,settled);
+      await writeCompact(current,candidate,new Set(['srs_cards_v2']),settled);
       proposalCheckAt=0;
       // Confirm through the ordinary pull. Local changes during a commit keep
       // their own write intent, rather than being replaced by the candidate.

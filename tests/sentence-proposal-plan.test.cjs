@@ -58,3 +58,12 @@ test('a concurrent offline card edit remains a conflict after replica merge', ()
   assert.deepEqual(statuses(applyToReplica(combined, [], proposal, 124, 1).results),
     ['blocked-identity', 'already-applied']);
 });
+
+test('automatic import defers creation of a chapter that could race an offline chapter ID', () => {
+  const withCategory = structuredClone(proposal);
+  withCategory.changes[1].after.category = 'New fixture chapter';
+  const result = applyToReplica(source, [], withCategory, 123, 1);
+  assert.deepEqual(statuses(result.results), ['ready', 'blocked-category']);
+  assert.equal(result.state.cards.length, 1);
+  assert.deepEqual(result.chapters, []);
+});

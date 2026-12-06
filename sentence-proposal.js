@@ -7,7 +7,7 @@ const overrides = typeof module === 'object' && module.exports ? require('./card
 
 const defaults = { context: '', category: '', priority: 'supplementary' };
 
-function plan(proposal, cards, { conflicts = [], deletedIds = [], importedIds = [] } = {}) {
+function plan(proposal, cards, { conflicts = [], deletedIds = [], importedIds = [], categoryNames } = {}) {
   const entries = proposalEntries(proposal);
   const byId = new Map(cards.map(card => [card.id, card]));
   if (byId.size !== cards.length) throw new Error('Duplicate catalog identities');
@@ -26,6 +26,8 @@ function plan(proposal, cards, { conflicts = [], deletedIds = [], importedIds = 
       status.set(id, 'blocked-identity');
     } else if (card && fields.every(field => value(card, field) === after[field])) {
       status.set(id, 'already-applied');
+    } else if (after.category && categoryNames && !categoryNames.has(after.category)) {
+      status.set(id, 'blocked-category');
     } else if ((before === null && card) || (before !== null && !card)) {
       status.set(id, 'blocked-identity');
     } else if (before !== null && fields.some(field => value(card, field) !== before[field] &&
@@ -66,7 +68,8 @@ function applyToReplica(state, chapters, proposal, now, chapterSequence) {
   const results = plan(proposal, cards, {
     conflicts,
     deletedIds: (state.deletedCards || []).map(entry => entry.entity),
-    importedIds: state.sentenceProposalIds
+    importedIds: state.sentenceProposalIds,
+    categoryNames: new Set(names.values())
   });
   const ready = new Set(results.filter(row => row.status === 'ready').map(row => row.id));
   if (!ready.size) return { state, chapters, changed: false, results };

@@ -29,7 +29,9 @@ available during an outage.
 
 Do not recreate deleted cards or resolve new conflicts by guessing. A
 baseline that has changed since approval or an identity conflict blocks the
-affected entry. Later offline edits participate in the existing causal
+affected entry. Automatic delivery can use existing chapters and unassigned
+categories. A new chapter requires the manual fallback because two offline
+devices can independently allocate the same numeric chapter ID. Later offline edits participate in the existing causal
 conflict handling. The default remote verification cannot identify local edits
 that have not been sent.
 
