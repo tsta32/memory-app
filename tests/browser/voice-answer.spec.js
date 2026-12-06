@@ -92,11 +92,12 @@ for(const verdict of ['Correct','Wrong']){
   });
 }
 
-for(const fixture of [{denied:true},{status:429},{status:503}]){
+for(const fixture of [{denied:true},{status:429},{status:400,message:"녹음 형식"},{status:422,message:"감지되지"},{status:503,message:"HTTP 503"}]){
   test('typing remains available after '+JSON.stringify(fixture),async({page})=>{
     await open(page,fixture);
     if(!fixture.denied)await stop(page);
     await expect(page.locator('#voiceStatus')).toContainText('타이핑');
+    if(fixture.message)await expect(page.locator('#voiceStatus')).toContainText(fixture.message);
     await expect(page.locator('#answerInput')).toBeEnabled();
     expect((await card(page)).ngCount).toBe(0);
   });
