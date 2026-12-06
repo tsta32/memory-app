@@ -102,8 +102,8 @@ function prepare(output, subdomain, sha) {
   fs.writeFileSync(manifest,JSON.stringify({...JSON.parse(fs.readFileSync(manifest,'utf8')),
     name:'Memory Voice Test',short_name:'Voice Test'}));
   fs.copyFileSync(path.join(__dirname,'fixture.js'),path.join(assets,'staging-fixture.js'));
-  replace(path.join(assets,'service-worker.js'),"  './voice-answer.js?v=4',",
-    "  './voice-answer.js?v=4',\n  './staging-fixture.js',");
+  replace(path.join(assets,'service-worker.js'),"  './voice-answer.js?v=5',",
+    "  './voice-answer.js?v=5',\n  './staging-fixture.js',");
   for (const name of ['voice-token.html','voice-token.js']) {
     fs.copyFileSync(path.join(__dirname,name),path.join(assets,name));
   }
