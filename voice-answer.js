@@ -206,7 +206,15 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       if(response.status===429){handleLimit(response,payload);return;}
       if(!response.ok){
         if(response.status===401)token=undefined;
-        failure=response.status===401?'음성 기능 인증에 실패했습니다.':
+        const serviceErrors={
+          'speech-config':'음성 서비스의 키 또는 리전 설정이 누락됐습니다.',
+          'quota-unavailable':'음성 사용량 확인 서비스에 연결하지 못했습니다.',
+          'speech-auth':'Azure가 음성 서비스 키 또는 리전을 거부했습니다.',
+          'speech-input':'Azure가 녹음 요청 형식을 거부했습니다.',
+          'speech-connection':'음성 서버가 Azure에 연결하지 못했습니다.'
+        };
+        failure=response.status===503&&Object.hasOwn(serviceErrors,payload?.error)?serviceErrors[payload.error]:
+          response.status===401?'음성 기능 인증에 실패했습니다.':
           response.status===422?'영어 음성이 감지되지 않았습니다.':
           response.status===400?'서버가 녹음 형식을 받지 못했습니다.':
           '음성 서버가 요청을 처리하지 못했습니다 (HTTP '+response.status+').';

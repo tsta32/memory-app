@@ -75,14 +75,15 @@ export function createHandler(fetcher = fetch) {
     if (new URL(request.url).pathname !== '/assess') return reply(404,{error:'route'});
     if (request.method === 'OPTIONS') return new Response(null,{status:204,headers});
     if (request.method !== 'POST') return reply(405,{error:'method'});
-    let quota, lease, releaseSafe = true;
+    let quota, lease, releaseSafe = true, phase = 'worker-unavailable';
     try {
       if (!await authorized(request.headers.get('Authorization'),env.VOICE_TOKEN_SHA256)) {
         return reply(401,{error:'unauthorized'});
       }
-      if (!env.AZURE_SPEECH_KEY || !/^[a-z0-9]+$/.test(env.AZURE_SPEECH_REGION ?? '') || !env.VOICE_QUOTA) {
-        return reply(503,{error:'unavailable'});
+      if (!env.AZURE_SPEECH_KEY?.trim() || !/^[a-z0-9]+$/.test(env.AZURE_SPEECH_REGION?.trim() ?? '')) {
+        return reply(503,{error:'speech-config'});
       }
+      if (!env.VOICE_QUOTA) return reply(503,{error:'quota-unavailable'});
       let reference;
       try { reference = decodeURIComponent(request.headers.get('X-Pronunciation-Reference') ?? '').trim(); }
       catch { return reply(400,{error:'reference'}); }
@@ -91,6 +92,7 @@ export function createHandler(fetcher = fetch) {
       }
       const audio = await readAudio(request);
       if (!validAudio(audio)) return reply(400,{error:'audio'});
+      phase = 'quota-unavailable';
       quota = env.VOICE_QUOTA.get(env.VOICE_QUOTA.idFromName('speech'));
       lease = crypto.randomUUID();
       const reservation = await quota.fetch('https://quota/reserve',{
@@ -101,10 +103,11 @@ export function createHandler(fetcher = fetch) {
         const retryAfter = reservation.headers.get('Retry-After');
         return reply(429,await reservation.json(),retryAfter ? {'Retry-After':retryAfter} : undefined);
       }
-      if (!reservation.ok) return reply(503,{error:'unavailable'});
-      const endpoint = 'https://' + env.AZURE_SPEECH_REGION +
+      if (!reservation.ok) return reply(503,{error:'quota-unavailable'});
+      phase = 'speech-connection';
+      const endpoint = 'https://' + env.AZURE_SPEECH_REGION.trim() +
         '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed';
-      const azureHeaders = {'Ocp-Apim-Subscription-Key':env.AZURE_SPEECH_KEY,'Content-Type':'audio/wav; codecs=audio/pcm; samplerate=16000'};
+      const azureHeaders = {'Ocp-Apim-Subscription-Key':env.AZURE_SPEECH_KEY.trim(),'Content-Type':'audio/wav; codecs=audio/pcm; samplerate=16000'};
       const recognize = async extra => {
         releaseSafe = false;
         const upstream = await fetcher(endpoint,{
@@ -112,7 +115,10 @@ export function createHandler(fetcher = fetch) {
         });
         if (!upstream.ok) {
           releaseSafe = true;
-          return {error:upstream.status === 429 ? 'upstream-limit' : 'unavailable'};
+          const error = upstream.status === 429 ? 'upstream-limit' :
+            upstream.status === 401 || upstream.status === 403 ? 'speech-auth' :
+            upstream.status === 400 || upstream.status === 415 ? 'speech-input' : 'unavailable';
+          return {error};
         }
         const body = await upstream.json();
         releaseSafe = true;
@@ -128,7 +134,7 @@ export function createHandler(fetcher = fetch) {
       return reply(200,{transcript:transcript.slice(0,2000),assessment:graded.recognized ? assessment(graded.candidate) : null,
         assessmentError:graded.error ?? null});
     } catch {
-      return reply(503,{error:'unavailable'});
+      return reply(503,{error:phase});
     } finally {
       // After a network timeout Azure may still be processing; let the lease expire.
       if (lease && releaseSafe) {
