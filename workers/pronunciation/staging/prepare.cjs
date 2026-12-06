@@ -69,7 +69,7 @@ function prepare(output, subdomain, sha) {
   fs.mkdirSync(assets);
   for (const name of ['index.html','app.js','business-contexts.js','business-priorities.js',
     'card-overrides.js','error-library.js','sentence-library.js','service-worker.js','storage-capacity.js',
-    'sync-bootstrap.js','sync-delta.js','sync-integrity.js','sync-merge.js','sync-retry.js','voice-answer.js',
+    'word-quiz.js','word-quiz-ui.js','sentence-proposal.js','sync-bootstrap.js','sync-delta.js','sync-integrity.js','sync-merge.js','sync-retry.js','voice-answer.js',
     'manifest.json','general_business_english_literal_ko.json','chatgpt-refresh-config.js','icons','how-to-use']) {
     fs.cpSync(path.join(root,name),path.join(assets,name),{recursive:true});
   }
@@ -79,16 +79,17 @@ function prepare(output, subdomain, sha) {
   replace(path.join(assets,'sync-bootstrap.js'),
     "function start(){if(!syncCode){if(studyProtected()){loadApp();return;}showCodeEntry();return;}connectAndLoad();}",
     'function start(){loadApp();}');
+  replace(path.join(assets,'index.html'),'data-word-quiz="enabled"','data-word-quiz="off"');
   replace(path.join(assets,'index.html'),'<body>',
     '<body><p role="status" style="text-align:center">음성 시험 전용 · 합성 카드만 사용하세요.</p>');
-  replace(path.join(assets,'index.html'),'<script src="sync-bootstrap.js?v=97"></script>',
-    '<script src="staging-fixture.js"></script>\n<script src="sync-bootstrap.js?v=97"></script>');
+  replace(path.join(assets,'index.html'),'<script src="sync-bootstrap.js?v=99"></script>',
+    '<script src="staging-fixture.js"></script>\n<script src="sync-bootstrap.js?v=99"></script>');
   const manifest=path.join(assets,'manifest.json');
   fs.writeFileSync(manifest,JSON.stringify({...JSON.parse(fs.readFileSync(manifest,'utf8')),
     name:'Memory Voice Test',short_name:'Voice Test'}));
   fs.copyFileSync(path.join(__dirname,'fixture.js'),path.join(assets,'staging-fixture.js'));
-  replace(path.join(assets,'service-worker.js'),"  './voice-answer.js?v=3',",
-    "  './voice-answer.js?v=3',\n  './staging-fixture.js',");
+  replace(path.join(assets,'service-worker.js'),"  './voice-answer.js?v=4',",
+    "  './voice-answer.js?v=4',\n  './staging-fixture.js',");
   for (const name of ['voice-token.html','voice-token.js']) {
     fs.copyFileSync(path.join(__dirname,name),path.join(assets,name));
   }
