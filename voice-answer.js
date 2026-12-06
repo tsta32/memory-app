@@ -171,10 +171,13 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       '음성 서비스가 요청을 제한했습니다. 타이핑으로 계속할 수 있어요.';
   }
   function showScores(assessment,error) {
-    scores.replaceChildren();
+    const title=document.createElement('h3');
+    title.className='voice-score-title';
+    title.textContent='발음';
+    scores.replaceChildren(title);
     if (!assessment) {
-      scores.textContent=error==='upstream-limit'?'발음 평가 요청이 제한되어 점수를 받지 못했습니다.':
-        '발음 점수를 받지 못했습니다.';
+      scores.append(error==='upstream-limit'?'발음 평가 요청이 제한되어 점수를 받지 못했습니다.':
+        '발음 점수를 받지 못했습니다.');
       return;
     }
     const summary=document.createElement('p');
@@ -182,12 +185,15 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     summary.textContent='발음 정확도 '+display(assessment.accuracy)+' · 유창성 '+display(assessment.fluency);
     scores.append(summary);
     for(const word of assessment.words??[]){
-      const item=document.createElement('span');
-      item.textContent=word.word+' '+display(word.accuracy)+' ';
-      if(Number.isFinite(word.accuracy)&&word.accuracy<70)item.className='voice-low';
+      const item=document.createElement('div');
+      item.className='voice-score-word';
+      const label=document.createElement('strong');
+      label.textContent=word.word+' '+display(word.accuracy);
+      if(Number.isFinite(word.accuracy)&&word.accuracy<70)label.className='voice-low';
+      item.append(label);
       if(word.phonemes?.length){
         const detail=document.createElement('small');
-        detail.textContent='('+word.phonemes.map(p=>p.symbol+' '+display(p.accuracy)).join(', ')+') ';
+        detail.textContent=word.phonemes.map(p=>p.symbol+' '+display(p.accuracy)).join(' · ');
         item.append(detail);
       }
       scores.append(item);
