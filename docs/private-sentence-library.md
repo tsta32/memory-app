@@ -210,6 +210,10 @@ any study data. It suppresses duplicate normalized English and preserves
 existing IDs and schedules. If a current app value and proposal both changed
 from the baseline, Settings shows both variants for manual resolution.
 
+The [automatic proposal design](automatic-sentence-proposals.md) documents
+the read-only preflight and the separate approval required before changing
+production delivery.
+
 ## Backup and remaining limits
 
 Before changing devices or applying a large batch, download an encrypted or

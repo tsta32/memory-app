@@ -101,6 +101,12 @@ before starting. When a user explicitly requests device parity, obtain a
 recent receipt and use `--device-receipt <file>`. Worker-only diagnostics
 do not authorize sentence work.
 
+For approved sentence changes, run the verified preflight and check the
+[automatic proposal delivery design](docs/automatic-sentence-proposals.md).
+While delivery is gated, report the exact application blocker and preserve
+the manual import fallback. Record actual application only after a fresh
+verified Worker read shows the approved changes.
+
 ## Cloud review-only sync
 
 For cloud automation of app-to-template sync, use
