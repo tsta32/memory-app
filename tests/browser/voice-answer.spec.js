@@ -48,7 +48,7 @@ async function open(page,{denied=false,transcript='unrelated speech',status=200,
         return route.fulfill({status:429,headers,json:{error:responseLimit.reason}});
       }
       const heard=second?decodeURIComponent(route.request().headers()['x-pronunciation-reference']):transcript;
-      return route.fulfill({status,headers,json:{transcript:heard,assessmentError,assessment:assessmentError?null:{accuracy:61,fluency:90,
+      return route.fulfill({status:typeof status==='function'?status(requests):status,headers,json:{transcript:heard,assessmentError,assessment:assessmentError?null:{accuracy:61,fluency:90,
         words:[{word:'example',accuracy:60,phonemes:[{symbol:'e',accuracy:60}]}]}}}).catch(()=>{});
     }
     if(url.hostname.endsWith('workers.dev'))return route.abort();
@@ -190,4 +190,19 @@ test('recognition mismatch still waits for a verdict after assessment returns 50
   await page.locator('#voiceCorrect').click();
   await expect(page.locator('#progressCount')).toHaveText('1/1');
   expect((await card(page)).ngCount).toBe(0);
+});
+
+test('remembers a verified voice key across reload and prompts again after rejection',async({page})=>{
+  await open(page,{status:request=>request===1?200:401});
+  await stop(page);
+  await expect(page.locator('#voiceReview')).toBeVisible();
+  await page.reload();
+  await page.locator('#memory-sync-local').click();
+  await page.locator('#startBtn').click();
+  await page.locator('#voiceMic').click();
+  await expect(page.locator('#voiceToken')).toBeHidden();
+  await stop(page);
+  await expect(page.locator('#voiceStatus')).toContainText('인증에 실패');
+  await page.locator('#voiceMic').click();
+  await expect(page.locator('#voiceToken')).toBeVisible();
 });
