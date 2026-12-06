@@ -3,7 +3,7 @@ const {define}=require('../../word-quiz');
 const card={id:'id:number:901',en:'We identified the cause and followed up.',ko:'우리는 원인을 파악하고 후속 조치를 했다.'};
 const span=(text,part)=>[text.indexOf(part),text.indexOf(part)+part.length];
 
-async function fixture(page,enabled=true){
+async function fixture(page,enabled=true,transcript){
   await page.addInitScript(({card})=>{
     if(localStorage.getItem('word_quiz_test_seed'))return;
     localStorage.setItem('word_quiz_test_seed','1');
@@ -15,6 +15,24 @@ async function fixture(page,enabled=true){
   },{card});
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
+    if(transcript&&url.pathname.endsWith('/voice-answer.js')){
+      const response=await route.fetch();
+      const body=await response.text();
+      return route.fulfill({response,body:body+`
+        const mountVoice=MemoryVoiceAnswer.mount;
+        MemoryVoiceAnswer.mount=(hooks,options)=>mountVoice(hooks,{
+          ...options,endpoint:'https://word-voice.invalid',
+          capture:async()=>async()=>new Blob(['fixture'],{type:'audio/wav'})
+        });`});
+    }
+    if(url.hostname==='word-voice.invalid'){
+      const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST,OPTIONS',
+        'Access-Control-Allow-Headers':'Authorization,Content-Type,X-Pronunciation-Reference'};
+      if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+      expect(route.request().headers().authorization).toBe('Bearer '+'a'.repeat(64));
+      expect(decodeURIComponent(route.request().headers()['x-pronunciation-reference'])).toBe('followed up');
+      return route.fulfill({headers,json:{transcript,assessment:{accuracy:80,fluency:90}}});
+    }
     if(url.hostname.endsWith('workers.dev'))return route.abort();
     if(url.hostname.includes('google'))return route.fulfill({body:''});
     if(enabled&&(url.pathname==='/'||url.pathname.endsWith('/index.html'))){
@@ -162,4 +180,41 @@ test('a source edit from a second tab cannot record an earlier range attempt',as
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('기록하지 않았습니다');
   expect(attempts(await stored(page))).toHaveLength(0);
+});
+
+for(const transcript of ['followed up','follow up']){
+  test('word voice grades the blank and records only its verdict: '+transcript,async({page})=>{
+    await fixture(page,true,transcript);
+    await importRange(page,'followed up','후속 조치를 했다');
+    const before=await stored(page);
+    await page.evaluate(()=>localStorage.setItem('memory-app.voice-token:https://word-voice.invalid','a'.repeat(64)));
+    await page.locator('#startWordBtn').click();
+    await page.locator('#word-voiceMic').click();
+    await expect(page.locator('#word-voiceToken')).toBeHidden();
+    await page.locator('#word-voiceStop').click();
+    await expect(page.locator('#word-voiceScores')).toContainText('발음 정확도 80');
+    if(transcript==='follow up'){
+      await expect(page.locator('#word-voiceHeard')).toHaveText('follow up');
+      expect(attempts(await stored(page))).toHaveLength(0);
+      await page.locator('#word-voiceCorrect').click();
+    }
+    await expect(page.locator('#wordQuizNext')).toBeVisible();
+    const after=await stored(page);
+    expect(attempts(after).map(event=>event.verdict)).toEqual([transcript==='followed up'?'correct':'manual']);
+    expect(after.cards).toBe(before.cards);
+    expect(after.history).toBe(before.history);
+    expect(after.settings.manualCorrectTotal).toBe(5);
+  });
+}
+
+test('reimport skips equivalent ranges without changing existing records',async({page})=>{
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  const before=await stored(page);
+  const duplicate=await define(card,{en:span(card.en,'identified'),ko:span(card.ko,'파악하고')});
+  await page.locator('#manageWordBtn').click();
+  await page.locator('#wordQuizImport').setInputFiles({name:'duplicate.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({kind:'memory-app-word-quiz-range-candidates',version:1,entries:[duplicate]}))});
+  await expect(page.locator('#wordQuizStatus')).toContainText('중복 1개');
+  expect(await stored(page)).toEqual(before);
 });

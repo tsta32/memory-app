@@ -15,6 +15,20 @@ function mount(hooks){
   const output={english:get('wordQuizEnglish'),korean:get('wordQuizKorean')};
   let epoch=0, dirty=false, checking=false, edit=null, current=null, queue=[], missed=[];
   let retest=false, completed=0, passed=0, total=0;
+  const voiceHost=get('wordQuizVoice');
+  const voiceControls=get('voiceControls')?.cloneNode(true);
+  if(voiceControls){
+    voiceControls.id='word-'+voiceControls.id;
+    for(const element of voiceControls.querySelectorAll('[id]'))element.id='word-'+element.id;
+    voiceHost.append(voiceControls);
+  }
+  const voice=voiceControls&&root.MemoryVoiceAnswer?.mount({
+    canAnswer:reference=>dialog.open&&!exam.hidden&&current&&!current.saved&&!checking&&
+      !check.hidden&&(reference===undefined||reference===current.prompt.en.target),
+    reference:()=>current.prompt.en.target,
+    compare:(answer,reference)=>({pass:hooks.grade(answer,reference)}),
+    commit:(_,verdict)=>finish(verdict==='match'?'correct':verdict==='correct'?'manual':'wrong')
+  },{idPrefix:'word-',plainComparison:true,allowManualCorrect:()=>!current?.retest});
   function read(){return JSON.parse(localStorage.getItem(settingsKey)||'{}');}
   function write(changes){
     const before=read(), updated=api.append(before,changes);
@@ -120,7 +134,19 @@ function mount(hooks){
         const before=cards.get(entry.cardId), after=latest.get(entry.cardId);
         if(after?.en!==before.en||after?.ko!==before.ko)throw Error('Stale range');
       }
-      write(changes);refreshEditor();announce('검증된 범위 '+changes.length+'개를 가져왔습니다.');
+      const settings=read();
+      api.append(settings,changes); // Reject conflicting UUIDs before filtering duplicates.
+      const signature=entry=>JSON.stringify([entry.cardId,entry.sourceSha256,entry.en,entry.ko]);
+      const seen=new Set(api.records(settings).definitions.map(signature));
+      const additions=changes.filter(([, , entry])=>{
+        const key=signature(entry);
+        if(seen.has(key))return false;
+        seen.add(key);
+        return true;
+      });
+      if(additions.length)write(additions);
+      refreshEditor();
+      announce('검증된 범위 '+additions.length+'개를 가져왔습니다. 중복 '+(changes.length-additions.length)+'개를 제외했습니다.');
     }catch(error){if(epoch===token)announce(message(error));}
     finally{if(epoch===token)checking=false;}
   }
@@ -128,6 +154,8 @@ function mount(hooks){
     if(!queue.length&&!retest&&missed.length){
       retest=true;queue=missed.map(item=>({...item,retest:1}));missed=[];
     }
+    voice?.reset();
+    voiceHost.hidden=false;
     current=queue.shift()||null;
     promptBox.hidden=!current;review.hidden=true;
     input.disabled=false;input.value='';check.hidden=false;next.hidden=true;skip.hidden=true;
@@ -152,14 +180,16 @@ function mount(hooks){
       if(epoch!==token||current!==active||!dialog.open)return;
       const latest=currentSources().get(active.prompt.cardId);
       if(!fresh||latest?.en!==sourceCard.en||latest?.ko!==sourceCard.ko||api.records(read()).retired.has(active.prompt.id)){
+        voice?.reset();voiceHost.hidden=true;
         active.saved=true;input.disabled=true;check.hidden=true;review.hidden=true;skip.hidden=true;next.hidden=false;
         announce('문장 또는 범위가 변경되어 이 답을 기록하지 않았습니다.');return;
       }
       const attempt={target:active.prompt.id,at:Date.now(),verdict,retest:active.retest||0};
       write([['attempt',crypto.randomUUID(),attempt]]);
-    }catch(error){if(epoch===token)announce(message(error));return;}
+    }catch(error){if(epoch===token){voice?.reset();announce(message(error));}return;}
     finally{if(epoch===token)checking=false;}
     current.saved=true;
+    get('word-voiceMic')?.setAttribute('hidden','');
     if(!current.retest){completed++;if(verdict!=='wrong')passed++;else missed.push(current);}
     else if(verdict==='wrong')queue.push({...current,retest:1});
     else if(current.retest===1)queue.push({...current,retest:2});
@@ -171,7 +201,9 @@ function mount(hooks){
   }
   function submit(){
     if(!current||current.saved||checking||check.hidden||!input.value.trim())return;
+    voice?.reset();
     if(hooks.grade(input.value,current.prompt.en.target)){finish('correct');return;}
+    voiceHost.hidden=true;
     check.hidden=true;input.disabled=true;review.hidden=false;
     manual.hidden=!!current.retest;skip.hidden=!current.retest;
     api.render(current.prompt,output,true);
@@ -185,13 +217,14 @@ function mount(hooks){
     try{
       const {definitions,retired,attempts}=api.records(read());
       const cards=currentSources(), stats=api.project(attempts,hooks.schedule), prompts=[];
+      const activeDefinitions=definitions.filter(definition=>!retired.has(definition.id));
       const totals=[...stats.values()].reduce((sum,item)=>({
         correct:sum.correct+item.correct,wrong:sum.wrong+item.wrong,manual:sum.manual+item.manual
       }),{correct:0,wrong:0,manual:0});
       if(epoch===token)get('wordQuizTotals').textContent='누적 정답 '+totals.correct+' · 오답 '+totals.wrong+' · 수동 정답 '+totals.manual;
-      for(const definition of definitions){
+      for(const definition of activeDefinitions){
         const card=cards.get(definition.cardId);
-        if(retired.has(definition.id)||!card||!hooks.scope(card))continue;
+        if(!card||!hooks.scope(card))continue;
         const prompt=await api.resolve(card,definition);
         if(prompt)prompts.push(prompt);
       }
@@ -204,7 +237,12 @@ function mount(hooks){
           ...stats.get(prompt.id),prompt};
       });
       queue=hooks.select(pool);total=queue.length;completed=0;passed=0;missed=[];retest=false;
-      if(!total){announce('현재 설정에서 출제할 단어 범위가 없습니다. 범위와 복습 일정을 확인하세요.');return;}
+      if(!total){
+        announce(activeDefinitions.length?
+          '현재 설정에서 출제할 단어 범위가 없습니다. 원문 변경, 출제 설정과 복습 일정을 확인하세요.':
+          '출제할 단어 범위가 없습니다. 출제 범위 관리에서 범위를 추가하거나 가져오세요.');
+        return;
+      }
       showQuestion();
     }catch(error){if(epoch===token)announce(message(error));}
   }
@@ -235,6 +273,7 @@ function mount(hooks){
   });
   get('wordQuizClose').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('close',()=>{
+    voice?.abandon();
     epoch++;checking=false;current=null;queue=[];missed=[];en.value='';ko.value='';
     if(dirty){dirty=false;hooks.close();}
   });
