@@ -44,7 +44,7 @@ different purposes and share the same Worker source.
   snapshots and unnecessary study history stay outside both repositories.
   Verify private destination and use scoped credentials and the existing
   secret bindings. Keep temporary private material access-restricted.
-- **Operating cadence.** Refresh the catalog on request. Device sync remains
+- **Operating cadence.** Refresh the catalog for generation, actionable proposals and edits; read-only audits may use a verified published snapshot. Device sync remains
   independent of GitHub catalog refresh. Preserve existing edits, study and
   review history, and deletion records. Keep untransmitted device changes
   outside any Worker-only freshness claim.
@@ -68,6 +68,8 @@ Do not skip required checks, weaken safeguards, expand permissions or change
 architecture or operating policy without the required approval.
 
 ### Agent collaboration and evidence handoff
+
+For routine tasks, use one agent for implementation and proportionate verification; reuse evidence instead of repeating reviews or tests. Independent review is reserved for material design decisions, release risks, unresolved blockers or explicit user requests. Read applicable instructions once per task and recheck when the baseline changes. Do not waive mandatory tests, CI, approval gates or release checks.
 
 Use GitHub as the shared record for ChatGPT and Codex collaboration. Codex
 should independently implement, test and resolve routine issues within the
@@ -139,7 +141,9 @@ unverified. See the delta protocol notes for KV consistency limitations.
 4. Connect the private repository to ChatGPT's GitHub connection and give Codex
    authorized read access. Confirm that both can read the two files below.
 
-## Before every sentence task
+## Before every sentence generation, proposal or edit task
+
+Read-only catalog quality audits may use the latest published private catalog and its matching status at the same commit, after checking the catalog hash and conflict count. Report the snapshot timestamp and scope; do not claim current Worker or device parity. Diagnostic findings and illustrative examples are allowed, but actionable sentence proposals, generation, edits and imports require the existing fresh refresh procedure. Never use a stale catalog as a fallback after a required refresh fails.
 
 On the device with the latest edits, open Settings → Sync diagnostics and run
 the device–Worker data match check. Copy its receipt into a private temporary

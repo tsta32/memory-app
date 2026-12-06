@@ -49,6 +49,8 @@ architecture or operating policy without the required approval.
 
 ## Agent collaboration and evidence handoff
 
+For routine tasks, use one agent for implementation and proportionate verification; reuse evidence instead of repeating reviews or tests. Independent review is reserved for material design decisions, release risks, unresolved blockers or explicit user requests. Read applicable instructions once per task and recheck when the baseline changes. Do not waive mandatory tests, CI, approval gates or release checks.
+
 Use GitHub as the shared record for ChatGPT and Codex collaboration. Codex
 should independently implement, test and resolve routine issues within the
 approved design and task scope without requiring ChatGPT approval at every
@@ -74,6 +76,8 @@ environment. This collaboration policy does not authorize new permissions,
 automatic merges, deployments or changes to existing operating paths.
 
 ## Mandatory fresh catalog for sentence tasks
+
+Read-only catalog quality audits may use the latest published private catalog and its matching status at the same commit, after checking the catalog hash and conflict count. Report the snapshot timestamp and scope; do not claim current Worker or device parity. Diagnostic findings and illustrative examples are allowed, but actionable sentence proposals, generation, edits and imports require the existing fresh refresh procedure. Never use a stale catalog as a fallback after a required refresh fails.
 
 Before generating, editing or proposing sentences, run
 `node scripts/refresh-sentence-task.cjs` from the application checkout.
