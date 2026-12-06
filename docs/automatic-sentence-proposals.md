@@ -1,72 +1,77 @@
 # Automatic sentence proposals
 
-## Current implementation
+## Approved operating path
 
-The proposal planner runs against the freshly verified catalog. It returns an
-outcome for each stable card ID and checks current values, normalized English
-duplicates, and identity conflicts. With a complete local card replica it can
-stage the accepted subset using the same importer as manual PWA import. It
-checks tombstones and prior additions, returns an in-memory result and leaves
-persistence to the owning client. The planner and tests do not contact a
-production Worker, create an additional sync participant, or change the
-manual import flow.
+The owner approved the authenticated mailbox, Worker API and storage keys,
+PWA delivery, and the minimal private workflow changes as a permanent default
+for approved sentence work. One approval of the proposed sentences is enough
+to generate, queue, and verify them. Keep the existing manual Settings import
+available during an outage.
 
-A catalog shows active cards and does not carry the full tombstone or causal
-metadata required for application. Treat catalog outcomes as preflight only.
-Use the current catalog receipt and exact private proposal revision for any
-approved work.
+1. Run `node scripts/refresh-sentence-task.cjs` and retain the current verified run ID.
+2. Validate the IDs, old values and duplicates against that catalog. Save the
+   approved proposal in the existing private repository.
+3. Dispatch the private `Publish approved sentence proposal` workflow with the
+   private commit SHA, proposal file path and current catalog run ID. The
+   publisher verifies freshness, hash, count, completeness and absence of
+   conflicts, then sends the immutable proposal. An already-applied proposal
+   does not create a new delivery.
+4. An updated enrolled PWA discovers proposals during normal foreground sync.
+   Under the existing browser lock it verifies current data and the content
+   hash, compares old values, skips conflicts and prepares approved entries
+   through the shared importer. The owning device commits changes through the
+   existing delta transport. Its study records, tombstones and non-proposal
+   data stay in the established merge model.
+5. Run a fresh private catalog refresh after the device has synced and verify
+   each intended value and addition by stable identity. A queue receipt
+   proves only delivery to the mailbox. If no eligible device has run,
+   report pending delivery. Report device parity separately.
 
-## Production boundary
+Do not recreate deleted cards or resolve new conflicts by guessing. A
+baseline that has changed since approval or an identity conflict blocks the
+affected entry. Later offline edits participate in the existing causal
+conflict handling. The default remote verification cannot identify local edits
+that have not been sent.
 
-Delta manifests belong to the two enrolled devices. The current Worker checks
-the previous slot sequence before a KV write. KV has no atomic compare-and-set,
-and the browser's Web Locks cover only the device's own origin. A Codex runner
-using either enrolled device identity would bypass that lock. It could race the
-device even after a second fresh read. Registering a third writer would also
-change the current protocol. The existing Actions secret authenticates sync;
-it does not provide a safe independent write lease. Keep production writes
-disabled until an approved design avoids this race. Keep the existing Settings
-import available as the fallback.
+## API and budget
 
-## Proposed delivery for design approval
+The existing sync credential authenticates the mailbox. The private publisher
+uses the existing Actions Secret and its workflow has read-only repository
+permissions. Browser listing and reading require the enrolled device and
+generation. Browser-origin requests cannot publish. A nonbrowser caller that
+possesses the sync credential already has the corresponding sync authority.
+No private GitHub credential is placed in the PWA.
 
-Deliver immutable proposals through a bounded, authenticated Worker mailbox.
-The private workflow would submit an approved proposal pinned by private
-commit and content hash. A current PWA would discover the mailbox during
-its existing foreground sync and stage a proposal under its existing device
-lock after a verified pull. Perform baseline and conflict checks again on
-the device's merged current state. Apply through the existing importer and
-normal device Delta Sync write intent. Preserve offline edits: known
-conflicts are held without mutation, and edits arriving later participate in
-existing causal conflict handling.
+Mailbox keys are scoped by sync profile and generation, with the SHA-256
+of the canonical delivery as the suffix. Each delivery expires after seven
+days. The serialized private publishing workflow uses a queue limit of eight
+items and a 32 KiB request limit. Listing is bounded, and the PWA checks at
+most once per five minutes of eligible foreground time, except after a
+successful write. Cached contents are checked by hash, while unchanged
+snapshots with the same listing need no additional proposal re-read. Empty
+list checks cost one profile read and one KV list operation each. At
+continuously eligible polling that is up to 288 such checks per device per
+day before normal sync and active-delivery costs. Measure account headroom
+before activation. No new service, scheduled workflow or paid SKU is needed.
+The publisher is rate limited by the existing KV handling and serialized in
+Actions. Parallel out-of-band publishers can race the advisory queue capacity
+check, so don't bypass the private workflow.
 
-Use the content hash as delivery identity, stable addition UUIDs, and per-entry
-outcomes. Retry identical submissions and safely recover lost responses.
-Verify durable results by reading a fresh Worker snapshot, not from mailbox
-receipt alone. Report device parity separately. If both apps are offline,
-delivery can wait for either app to open normally. A result that precedes that
-step is queued, not applied.
+## Release and recovery
 
-This changes proposal data flow, the Worker API and its storage keyspace.
-Approve those changes before implementation. Reuse the existing sync
-credential in the private workflow if the threat model permits treating the
-same credential as authority for mailbox operations. Public app code never
-receives private GitHub credentials. Verify bounds on pending items, expiry,
-retry and quota using isolated synthetic data. Align discovery with existing
-foreground checks and bound writes per task. Confirm actual headroom on the
-existing free account before enabling. No account, scheduled job or paid
-service is required by the planner.
+Test the Worker and PWA on an isolated endpoint and KV binding. Confirm the
+approved account, quota and existing Worker/KV bindings before cutover.
+Roll out the compatible PWA and Worker with the mailbox flag off. Install
+`docs/examples/private-sentence-publish.yml` as
+`.github/workflows/private-sentence-publish.yml` in the private repository,
+pinning its public checkout to the reviewed full commit. Set the existing
+Worker's `SENTENCE_PROPOSALS_ENABLED` environment variable to `true` only
+after the isolated check. No migration of the two delta slots is required.
+Verify the approved initial proposal with a fresh catalog and keep it private.
+If activation must be rolled back, turn off the mailbox flag and stop
+publishing. Retain approved proposal files privately and allow normal device
+sync to continue. The existing manual importer can still be used.
 
-Compared with a server-side transactional writer, client delivery can reuse the
-existing causal writer and avoids migrating the two-slot profile. A
-transactional writer could support application with neither device online but
-would need a coordinator for all writers and a reviewed migration. A direct
-Codex slot write with the existing API cannot supply equivalent safety.
-
-After approval, stage the Worker extension and PWA in an isolated environment.
-Test offline devices, concurrent edits and deletes, stale baselines, duplicate
-delivery, lost responses, queue bounds, and eventual verification. Roll out
-compatible PWA support before enabling dispatch. For rollback, disable dispatch
-and discovery, retain pending proposals privately and leave current sync and
-the manual importer available. Never replace a current profile with an older
-backup to undo a proposal.
+The release candidate is exercised with synthetic Worker and browser fixtures.
+It requires deployment access and an isolated hosted canary before operating
+against the existing profile.

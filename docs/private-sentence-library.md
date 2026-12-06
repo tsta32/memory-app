@@ -120,8 +120,8 @@ catalog path.
 Device parity is available through the existing receipt flow. The PWA can
 request a catalog refresh via the existing relay. Its button first flushes
 pending device changes, so it is a normal operational action rather than a
-read-only diagnostic. The PWA requires user-driven proposal import and has
-no automatic private GitHub proposal pull. Pending offline edits remain
+read-only diagnostic. The PWA can receive proposals via the approved authenticated Worker mailbox
+when enabled. It uses no private GitHub token. Manual import remains available. Pending offline edits remain
 unverified. See the delta protocol notes for KV consistency limitations.
 
 ## One-time GitHub setup
@@ -210,9 +210,9 @@ any study data. It suppresses duplicate normalized English and preserves
 existing IDs and schedules. If a current app value and proposal both changed
 from the baseline, Settings shows both variants for manual resolution.
 
-The [automatic proposal design](automatic-sentence-proposals.md) documents
-the read-only preflight and the separate approval required before changing
-production delivery.
+The [automatic proposal workflow](automatic-sentence-proposals.md) is the
+approved default after activation. Use the mailbox and a verified Worker
+read to close a sentence task.
 
 ## Backup and remaining limits
 
@@ -224,7 +224,6 @@ before reconnecting it to a shared Worker profile.
 
 The legacy path replaces snapshots through get/set. The delta path uses
 slot manifests and hash-verified blocks. Cloudflare KV does not guarantee
-atomic multi-device writes. Fully automatic private imports would require a server-side, scoped
-read-only GitHub credential and a protected proposal endpoint. An atomic
-conditional write would require control of the deployed Worker source and its
-storage binding. Neither credential belongs in the public PWA.
+atomic multi-device writes. The approved path delegates proposal application to the enrolled device
+under its normal lock and uses the same causal merge. Cloudflare KV does not
+provide a compare-and-set transaction for a separate writer.

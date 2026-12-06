@@ -8,6 +8,7 @@ const devices = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-822
 const code = 'compact_browser_fixture';
 
 for (const mode of ['compact','delta']) test(mode+' browser profiles use separate slots and reject legacy restores', async ({ browser, baseURL }) => {
+  test.setTimeout(60000);
   const legacy = {
     srs_cards_v2: JSON.stringify({ nextId: 24, cards: [{ id: 23, en: 'I am ready.', ko: '준비됐습니다.',
       context: '준비 상태', chapterId: 8, stage: 2, dueAt: 123, ngCount: 1, lastTestedAt: 8, everAnswered: true }] }),
@@ -38,6 +39,10 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
     }
   }
   const kv = {
+    async list({prefix,limit}){
+      const names=[...stored.keys()].filter(name=>name.startsWith(prefix));
+      return {list_complete:names.length<=limit,keys:names.slice(0,limit).map(name=>({name}))};
+    },
     async get(name,type){
       if(!stored.has(name))return null;
       const bytes=Buffer.from(stored.get(name));
@@ -49,6 +54,7 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
     async getWithMetadata(name,{type}){return { value:await this.get(name,type),metadata:metadata.get(name) };},
     async put(name,value,options){stored.set(name,Buffer.from(value));metadata.set(name,options?.metadata);}
   };
+  const env = {TOEIC_SYNC_KV:kv};
   const contextList = [];
   const reach = [true, true];
   const blockReads=[0,0];
@@ -85,7 +91,7 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
           if (browserHeaders[name]) headers[name] = browserHeaders[name];
         }
         const result = await worker.fetch(new Request(url, { method: 'POST', body: request.postDataBuffer(), headers }),
-          { TOEIC_SYNC_KV: kv });
+          env);
         if(index===0&&url.pathname==='/delta/commit'&&result.ok){
           acceptedCommits++;
           if(dropAck){dropAck=false;return route.abort('failed');}
@@ -159,6 +165,30 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await chromebook.reload();
       await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
       expect((await state(chromebook)).cards[0].en).toBe('Pending during KV quota');
+    }
+    if(mode==='delta'){
+      env.SENTENCE_PROPOSALS_ENABLED='true';
+      const proposal={kind:'memory-app-sentence-proposals',version:1,changes:[{
+        id:'id:number:23',before:{en:'Pending during KV quota'},after:{en:'The approved browser proposal.'}
+      }]};
+      const queued=await worker.fetch(new Request('https://toeic-cloud-sync.tsta32.workers.dev/proposals/publish',{
+        method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify({revision:'1'.repeat(40),proposal})
+      }),env);
+      expect(queued.status).toBe(201);
+      await chromebook.bringToFront();
+      await chromebook.evaluate(()=>{
+        Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});
+        dispatchEvent(new Event('online'));
+      });
+      await expect.poll(async()=>{
+        try{return (await state(chromebook)).cards[0].en;}
+        catch(error){if(error.message.includes('Execution context was destroyed'))return null;throw error;}
+      },{timeout:15000}).toBe('The approved browser proposal.');
+      await phone.reload();
+      await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
+      expect((await state(phone)).cards[0]).toMatchObject({
+        en:'The approved browser proposal.',ko:'크롬북 번역',ngCount:1,stage:2,dueAt:123
+      });
     }
     await chromebook.locator('#restoreFile').setInputFiles({ name: 'legacy.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ cards: legacy.srs_cards_v2 })) });
