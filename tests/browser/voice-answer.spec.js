@@ -201,8 +201,10 @@ test('remembers a verified voice key across reload and prompts again after rejec
   await expect(page.locator('#voiceReview')).toBeVisible();
   await page.reload();
   await expect(page.locator('#voiceMic')).toBeVisible();
-  await page.waitForFunction(()=>Date.now()>=window.advanceInputLockUntil);
-  await page.locator('#voiceMic').click();
+  await expect.poll(async()=>{
+    if(await page.locator('#voiceMic').isEnabled())await page.locator('#voiceMic').click();
+    return page.locator('#voiceStop').isVisible();
+  }).toBe(true);
   await expect(page.locator('#voiceToken')).toBeHidden();
   await stop(page);
   await expect(page.locator('#voiceStatus')).toContainText('인증에 실패');
