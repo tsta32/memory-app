@@ -103,6 +103,19 @@ function mount({canAnswer,reference,compare,commit},options={}) {
   const Offline=root.OfflineAudioContext||root.webkitOfflineAudioContext;
   if(!/^https:\/\/[a-z0-9.-]+$/i.test(origin)||!navigator.mediaDevices?.getUserMedia||!Audio||!Offline) return null;
   at('voiceControls').hidden=false;
+  const tokenStorageKey='memory-app.voice-token:'+origin;
+  function readSavedToken(){
+    try {
+      const saved=root.localStorage.getItem(tokenStorageKey);
+      return /^[a-f0-9]{64}$/.test(saved??'')?saved:undefined;
+    } catch { return undefined; }
+  }
+  function rememberToken(value){
+    try {
+      if(value)root.localStorage.setItem(tokenStorageKey,value);
+      else root.localStorage.removeItem(tokenStorageKey);
+    } catch { /* Continue with the current session if storage is unavailable. */ }
+  }
   let job, audioURL, token, cooldownTimer, retryAt=0, retryReason;
   function release() {
     job?.controller.abort();
@@ -205,7 +218,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       if(job!==active||!canAnswer(active.reference))return;
       if(response.status===429){handleLimit(response,payload);return;}
       if(!response.ok){
-        if(response.status===401)token=undefined;
+        if(response.status===401){token=undefined;rememberToken();}
         const serviceErrors={
           'speech-config':'음성 서비스의 키 또는 리전 설정이 누락됐습니다.',
           'quota-unavailable':'음성 사용량 확인 서비스에 연결하지 못했습니다.',
@@ -227,6 +240,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       if(!payload)throw Error('api');
       clearTimeout(active.timer);cancel.hidden=true;
       if(typeof payload.transcript!=='string'||!payload.transcript.trim())throw Error('api');
+      rememberToken(token);
       active.transcript=payload.transcript;
       showScores(payload.assessment,payload.assessmentError);
       result.hidden=false;
@@ -253,10 +267,11 @@ function mount({canAnswer,reference,compare,commit},options={}) {
   async function start(){
     if(job && job.phase!=='review')return;
     if(!canAnswer()||showCooldown())return;
+    token??=readSavedToken();
     if(!token){
       if(!/^[a-f0-9]{64}$/.test(key.value.trim())){
         key.hidden=false;key.focus();
-        status.textContent='음성 전용 키를 입력한 뒤 마이크를 누르세요. 녹음과 발음 평가용 정답이 Azure로 전송됩니다.';
+        status.textContent='음성 전용 키를 입력한 뒤 마이크를 누르세요. 인증에 성공하면 이 기기에 키를 저장합니다. 녹음과 발음 평가용 정답이 Azure로 전송됩니다.';
         return;
       }
       token=key.value.trim();key.value='';key.hidden=true;

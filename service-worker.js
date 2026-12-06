@@ -1,11 +1,11 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v105';
+var CACHE_NAME = 'srs-app-v106';
 
 var ASSETS = [
   './index.html',
   './app.js?v=96',
-  './voice-answer.js?v=7',
+  './voice-answer.js?v=8',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
   './sync-integrity.js?v=87',

@@ -64,7 +64,10 @@ Worker configuration.
    generator. Set `VOICE_TOKEN_SHA256` to the lowercase SHA-256 hex digest
    of that exact token text without a trailing newline. Distribute the
    token privately through a password manager to authorized learners.
-   The PWA accepts it for the current quiz in memory. The Worker verifies
+   The PWA remembers the key in browser storage after a successful response,
+   scoped to the current device and voice endpoint. It is outside sync and
+   backups. A 401 clears the saved key. Clear the app’s site data to remove
+   it from a shared browser. The Worker verifies
    it before parsing audio or reserving quota. CORS restricts the browser
    origin independently of authentication. Rotate the voice token if it
    is shared outside the intended group. Keep it separate from the
