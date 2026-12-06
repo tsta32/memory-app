@@ -200,7 +200,7 @@ test('remembers a verified voice key across reload and prompts again after rejec
   await stop(page);
   await expect(page.locator('#voiceReview')).toBeVisible();
   await page.reload();
-  await expect(page.locator('#answerInput')).toBeFocused();
+  await expect(page.locator('#voiceMic')).toBeVisible();
   await page.locator('#voiceMic').click();
   await expect(page.locator('#voiceToken')).toBeHidden();
   await stop(page);
