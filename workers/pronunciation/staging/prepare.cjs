@@ -7,6 +7,7 @@ const stageRef = 'refs/heads/codex/voice-staging-deploy';
 const worker = 'memory-app-pronunciation-test';
 const app = 'memory-app-voice-ui-test';
 const marker = 'memory-app-voice-staging-v1';
+const legacyStaticSha = '3cd3c88244fd016ca6ee0e825464144c344350ce';
 const root = path.resolve(__dirname, '../../..');
 
 function targets(subdomain) {
@@ -48,10 +49,23 @@ async function verifyCloudflare({account,token,subdomain,fetcher=fetch}) {
     const response=await get('/scripts/'+name+'/settings');
     const result=await response.json();
     if (response.status===404 && result.errors?.some(error=>error.code===10007)) continue;
-    if (!response.ok || !result.result?.bindings?.some(binding=>
-      binding.type==='plain_text' && binding.name==='VOICE_STAGING_OWNER' && binding.text===marker)) {
-      throw Error('Destination already exists without the staging ownership marker: '+name);
+    const bindings = result.result?.bindings;
+    if (response.ok && bindings?.some(binding=>
+      binding.type==='plain_text' && binding.name==='VOICE_STAGING_OWNER' && binding.text===marker)) continue;
+    // The previously deployed asset-only UI cannot hold runtime variables.
+    // Recognize only that exact deployment on the already verified test account.
+    if (response.ok && name===app && subdomain==='memory-app-voice-test' &&
+        !bindings?.some(binding=>binding.name==='VOICE_STAGING_OWNER')) {
+      const {appOrigin,voiceOrigin}=targets(subdomain);
+      const hosted=await fetcher(appOrigin+'/voice-staging-build.json',
+        {redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+      if(hosted.ok){
+        const build=await hosted.json();
+        if(build.sha===legacyStaticSha && build.app===app && build.worker===worker &&
+            build.appOrigin===appOrigin && build.voiceOrigin===voiceOrigin) continue;
+      }
     }
+    throw Error('Destination already exists without the staging ownership marker: '+name);
   }
 }
 
@@ -103,7 +117,8 @@ function prepare(output, subdomain, sha) {
     vars:{...config(worker).vars,PWA_ORIGIN:appOrigin},
     durable_objects:{bindings:[{name:'VOICE_QUOTA',class_name:'VoiceQuota'}]},
     migrations:[{tag:'v1',new_sqlite_classes:['VoiceQuota']}]};
-  const pwa = {...config(app),assets:{directory:'./assets',html_handling:'none'}};
+  fs.writeFileSync(path.join(output,'ui.mjs'),'export default {fetch(request, env) { return env.ASSETS.fetch(request); }};\n');
+  const pwa = {...config(app),main:'ui.mjs',assets:{directory:'./assets',binding:'ASSETS',html_handling:'none'}};
   for (const [name,value] of [['voice',voice],['pwa',pwa]]) {
     fs.writeFileSync(path.join(output,name+'.json'),JSON.stringify(value,null,2));
   }

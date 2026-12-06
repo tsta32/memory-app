@@ -74,6 +74,27 @@ test('account and worker ownership guards fail closed before deployment',async()
     Response.json({result:[]}),Response.json({errors:[{code:10000}]},{status:403}))}),/ownership marker/);
 });
 
+test('only the known static deployment can migrate to an ownership-marked UI Worker', async()=>{
+  const subdomain='memory-app-voice-test', app='memory-app-voice-ui-test', worker='memory-app-pronunciation-test';
+  const {appOrigin,voiceOrigin}=targets(subdomain);
+  const sha='3cd3c88244fd016ca6ee0e825464144c344350ce';
+  const check=(build,settingsStatus=200)=>verifyCloudflare({account:'1'.repeat(32),token:'synthetic',subdomain,
+    fetcher:async (url,options)=>{
+      if(url.endsWith('/subdomain'))return Response.json({result:{subdomain}});
+      if(url.endsWith('/scripts'))return Response.json({result:[{id:app},{id:worker}]});
+      if(url.endsWith('/'+worker+'/settings'))return Response.json({result:{bindings:[
+        {name:'VOICE_STAGING_OWNER',type:'plain_text',text:'memory-app-voice-staging-v1'}]}});
+      if(url.endsWith('/'+app+'/settings'))return Response.json({result:{bindings:[]}},{status:settingsStatus});
+      assert.equal(url,appOrigin+'/voice-staging-build.json');
+      assert.equal(new Headers(options.headers).has('Authorization'),false);
+      return Response.json(build);
+    }});
+  const known={sha,app,worker,appOrigin,voiceOrigin};
+  await check(known);
+  await assert.rejects(check({...known,sha:'f'.repeat(40)}),/ownership marker/);
+  await assert.rejects(check(known,403),/ownership marker/);
+});
+
 test('the browser generates and clears a 256-bit token and digest without network APIs',async()=>{
   const input=Object.fromEntries(['token','hash','generate','status'].map(id=>[id,{value:''}]));
   input.generate.addEventListener=(_event,callback)=>{input.generate.click=callback;};
