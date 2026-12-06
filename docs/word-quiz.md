@@ -8,8 +8,8 @@ tense, number and multiword spelling. The main-screen action is
 **시작하기 (단어시험)** below the original start button, using the existing quiz
 layout and a teal highlight in both themes.
 
-The draft implements the quiz, management dialog, word-only study history,
-and backup and sync integration. The checked-in HTML leaves the feature off.
+The app implements the quiz, management dialog, word-only study history,
+and backup and sync integration. The production HTML enables the feature.
 Browser tests enable it in synthetic profiles. Private initial candidates may
 be prepared separately from a verified catalog and must stay out of this repository.
 
@@ -76,9 +76,9 @@ Before activation verify seeded and old profiles, cross-version device
 merge, offline concurrent edits and attempts, compact and legacy backup
 restore, rollback, storage limits, private import and unchanged sentence
 statistics. Then test the start button, theme contrast and mobile quiz
-flow. The draft leaves activation, deployment and production data migration pending.
-Validate installed iPhone and Chromebook clients, including mixed-version
-restore and a rollback drill, before switching the HTML gate on. For rollback,
+flow. The owner approved production activation before installed iPhone and
+Chromebook validation, the mixed-version restore and rollback drill, and
+review of actual account usage against free-tier limits. For rollback,
 disable word writes first and preserve a current backup from an updated client.
 If an older restore loses word records, restore that backup using the updated
 client and verify the journal before reconnecting sync.

@@ -44,9 +44,9 @@ function attempts(state){
   return Object.entries(state.settings).filter(([key])=>key.startsWith('wordQuiz.v1:attempt:')).map(([,value])=>value);
 }
 
-test('release gate defaults off and leaves the sentence quiz available',async({page})=>{
+test('production HTML enables word quiz and leaves the sentence quiz available',async({page})=>{
   await fixture(page,false);
-  await expect(page.locator('#startWordBtn')).toBeHidden();
+  await expect(page.locator('#startWordBtn')).toBeVisible();
   await expect(page.locator('#startBtn')).toBeEnabled();
 });
 
