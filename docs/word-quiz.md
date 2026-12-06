@@ -66,11 +66,11 @@ deduplicate repeated delivery by UUID. A retirement hides its exact target
 across devices and never transfers its history. A concurrent replacement
 stays a separate UUID; equivalent active questions are deduplicated at
 selection. Verify identical-ID/different-payload detection and stop on
-malformed data. New writes stop at a 64 KiB word-journal ceiling or when the app reports
-insufficient storage headroom. The ceiling is a local bound, independent of
-Worker limits and account quotas. Validate expected long-term growth, the
-combined snapshot, request usage and free-tier capacity before enabling.
-The app keeps existing history when it reaches the ceiling.
+malformed data. Word records use the existing device storage and combined
+snapshot limits. If the Worker rejects an upload, device records are retained
+and the existing sync status reports the failure. Validate expected long-term
+growth, the combined snapshot, request usage and free-tier capacity before
+enabling.
 
 Before activation verify seeded and old profiles, cross-version device
 merge, offline concurrent edits and attempts, compact and legacy backup

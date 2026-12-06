@@ -24,11 +24,6 @@ function mount(hooks){
     if(Math.max(0,text.length-old.length)*2+32768>room){
       throw Error('기기의 저장 공간이 부족합니다. 기존 기록은 보존됩니다.');
     }
-    try{
-      if(JSON.parse(localStorage.getItem('memory_sync_status_v1')||'{}').capacityFailed){
-        throw Error('현재 동기화 저장 용량이 부족합니다.');
-      }
-    }catch(error){if(!(error instanceof SyntaxError))throw error;}
     if(text!==old){localStorage.setItem(settingsKey,text);dirty=true;}
   }
   function announce(text){status.textContent=text;}

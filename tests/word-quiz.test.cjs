@@ -78,5 +78,7 @@ test('two device journals and a prior backup form a union with an idempotent ret
   assert.equal(stats.get(entry.id).correct,1);
   assert.equal(stats.get(entry.id).dueAt,230);
   assert.throws(()=>verifyWordJournal(left,{...left,['wordQuiz.v1:definition:'+entry.id]:{...entry,en:[0,2]}}),/Conflicting/);
-  assert.throws(()=>append({...base,['wordQuiz.v1:definition:'+entry.id]:{...entry,extra:'a'.repeat(65536)}},[]),/용량/);
+  const many=append(base,Array.from({length:1000},(_,index)=>attempt(1000+index,'correct')));
+  assert.ok(Buffer.byteLength(JSON.stringify(many))>64*1024);
+  assert.equal(records(combine(many,right)).attempts.length,1001);
 });

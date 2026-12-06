@@ -74,7 +74,6 @@ function render(prompt,{english,korean},revealed=false) {
 }
 
 const prefix='wordQuiz.v1:';
-const capacity=64*1024;
 const goodId=value=>typeof value==='string'&&uuid.test(value);
 const keyEntry=(type,id)=>prefix+type+':'+id;
 function records(settings) {
@@ -112,10 +111,6 @@ function append(settings, additions){
     next[key]=value;
   }
   records(next);
-  const journal=Object.fromEntries(Object.entries(next).filter(([key])=>key.startsWith(prefix)));
-  if(new TextEncoder().encode(JSON.stringify(journal)).byteLength>capacity){
-    throw Error('단어시험 기록 용량 한도에 도달했습니다. 기존 기록은 보존됩니다.');
-  }
   return next;
 }
 function project(attempts,schedule){
