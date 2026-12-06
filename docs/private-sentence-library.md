@@ -18,8 +18,7 @@ details typed into arbitrary sentence text.
 ## System design and operating policy
 
 The system gives the learner one study profile across iPhone and Chromebook
-and gives ChatGPT and Codex a fresh view of the cards when a sentence task is
-requested. The device-to-device sync and the on-demand sentence catalog serve
+and gives ChatGPT and Codex a fresh view of the cards before changes are prepared for import or applied, while allowing review-only work from a verified published catalog. The device-to-device sync and the on-demand sentence catalog serve
 different purposes and share the same Worker source.
 
 - **PWA and Worker.** Devices persist local study data and sync with the
@@ -44,7 +43,7 @@ different purposes and share the same Worker source.
   snapshots and unnecessary study history stay outside both repositories.
   Verify private destination and use scoped credentials and the existing
   secret bindings. Keep temporary private material access-restricted.
-- **Operating cadence.** Refresh the catalog for generation, actionable proposals and edits; read-only audits may use a verified published snapshot. Device sync remains
+- **Operating cadence.** Refresh the catalog for new cards for use, importable proposals and edits; read-only audits and review-only drafts may use a verified published snapshot. Device sync remains
   independent of GitHub catalog refresh. Preserve existing edits, study and
   review history, and deletion records. Keep untransmitted device changes
   outside any Worker-only freshness claim.
@@ -54,6 +53,8 @@ different purposes and share the same Worker source.
   authentication, security or operating policy.
 
 ### User time and operational efficiency
+
+The primary purpose of these workflow rules is to minimize the user's total time, effort and ongoing maintenance burden, not to maximize verification. Use the shortest safe supported path. Match verification to the actual risk and changed scope; reuse valid evidence and avoid redundant checks, reviews, and approvals. A read-only discussion must not be blocked by prerequisites needed only for a later write or deployment. Preserve mandatory safety gates for actual operations.
 
 Treat the user's time as a scarce resource. Subject to existing reliability,
 security, data integrity, cost constraints and approval requirements, minimize
@@ -141,9 +142,9 @@ unverified. See the delta protocol notes for KV consistency limitations.
 4. Connect the private repository to ChatGPT's GitHub connection and give Codex
    authorized read access. Confirm that both can read the two files below.
 
-## Before every sentence generation, proposal or edit task
+## Before creating importable proposals, new cards for use or applying edits
 
-Read-only catalog quality audits may use the latest published private catalog and its matching status at the same commit, after checking the catalog hash and conflict count. Report the snapshot timestamp and scope; do not claim current Worker or device parity. Diagnostic findings and illustrative examples are allowed, but actionable sentence proposals, generation, edits and imports require the existing fresh refresh procedure. Never use a stale catalog as a fallback after a required refresh fails.
+Read-only catalog audits and review-only sentence drafts, including concrete before/after suggestions shown in chat, may use the latest published private catalog and matching status at the same commit after checking the catalog hash and conflict count. State the snapshot timestamp and scope; do not claim current Worker or device parity. No fresh dispatch is required for discussion or review-only drafts. Before creating an importable proposal, saving changes, or applying edits, refresh using the existing procedure, recheck each affected ID and baseline, duplicates and conflicts, and preserve user edits. Never silently overwrite a changed baseline or use an older catalog after a required refresh fails.
 
 On the device with the latest edits, open Settings → Sync diagnostics and run
 the device–Worker data match check. Copy its receipt into a private temporary
@@ -176,7 +177,7 @@ Offline pending edits remain unknown. For device parity, use the separate
 
 - `memory-library/status.json` records the last successful Worker fetch as
   `checkedAt`, the catalog SHA-256, the count, and the workflow run identity.
-  Use the receipt from the current sentence task's run.
+  For operations requiring refresh, use the receipt from the current run; for review-only work use the matching published status.
 - `memory-library/catalog.json` lists active linked and independent cards.
   Each contains a stable `id`, English `en`, Korean `ko`, `context`,
   `priority`, `category`, and optionally a public `templateKey`.
