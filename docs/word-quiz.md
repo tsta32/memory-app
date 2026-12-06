@@ -10,7 +10,10 @@ layout and a teal highlight in both themes.
 
 The app implements the quiz, management dialog, word-only study history,
 and backup and sync integration. The production HTML enables the feature.
-Browser tests enable it in synthetic profiles. Private initial candidates may
+Browser tests enable it in synthetic profiles. The word quiz reuses the
+sentence quiz microphone and securely scoped voice key. Pronunciation uses
+the exact blank expression as the reference, and only the independent voice
+transcript is graded. A mismatch waits for a verdict before journaling. Private initial candidates may
 be prepared separately from a verified catalog and must stay out of this repository.
 
 ## Range identity and editing

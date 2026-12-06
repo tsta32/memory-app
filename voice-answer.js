@@ -94,7 +94,7 @@ function capture(signal,onLimit) {
 }
 
 function mount({canAnswer,reference,compare,commit},options={}) {
-  const at=id=>document.getElementById(id);
+  const at=id=>document.getElementById((options.idPrefix??'')+id);
   const mic=at('voiceMic'), stop=at('voiceStop'), cancel=at('voiceCancel'), key=at('voiceToken'), status=at('voiceStatus');
   const result=at('voiceResult'), audio=at('voiceAudio'), retry=at('voiceRetry'), review=at('voiceReview');
   const scores=at('voiceScores'), heard=at('voiceHeard'), expected=at('voiceExpected');
@@ -251,8 +251,14 @@ function mount({canAnswer,reference,compare,commit},options={}) {
         commit(active.transcript,'match');
         return;
       }
-      heard.innerHTML=comparison.y;
-      expected.innerHTML=comparison.a;
+      if(options.plainComparison){
+        heard.textContent=active.transcript;
+        expected.textContent=active.reference;
+      }else{
+        heard.innerHTML=comparison.y;
+        expected.innerHTML=comparison.a;
+      }
+      at('voiceCorrect').hidden=options.allowManualCorrect?.()===false;
       active.phase='review';review.hidden=false;retry.hidden=false;
       status.textContent='인식 결과를 확인하고 판정해 주세요.';
     } catch(error){
@@ -293,7 +299,8 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     }
   }
   function decide(verdict){
-    if(job?.phase!=='review'||!canAnswer(job.reference))return;
+    if(job?.phase!=='review'||!canAnswer(job.reference)||
+        (verdict==='correct'&&options.allowManualCorrect?.()===false))return;
     const transcript=job.transcript;
     reset();commit(transcript,verdict);
   }
