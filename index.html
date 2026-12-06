@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-word-quiz="enabled">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -93,6 +93,17 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 .action-row button{flex:1;font-weight:800;font-size:16px;}
 .footer-hint{margin-top:10px;font-size:12px;color:var(--text-3);text-align:center;font-weight:700;}
 #checkBtn{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;font-size:16px;box-shadow:0 3px 12px rgba(42,157,143,0.28);}
+#startWordBtn{width:100%;margin-bottom:8px;padding:14px;border-color:var(--accent);background:var(--accent-light);color:#70e0d4;font-weight:800;}
+#wordQuizDialog{width:min(92vw,540px);max-height:88dvh;overflow:auto;color:var(--text);padding:18px;}
+#wordQuizDialog::backdrop{background:rgba(0,0,0,.48);}
+.word-quiz-highlight{color:#70e0d4;font-weight:800;}
+@media (prefers-color-scheme:light){
+  #wordQuizDialog{--surface:#fafafa;--surface-2:#fff;--text:#1e1c1a;--text-2:#3f3c39;--text-3:#555;--border:#d0d0d0;--border-strong:#888;}
+  #wordQuizDialog .word-quiz-highlight{color:#126a62;}
+}
+#wordQuizDialog textarea{box-sizing:border-box;width:100%;padding:8px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;}
+#wordQuizDialog button{margin:3px;}
+#wordQuizKorean,#wordQuizEnglish{font-size:1.1rem;overflow-wrap:anywhere;}
 #startBtn{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;box-shadow:0 3px 12px rgba(42,157,143,0.22);}
 #practiceBtn{background:var(--surface-2);color:var(--text-2);border-color:var(--border-strong);}
 .ac-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;}
@@ -268,6 +279,8 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
         <div id="priorityProgress" class="hint-box" role="status" style="display:none;white-space:pre-line;"></div>
         <!-- 2. 시작 버튼 크게 -->
         <button id="startBtn" style="width:100%;font-weight:800;font-size:18px;padding:16px;margin-bottom:8px;">▶ 시작하기</button>
+        <button type="button" id="startWordBtn" hidden>시작하기 (단어시험)</button>
+        <button type="button" id="manageWordBtn" hidden>단어시험 출제 범위 관리</button>
         <button id="practiceBtn" style="width:100%;font-weight:700;margin-bottom:8px;font-size:13px;color:var(--text-2);padding:10px;">🎯 연습 모드 (스케줄 영향 없음)</button>
         <button id="bizStartBtn" style="width:100%;font-weight:700;margin-bottom:8px;font-size:13px;padding:10px;border-color:var(--warning);color:var(--warning);">💼 실전 테스트 (AI 평가)</button>
         <details style="margin-bottom:14px;background:var(--surface-2);border:1.5px solid var(--border);border-radius:var(--r-lg);padding:10px 12px;">
@@ -887,18 +900,57 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <!-- toast -->
 <div id="memToast" style="display:none;position:fixed;bottom:max(env(safe-area-inset-bottom),20px);left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.75);color:#fff;padding:10px 20px;border-radius:20px;font-size:14px;white-space:nowrap;z-index:400;pointer-events:none;"></div>
 
+<dialog class="card" id="wordQuizDialog" aria-labelledby="wordQuizTitle">
+  <h2 id="wordQuizTitle"></h2>
+  <section id="wordQuizExam" hidden>
+    <p id="wordQuizProgress"></p>
+    <p id="wordQuizTotals" class="muted"></p>
+    <div id="wordQuizPrompt" hidden>
+      <p id="wordQuizKorean"></p>
+      <p id="wordQuizEnglish" lang="en"></p>
+      <p id="wordQuizClue"></p>
+      <label for="wordQuizInput">빈칸 답변</label>
+      <input id="wordQuizInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="button" id="wordQuizCheck">확인</button>
+      <div id="wordQuizReview" hidden>
+        <button type="button" id="wordQuizManual">수동 정답 처리</button>
+        <button type="button" id="wordQuizWrong">오답 확정</button>
+        <button type="button" id="wordQuizSkip" hidden>재출제 건너뛰기</button>
+      </div>
+      <button type="button" id="wordQuizNext" hidden>다음 문제</button>
+    </div>
+  </section>
+  <section id="wordQuizEditor" hidden>
+    <label for="wordQuizSource">기존 문장</label>
+    <select id="wordQuizSource"></select>
+    <label for="wordQuizSourceEn">영어 출제 범위 선택</label>
+    <textarea id="wordQuizSourceEn" lang="en" rows="2" readonly></textarea>
+    <label for="wordQuizSourceKo">한국어 강조 범위 선택</label>
+    <textarea id="wordQuizSourceKo" rows="2" readonly></textarea>
+    <button type="button" id="wordQuizSave">선택한 범위 추가</button>
+    <ul id="wordQuizRanges"></ul>
+    <label for="wordQuizImport">비공개 출제 범위 가져오기</label>
+    <input id="wordQuizImport" type="file" accept=".json,application/json">
+  </section>
+  <p id="wordQuizStatus" role="status"></p>
+  <button type="button" id="wordQuizClose">닫기</button>
+</dialog>
+
 <script src="business-contexts.js?v=80"></script>
 <script src="business-priorities.js?v=80"></script>
 <script src="card-overrides.js?v=94"></script>
-<script src="sentence-library.js?v=85"></script>
+<script src="sentence-library.js?v=86"></script>
+<script src="sentence-proposal.js?v=1"></script>
 <script src="sync-integrity.js?v=87"></script>
 <script src="chatgpt-refresh-config.js?v=89"></script>
 <script src="error-library.js?v=2"></script>
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="sync-merge.js?v=1"></script>
-<script src="voice-answer.js?v=3"></script>
-<script src="sync-bootstrap.js?v=97"></script>
+<script src="word-quiz.js?v=2"></script>
+<script src="word-quiz-ui.js?v=2"></script>
+<script src="sync-merge.js?v=2"></script>
+<script src="voice-answer.js?v=4"></script>
+<script src="sync-bootstrap.js?v=99"></script>
 </body>
 </html>

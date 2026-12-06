@@ -61,14 +61,34 @@ function capture(signal,onLimit) {
     return async ()=>{
       close();
       if(!length || signal.aborted)throw Error('empty');
-      const offline=new Offline(1,Math.floor(length*sampleRate/context.sampleRate),sampleRate);
-      const buffer=offline.createBuffer(1,length,context.sampleRate);
+      const inputRate=context.sampleRate;
+      const samples=new Float32Array(length);
       let offset=0;
-      for(const chunk of chunks){buffer.getChannelData(0).set(chunk,offset);offset+=chunk.length;}
+      for(const chunk of chunks){samples.set(chunk,offset);offset+=chunk.length;}
       chunks=[];
-      const node=offline.createBufferSource();
-      node.buffer=buffer;node.connect(offline.destination);node.start();
-      return wav((await offline.startRendering()).getChannelData(0));
+      const outputLength=Math.floor(length*sampleRate/inputRate);
+      if(!outputLength)throw Error('empty');
+      if(inputRate===sampleRate)return wav(samples);
+      try{
+        const offline=new Offline(1,outputLength,sampleRate);
+        const buffer=offline.createBuffer(1,length,inputRate);
+        buffer.getChannelData(0).set(samples);
+        const node=offline.createBufferSource();
+        node.buffer=buffer;node.connect(offline.destination);node.start();
+        return wav((await offline.startRendering()).getChannelData(0));
+      }catch{
+        // Some mobile audio engines reject an offline context at 16 kHz.
+        const output=new Float32Array(outputLength),ratio=inputRate/sampleRate;
+        for(let i=0;i<output.length;i++){
+          const begin=i*ratio,end=(i+1)*ratio;
+          let total=0;
+          for(let j=Math.floor(begin);j<Math.ceil(end)&&j<samples.length;j++){
+            total+=samples[j]*(Math.min(end,j+1)-Math.max(begin,j));
+          }
+          output[i]=total/ratio;
+        }
+        return wav(output);
+      }
     };
   }).catch(error=>{close();throw error;});
 }
@@ -168,10 +188,12 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       if(job===active)interrupt('음성 요청 제한시간을 넘었습니다.');
     },requestTimeoutMs);
     status.textContent='음성 인식 및 발음 평가 중…';
+    let failure='녹음 데이터를 만들지 못했습니다.';
     try {
       const blob=await active.stop();
       if(job!==active||!canAnswer(active.reference))return;
       audioURL=URL.createObjectURL(blob);audio.src=audioURL;
+      failure='음성 서버에 연결하지 못했습니다.';
       const response=await fetch(origin+'/assess',{
         method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
         headers:{Authorization:'Bearer '+token,'Content-Type':'audio/wav',
@@ -184,8 +206,13 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       if(response.status===429){handleLimit(response,payload);return;}
       if(!response.ok){
         if(response.status===401)token=undefined;
-        throw Error(response.status===401?'auth':'api');
+        failure=response.status===401?'음성 기능 인증에 실패했습니다.':
+          response.status===422?'영어 음성이 감지되지 않았습니다.':
+          response.status===400?'서버가 녹음 형식을 받지 못했습니다.':
+          '음성 서버가 요청을 처리하지 못했습니다 (HTTP '+response.status+').';
+        throw Error('api');
       }
+      failure='음성 서버에서 인식 결과를 받지 못했습니다.';
       if(!payload)throw Error('api');
       clearTimeout(active.timer);cancel.hidden=true;
       if(typeof payload.transcript!=='string'||!payload.transcript.trim())throw Error('api');
@@ -206,8 +233,8 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     } catch(error){
       if(job!==active)return;
       reset();
-      status.textContent=error.message==='auth'?'음성 기능 인증에 실패했습니다. 타이핑으로 계속할 수 있어요.':
-        '음성을 처리하지 못했습니다. 타이핑으로 계속할 수 있어요.';
+      status.textContent=(error.message==='empty'?'녹음에서 음성 데이터가 들어오지 않았습니다.':failure)+
+        ' 타이핑으로 계속할 수 있어요.';
     } finally {
       if(job===active && active.phase==='processing'){reset();}
     }

@@ -35,6 +35,8 @@
 
 ## User time and operational efficiency
 
+The primary purpose of these workflow rules is to minimize the user's total time, effort and ongoing maintenance burden, not to maximize verification. Use the shortest safe supported path. Match verification to the actual risk and changed scope; reuse valid evidence and avoid redundant checks, reviews, and approvals. A read-only discussion must not be blocked by prerequisites needed only for a later write or deployment. Preserve mandatory safety gates for actual operations.
+
 Treat the user's time as a scarce resource. Subject to existing reliability,
 security, data integrity, cost constraints and approval requirements, minimize
 total user effort across setup, deployment, verification and ongoing maintenance.
@@ -48,6 +50,8 @@ Do not skip required checks, weaken safeguards, expand permissions or change
 architecture or operating policy without the required approval.
 
 ## Agent collaboration and evidence handoff
+
+For routine tasks, use one agent for implementation and proportionate verification; reuse evidence instead of repeating reviews or tests. Independent review is reserved for material design decisions, release risks, unresolved blockers or explicit user requests. Read applicable instructions once per task and recheck when the baseline changes. Do not waive mandatory tests, CI, approval gates or release checks.
 
 Use GitHub as the shared record for ChatGPT and Codex collaboration. Codex
 should independently implement, test and resolve routine issues within the
@@ -73,9 +77,11 @@ Do not assume direct access to another agent's conversation or execution
 environment. This collaboration policy does not authorize new permissions,
 automatic merges, deployments or changes to existing operating paths.
 
-## Mandatory fresh catalog for sentence tasks
+## Sentence review and fresh catalog for application
 
-Before generating, editing or proposing sentences, run
+Read-only catalog audits and review-only sentence drafts, including concrete before/after suggestions shown in chat, may use the latest published private catalog and matching status at the same commit after checking the catalog hash and conflict count. State the snapshot timestamp and scope; do not claim current Worker or device parity. No fresh dispatch is required for discussion or review-only drafts. Before creating an importable proposal, saving changes, or applying edits, refresh using the existing procedure, recheck each affected ID and baseline, duplicates and conflicts, and preserve user edits. Never silently overwrite a changed baseline or use an older catalog after a required refresh fails.
+
+Before generating new cards for use, creating importable proposals or applying edits, run
 `node scripts/refresh-sentence-task.cjs` from the application checkout.
 The default scope is the latest data stored in the Worker. The command
 dispatches a fresh private workflow and verifies that run, its complete
@@ -94,6 +100,14 @@ parity from the default path. If pending edits are known, wait for sync
 before starting. When a user explicitly requests device parity, obtain a
 recent receipt and use `--device-receipt <file>`. Worker-only diagnostics
 do not authorize sentence work.
+
+The owner approved the [automatic proposal delivery path](docs/automatic-sentence-proposals.md)
+as the permanent default. Once available, proceed from approved sentences
+through fresh preflight, private proposal publication, authenticated delivery
+and a fresh Worker verification without requesting another approval for the
+same edits. Distinguish queued delivery, verified Worker application and
+device parity. Hold conflicts and use manual import as the outage fallback.
+Never impersonate a device slot or replace a full snapshot to apply proposals.
 
 ## Cloud review-only sync
 

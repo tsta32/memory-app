@@ -1,0 +1,165 @@
+const {test,expect}=require('@playwright/test');
+const {define}=require('../../word-quiz');
+const card={id:'id:number:901',en:'We identified the cause and followed up.',ko:'우리는 원인을 파악하고 후속 조치를 했다.'};
+const span=(text,part)=>[text.indexOf(part),text.indexOf(part)+part.length];
+
+async function fixture(page,enabled=true){
+  await page.addInitScript(({card})=>{
+    if(localStorage.getItem('word_quiz_test_seed'))return;
+    localStorage.setItem('word_quiz_test_seed','1');
+    localStorage.setItem('srs_cards_v2',JSON.stringify({cards:[
+      {...card,id:901,chapterId:9,stage:3,dueAt:1,everAnswered:true,ngCount:7,lastTestedAt:11}
+    ],nextId:902}));
+    localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:9,name:'Word quiz fixture'}],nextId:10}));
+    localStorage.setItem('srs_settings_v1',JSON.stringify({volume:0,manualCorrectTotal:5}));
+  },{card});
+  await page.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.hostname.endsWith('workers.dev'))return route.abort();
+    if(url.hostname.includes('google'))return route.fulfill({body:''});
+    if(enabled&&(url.pathname==='/'||url.pathname.endsWith('/index.html'))){
+      const response=await route.fetch();
+      return route.fulfill({response,body:(await response.text()).replace('data-word-quiz="off"','data-word-quiz="enabled"')});
+    }
+    return route.continue();
+  });
+  await page.goto('/');
+  await page.locator('#memory-sync-local').click();
+  await expect(page.locator('#chapterSelectList')).toContainText('Word quiz fixture');
+}
+async function importRange(page,target,translation){
+  const entry=await define(card,{en:span(card.en,target),ko:span(card.ko,translation)});
+  await page.locator('#manageWordBtn').click();
+  await page.locator('#wordQuizImport').setInputFiles({name:'synthetic.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({kind:'memory-app-word-quiz-range-candidates',version:1,entries:[entry]}))});
+  await expect(page.locator('#wordQuizStatus')).toContainText('범위 1개');
+  await page.locator('#wordQuizClose').click();
+  return entry;
+}
+async function stored(page){
+  return page.evaluate(()=>({cards:localStorage.getItem('srs_cards_v2'),
+    history:localStorage.getItem('srs_error_history_v1'),settings:JSON.parse(localStorage.getItem('srs_settings_v1'))}));
+}
+function attempts(state){
+  return Object.entries(state.settings).filter(([key])=>key.startsWith('wordQuiz.v1:attempt:')).map(([,value])=>value);
+}
+
+test('production HTML enables word quiz and leaves the sentence quiz available',async({page})=>{
+  await fixture(page,false);
+  await expect(page.locator('#startWordBtn')).toBeVisible();
+  await expect(page.locator('#startBtn')).toBeEnabled();
+});
+
+for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
+  test('word attempt uses the original answer and keeps sentence schedules at '+viewport.width,async({page})=>{
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({colorScheme:viewport.width===390?'dark':'light'});
+    await fixture(page);
+    await importRange(page,'followed up','후속 조치를 했다');
+    const before=await stored(page);
+    await page.locator('#startWordBtn').click();
+    await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
+    await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('후속 조치를 했다');
+    await expect(page.locator('.word-quiz-highlight')).toHaveCSS('color',viewport.width===390?'rgb(112, 224, 212)':'rgb(18, 106, 98)');
+    await page.locator('#wordQuizInput').fill('follow up');
+    await page.locator('#wordQuizCheck').click();
+    await expect(page.locator('#wordQuizEnglish')).toHaveText(card.en);
+    expect(attempts(await stored(page))).toHaveLength(0);
+    await page.locator('#wordQuizManual').click();
+    await expect(page.locator('#wordQuizStatus')).toContainText('수동 정답으로');
+    const after=await stored(page);
+    expect(attempts(after)).toHaveLength(1);
+    expect(attempts(after)[0].verdict).toBe('manual');
+    expect(after.cards).toBe(before.cards);
+    expect(after.history).toBe(before.history);
+    expect(after.settings.manualCorrectTotal).toBe(5);
+  });
+}
+
+test('manual range edit retires the original and delete stops future questions',async({page})=>{
+  await fixture(page);
+  const entry=await importRange(page,'followed up','후속 조치를 했다');
+  await page.locator('#manageWordBtn').click();
+  await page.getByRole('button',{name:'선택 범위 수정'}).click();
+  await expect(page.locator('#wordQuizSave')).toHaveText('새 범위로 교체');
+  await page.locator('#wordQuizSourceEn').evaluate(el=>el.setSelectionRange(3,13));
+  await page.locator('#wordQuizSourceKo').evaluate(el=>{
+    const from=el.value.indexOf('파악하고');el.setSelectionRange(from,from+4);
+  });
+  await page.locator('#wordQuizSave').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('교체');
+  expect((await stored(page)).settings['wordQuiz.v1:retire:'+entry.id]).toBe(true);
+  await page.getByRole('button',{name:'삭제',exact:true}).click();
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('출제할 단어 범위가 없습니다');
+});
+
+
+test('confirmed misses produce a word-only two-stage retest',async({page})=>{
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  await page.locator('#startWordBtn').click();
+  await page.locator('#wordQuizInput').fill('find');
+  await page.locator('#wordQuizCheck').click();
+  await page.locator('#wordQuizWrong').click();
+  await page.locator('#wordQuizNext').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('1단계');
+  await expect(page.locator('#wordQuizClue')).not.toBeEmpty();
+  await page.locator('#wordQuizInput').fill('identified');
+  await page.locator('#wordQuizCheck').click();
+  await page.locator('#wordQuizNext').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('2단계');
+  await expect(page.locator('#wordQuizClue')).toBeEmpty();
+  await page.locator('#wordQuizInput').fill('identified');
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizStatus')).toHaveText('정답입니다.');
+  expect(attempts(await stored(page)).map(a=>[a.verdict,a.retest])).toEqual([['wrong',0],['correct',1],['correct',2]]);
+});
+
+test('backup includes the word journal and legacy restore retains disjoint word records',async({page,browser})=>{
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  await page.locator('#startWordBtn').click();
+  await page.locator('#wordQuizInput').fill('identified');
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizStatus')).toHaveText('정답입니다.');
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#tabSettings').click();
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#backupBtn').click()]);
+  const path=await download.path();
+  const context=await browser.newContext({serviceWorkers:'block'});
+  try{
+    const receiver=await context.newPage();
+    await fixture(receiver);
+    const own=await importRange(receiver,'followed up','후속 조치를 했다');
+    await receiver.locator('#tabSettings').click();
+    receiver.once('dialog',dialog=>dialog.accept());
+    await receiver.locator('#restoreFile').setInputFiles(path);
+    await expect(receiver.locator('#memory-sync-local')).toBeVisible();
+    await receiver.locator('#memory-sync-local').click();
+    await expect(receiver.locator('#startWordBtn')).toBeVisible();
+    const after=await stored(receiver);
+    expect(after.settings['wordQuiz.v1:definition:'+own.id]).toBeTruthy();
+    expect(attempts(after).map(record=>record.verdict)).toEqual(['correct']);
+    expect(after.settings.manualCorrectTotal).toBe(5);
+    expect(JSON.parse(after.cards).cards[0].stage).toBe(3);
+  }finally{await context.close();}
+});
+
+
+test('a source edit from a second tab cannot record an earlier range attempt',async({page})=>{
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizEnglish')).toContainText('________');
+  await page.evaluate(()=>{
+    const value=JSON.parse(localStorage.srs_cards_v2);
+    value.cards[0].en='The source was changed in another tab.';
+    localStorage.setItem('srs_cards_v2',JSON.stringify(value));
+  });
+  await page.locator('#wordQuizInput').fill('identified');
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('기록하지 않았습니다');
+  expect(attempts(await stored(page))).toHaveLength(0);
+});

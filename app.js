@@ -412,7 +412,7 @@ function restoreStudySession(record){
   if(answerSettled&&!retestCorrectWaiting)loadNext();
   return true;
 }
-window.memoryStudySession={isActive:quizIsActive,checkpoint:persistStudySession,note:studyDiagnostic};
+window.memoryStudySession={isActive:function(){return quizIsActive()||!!$('wordQuizDialog')?.open;},checkpoint:persistStudySession,note:studyDiagnostic};
 on('answerInput','input',persistStudySession);
 on('answerInput','compositionend',persistStudySession);
 on('answerInput','blur',persistStudySession);
@@ -464,6 +464,7 @@ function mergeRestoredSettings(backupRaw,currentRaw){
   var backup,current;
   try{backup=JSON.parse(backupRaw);if(!backup||typeof backup!=='object'||Array.isArray(backup))return currentRaw;}catch(e){return currentRaw;}
   try{current=currentRaw?JSON.parse(currentRaw):{};if(!current||typeof current!=='object'||Array.isArray(current))current={};}catch(e){return currentRaw;}
+  window.MemorySyncMerge.verifyWordJournal(current,backup);
   var merged=Object.assign({},current,backup);
   merged.grammarOptions=normalizeGrammarOptions(Object.assign({},current.grammarOptions||{},backup.grammarOptions||{}));
   return JSON.stringify(merged);
@@ -1192,7 +1193,7 @@ function canInspectCard(id){
   if(contextMode&&quizIsActive()&&current&&current.id===id&&!pendingDiff&&!answerSettled)return false;
   return !quizIsActive() || sessionSubmittedIds.indexOf(id)!==-1 || !!(current&&current.id===id);
 }
-function quizModalOpen(){return !!document.querySelector('.modal-overlay.show');}
+function quizModalOpen(){return !!document.querySelector('.modal-overlay.show')||!!$('wordQuizDialog')?.open;}
 function refreshEditedQuiz(){
   if(!quizIsActive()||!current)return;
   $('koreanText').textContent=quizPrompt(current);
@@ -1934,24 +1935,13 @@ function flashCP(color,big){
 }
 
 /* ---------- scheduling ---------- */
+function scheduledStudyState(card,cls,isRetry,time){
+  if(cls!=='easy'||isRetry)return {everAnswered:true,stage:0,dueAt:time+FIFTEEN_MIN};
+  var stage=Math.min((card.stage||0)+1,STAGE_DAYS.length);
+  return {everAnswered:true,stage:stage,dueAt:time+STAGE_DAYS[stage-1]*ONE_DAY};
+}
 function scheduleCorrect(card,cls){
-  card.everAnswered=true;
-  if(cls==='easy'){
-    if(currentIsRetry){
-      // 세션 내 재도전에서 맞춰도 stage 승급 없음
-      // 15분 뒤 다른 세션에서 맞춰야 비로소 stage 1 진입
-      card.stage=0;
-      card.dueAt=now()+FIFTEEN_MIN;
-    } else {
-      // 일반 출제에서 정답 → stage 승급
-      card.stage=Math.min((card.stage||0)+1, STAGE_DAYS.length);
-      card.dueAt=now()+STAGE_DAYS[card.stage-1]*ONE_DAY;
-    }
-  } else {
-    // 오답 → 15분 후 재시험, stage 리셋
-    card.stage=0;
-    card.dueAt=now()+FIFTEEN_MIN;
-  }
+  Object.assign(card,scheduledStudyState(card,cls,currentIsRetry,now()));
   saveCards();
 }
 
@@ -2634,6 +2624,48 @@ var voiceAnswer=window.MemoryVoiceAnswer?.mount({
     finalizeCorrect(verdict==='correct',verdict==='match');
   })
 });
+if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizUI){
+  window.MemoryWordQuizUI.mount({
+    getCards:function(){
+      var raw=localStorage.getItem(CARDS_KEY), snapshot=raw?JSON.parse(raw).cards:cards;
+      return snapshot.map(function(card){
+        return Object.assign({},card,{id:window.CardOverrides.key(card),sequence:card.id});
+      });
+    },
+    scope:function(card){var ids=Object.keys(selectedChapterIds).map(Number);
+      return (!ids.length||ids.includes(card.chapterId))&&matchesPriority(card,quizPriorityMode())&&(!quizBmOnly||card.bookmarked);
+    },
+    select:function(pool){
+      var n=Math.max(1,chosenCount);
+      var minimum=$('ngFilterCheck').checked?parseInt($('ngFilterCount').value,10)||1:0;
+      if(minimum)pool=pool.filter(function(card){return card.ngCount>=minimum&&card.dueAt<=now();});
+      function order(items){
+        items=items.slice();
+        if(quizOrder==='reverse')return items.sort(function(a,b){return b.sequence-a.sequence;});
+        if(quizOrder==='alpha')return items.sort(function(a,b){return a.en.localeCompare(b.en);});
+        if(quizOrder==='random')shuffleArray(items);
+        return items;
+      }
+      var taken=[], plan=quizPriorityMode()==='auto'?window.BusinessPriority.plan(pool,chapters,now()):null;
+      if(plan){
+        plan.tiers.forEach(function(tier){taken=taken.concat(tier.review?tier.cards:order(tier.cards));});
+        pool=plan.legacy;
+      }
+      var due=pool.filter(function(card){return card.everAnswered&&card.dueAt<=now();}).sort(function(a,b){return a.dueAt-b.dueAt;});
+      var fresh=order(pool.filter(function(card){return !card.everAnswered;}));
+      var ratio=Math.max(1,settings.newCardRatio||5);
+      for(var slot=1;taken.length<n&&(due.length||fresh.length);slot++){
+        taken.push(slot%ratio===0&&fresh.length?fresh.shift():due.shift()||fresh.shift());
+      }
+      return taken.slice(0,n);
+    },
+    grade:function(answer,reference){return deterministicGrade(reference,answer,settings.grammarOptions).pass;},
+    schedule:function(card,verdict,time){return scheduledStudyState(card,verdict==='wrong'?'hard':'easy',false,time);},
+    silhouette:buildAnswerSilhouette,
+    blocked:function(){return quizIsActive()||quizModalOpen();},
+    close:function(){if(window.memorySyncFlush)window.memorySyncFlush();}
+  });
+}
 on('checkBtn','click',checkAnswer);on('nextBtn','click',handleResultNext);
 on('markCorrectBtn','click',function(){if(!current||currentIsRetest||!pendingDiff||answerSettled)return;finalizeCorrect(true);});
 on('skipRetestBtn','click',skipRetestCard);
@@ -2894,6 +2926,7 @@ $('restoreFile').addEventListener('change',function(e){
           throw Error('다른 동기화 세대의 백업입니다. 현재 데이터를 보호하기 위해 복원할 수 없습니다.');
         }
         if(!confirm('현재 카드와 백업을 병합하고 이 기기의 오답 보관소를 복원할까요?'))return;
+        if(typeof data.settings==='string')mergeRestoredSettings(data.settings,localStorage.getItem(SETTINGS_KEY));
         if(Object.hasOwn(data,'errorLibrary'))await window.MemoryErrorLibrary.restore(data.errorLibrary);
         if(quizIsActive())return;
         // A backup is an older replica. It must never replace live settings or
@@ -2914,12 +2947,14 @@ $('restoreFile').addEventListener('change',function(e){
         return;
       }
       if(!confirm('현재 데이터가 백업 파일로 교체됩니다. 계속할까요?'))return;
+      if(typeof data.settings==='string')mergeRestoredSettings(data.settings,localStorage.getItem(SETTINGS_KEY));
       if(data.errorHistory&&JSON.parse(data.errorHistory)?.version===2)throw Error('요약 형식의 오답 이력은 이 버전에서 복원할 수 없습니다.');
       if(Object.hasOwn(data,'errorLibrary'))await window.MemoryErrorLibrary.restore(data.errorLibrary);
       if(quizIsActive())return;
+      var restoredSettings=data.settings?(mergeRestoredSettings(data.settings,localStorage.getItem(SETTINGS_KEY))||data.settings):null;
       if(data.cards)    localStorage.setItem(CARDS_KEY,    data.cards);
       if(data.chapters) localStorage.setItem(CHAPTERS_KEY, data.chapters);
-      if(data.settings) localStorage.setItem(SETTINGS_KEY, mergeRestoredSettings(data.settings,localStorage.getItem(SETTINGS_KEY))||data.settings);
+      if(restoredSettings) localStorage.setItem(SETTINGS_KEY,restoredSettings);
       if(data.notes)    localStorage.setItem(NOTES_KEY,    data.notes);
       if(data.trends)   localStorage.setItem(TRENDS_KEY,   data.trends);
       if(data.bizSessions) localStorage.setItem(BIZ_SESSIONS_KEY,data.bizSessions);
