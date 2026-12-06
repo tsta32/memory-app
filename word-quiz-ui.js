@@ -14,7 +14,8 @@ function mount(hooks){
   const en=get('wordQuizSourceEn'), ko=get('wordQuizSourceKo');
   const output={english:get('wordQuizEnglish'),korean:get('wordQuizKorean')};
   let epoch=0, dirty=false, checking=false, edit=null, current=null, queue=[], missed=[];
-  let retest=false, completed=0, passed=0, total=0;
+  let retest=false, completed=0, passed=0, total=0, streak=0, manualCount=0;
+  let advanceTimer;
   const voiceHost=get('wordQuizVoice');
   const voiceControls=get('voiceControls')?.cloneNode(true);
   if(voiceControls){
@@ -27,7 +28,7 @@ function mount(hooks){
       !check.hidden&&(reference===undefined||reference===current.prompt.en.target),
     reference:()=>current.prompt.en.target,
     compare:(answer,reference)=>({pass:hooks.grade(answer,reference)}),
-    commit:(_,verdict)=>finish(verdict==='match'?'correct':verdict==='correct'?'manual':'wrong')
+    commit:(_,verdict)=>finish(verdict==='match'?'correct':verdict==='correct'?'manual':'wrong',verdict==='match')
   },{idPrefix:'word-',plainComparison:true,allowManualCorrect:()=>!current?.retest});
   function read(){return JSON.parse(localStorage.getItem(settingsKey)||'{}');}
   function write(changes){
@@ -50,6 +51,8 @@ function mount(hooks){
   function open(mode){
     if(dialog.open||hooks.blocked())return false;
     epoch++;checking=false;dirty=false;
+    dialog.dataset.mode=mode;
+    get('wordQuizClose').textContent=mode==='exam'?'← 취소하고 홈으로':'닫기';
     exam.hidden=mode!=='exam';editor.hidden=mode!=='editor';
     get('wordQuizTitle').textContent=mode==='exam'?'단어시험':'단어시험 출제 범위 관리';
     announce('');dialog.showModal();return true;
@@ -150,7 +153,14 @@ function mount(hooks){
     }catch(error){if(epoch===token)announce(message(error));}
     finally{if(epoch===token)checking=false;}
   }
+  function updateStats(){
+    get('wordQuizProgress').textContent=passed+'/'+total;
+    get('wordQuizRemaining').textContent=total-completed;
+    get('wordQuizStreak').textContent=streak;
+    get('wordQuizManualCount').textContent=manualCount;
+  }
   function showQuestion(){
+    clearTimeout(advanceTimer);
     if(!queue.length&&!retest&&missed.length){
       retest=true;queue=missed.map(item=>({...item,retest:1}));missed=[];
     }
@@ -159,16 +169,16 @@ function mount(hooks){
     current=queue.shift()||null;
     promptBox.hidden=!current;review.hidden=true;
     input.disabled=false;input.value='';check.hidden=false;next.hidden=true;skip.hidden=true;
-    get('wordQuizProgress').textContent=completed+'/'+total+' · 정답 '+passed+' · 오답 '+(completed-passed);
+    updateStats();
     if(!current){announce('단어시험을 마쳤습니다.');return;}
     current.saved=false;
     api.render(current.prompt,output);
     const clue=get('wordQuizClue');
     clue.textContent=current.retest===1?hooks.silhouette(current.prompt.en.target):'';
-    announce(current.retest?'오답 재출제 · '+current.retest+'단계':'빈칸에 들어갈 영어 표현을 입력하세요.');
+    announce(current.retest?'오답 재출제 · '+current.retest+'단계':'');
     input.focus();
   }
-  async function finish(verdict){
+  async function finish(verdict,spokenMatch=false){
     if(!current||current.saved||checking)return;
     const active=current, token=epoch;
     checking=true;
@@ -190,14 +200,22 @@ function mount(hooks){
     finally{if(epoch===token)checking=false;}
     current.saved=true;
     get('word-voiceMic')?.setAttribute('hidden','');
-    if(!current.retest){completed++;if(verdict!=='wrong')passed++;else missed.push(current);}
+    if(!current.retest){
+      completed++;
+      if(verdict==='wrong'){streak=0;missed.push(current);}
+      else{passed++;streak++;if(verdict==='manual')manualCount++;}
+    }
     else if(verdict==='wrong')queue.push({...current,retest:1});
     else if(current.retest===1)queue.push({...current,retest:2});
     review.hidden=true;check.hidden=true;skip.hidden=true;input.disabled=true;
     api.render(current.prompt,output,true);
-    get('wordQuizProgress').textContent=completed+'/'+total+' · 정답 '+passed+' · 오답 '+(completed-passed);
+    updateStats();
     announce(verdict==='wrong'?'오답으로 기록했습니다.':verdict==='manual'?'수동 정답으로 기록했습니다.':'정답입니다.');
-    next.hidden=false;next.focus();
+    next.hidden=false;
+    if(verdict==='wrong'){next.focus();return;}
+    advanceTimer=setTimeout(()=>{
+      if(dialog.open&&epoch===token&&current===active)showQuestion();
+    },spokenMatch?5000:150);
   }
   function submit(){
     if(!current||current.saved||checking||check.hidden||!input.value.trim())return;
@@ -218,10 +236,7 @@ function mount(hooks){
       const {definitions,retired,attempts}=api.records(read());
       const cards=currentSources(), stats=api.project(attempts,hooks.schedule), prompts=[];
       const activeDefinitions=definitions.filter(definition=>!retired.has(definition.id));
-      const totals=[...stats.values()].reduce((sum,item)=>({
-        correct:sum.correct+item.correct,wrong:sum.wrong+item.wrong,manual:sum.manual+item.manual
-      }),{correct:0,wrong:0,manual:0});
-      if(epoch===token)get('wordQuizTotals').textContent='누적 정답 '+totals.correct+' · 오답 '+totals.wrong+' · 수동 정답 '+totals.manual;
+
       for(const definition of activeDefinitions){
         const card=cards.get(definition.cardId);
         if(!card||!hooks.scope(card))continue;
@@ -236,7 +251,7 @@ function mount(hooks){
           en:compare(prompt),dueAt:0,stage:0,ngCount:0,everAnswered:false,firstCorrectAt:0,
           ...stats.get(prompt.id),prompt};
       });
-      queue=hooks.select(pool);total=queue.length;completed=0;passed=0;missed=[];retest=false;
+      queue=hooks.select(pool);total=queue.length;completed=0;passed=0;streak=0;manualCount=0;missed=[];retest=false;updateStats();
       if(!total){
         announce(activeDefinitions.length?
           '현재 설정에서 출제할 단어 범위가 없습니다. 원문 변경, 출제 설정과 복습 일정을 확인하세요.':
@@ -273,6 +288,7 @@ function mount(hooks){
   });
   get('wordQuizClose').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('close',()=>{
+    clearTimeout(advanceTimer);
     voice?.abandon();
     epoch++;checking=false;current=null;queue=[];missed=[];en.value='';ko.value='';
     if(dirty){dirty=false;hooks.close();}

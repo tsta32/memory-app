@@ -84,7 +84,7 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await expect(page.locator('#wordQuizEnglish')).toHaveText(card.en);
     expect(attempts(await stored(page))).toHaveLength(0);
     await page.locator('#wordQuizManual').click();
-    await expect(page.locator('#wordQuizStatus')).toContainText('수동 정답으로');
+    await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
     const after=await stored(page);
     expect(attempts(after)).toHaveLength(1);
     expect(attempts(after)[0].verdict).toBe('manual');
@@ -126,12 +126,11 @@ test('confirmed misses produce a word-only two-stage retest',async({page})=>{
   await expect(page.locator('#wordQuizClue')).not.toBeEmpty();
   await page.locator('#wordQuizInput').fill('identified');
   await page.locator('#wordQuizCheck').click();
-  await page.locator('#wordQuizNext').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('2단계');
   await expect(page.locator('#wordQuizClue')).toBeEmpty();
   await page.locator('#wordQuizInput').fill('identified');
   await page.locator('#wordQuizCheck').click();
-  await expect(page.locator('#wordQuizStatus')).toHaveText('정답입니다.');
+  await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
   expect(attempts(await stored(page)).map(a=>[a.verdict,a.retest])).toEqual([['wrong',0],['correct',1],['correct',2]]);
 });
 
@@ -141,7 +140,7 @@ test('backup includes the word journal and legacy restore retains disjoint word 
   await page.locator('#startWordBtn').click();
   await page.locator('#wordQuizInput').fill('identified');
   await page.locator('#wordQuizCheck').click();
-  await expect(page.locator('#wordQuizStatus')).toHaveText('정답입니다.');
+  await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
   await page.locator('#wordQuizClose').click();
   await page.locator('#tabSettings').click();
   const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#backupBtn').click()]);
@@ -198,7 +197,7 @@ for(const transcript of ['followed up','follow up']){
       expect(attempts(await stored(page))).toHaveLength(0);
       await page.locator('#word-voiceCorrect').click();
     }
-    await expect(page.locator('#wordQuizNext')).toBeVisible();
+    await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
     const after=await stored(page);
     expect(attempts(after).map(event=>event.verdict)).toEqual([transcript==='followed up'?'correct':'manual']);
     expect(after.cards).toBe(before.cards);
@@ -217,4 +216,19 @@ test('reimport skips equivalent ranges without changing existing records',async(
     buffer:Buffer.from(JSON.stringify({kind:'memory-app-word-quiz-range-candidates',version:1,entries:[duplicate]}))});
   await expect(page.locator('#wordQuizStatus')).toContainText('중복 1개');
   expect(await stored(page)).toEqual(before);
+});
+
+test('word quiz uses a full-screen card and advances typed answers automatically',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  await importRange(page,'followed up','후속 조치를 했다');
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizDialog')).toHaveCSS('width','390px');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  await page.locator('#wordQuizInput').evaluate(input=>{input.value='identified';});
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
+  await expect(page.locator('#wordQuizProgress')).toHaveText('1/2');
+  await expect(page.locator('#wordQuizInput')).toHaveValue('');
 });

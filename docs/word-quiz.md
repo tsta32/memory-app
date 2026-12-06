@@ -6,7 +6,9 @@ A word question hides one contiguous English span and highlights its counterpart
 in the full Korean sentence. The answer is the exact source slice, including
 tense, number and multiword spelling. The main-screen action is
 **시작하기 (단어시험)** below the original start button, using the existing quiz
-layout and a teal highlight in both themes.
+full-screen card layout and a teal highlight in both themes. Correct answers
+advance automatically. An exact speech match keeps the pronunciation results
+visible for five seconds, as in the sentence quiz.
 
 The app implements the quiz, management dialog, word-only study history,
 and backup and sync integration. The production HTML enables the feature.
