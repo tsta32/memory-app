@@ -1,3 +1,5 @@
+import { proposalInbox } from './proposal-inbox.mjs';
+
 const ALLOWED_ORIGIN = "https://tsta32.github.io";
 // Compact sync retains the deployed one-million character limit.
 const MAX_SNAPSHOT_CHARS = 1_000_000;
@@ -147,6 +149,12 @@ const worker = {
     if (!env.TOEIC_SYNC_KV) return reply({ error: "TOEIC_SYNC_KV binding is missing" }, 500);
 
     const pathname = new URL(request.url).pathname;
+    if (pathname.startsWith("/proposals/")) {
+      return proposalInbox(request, env, pathname, reply, readRequest, oversized, async code => {
+        const config = await env.TOEIC_SYNC_KV.get(`compact:${code}`, "json");
+        return config && compactConfig(config);
+      });
+    }
     if (pathname.startsWith("/delta/")) {
       return handleDelta(request, env.TOEIC_SYNC_KV, pathname, reply, headers);
     }
@@ -194,7 +202,7 @@ const worker = {
         if (body.action !== "get") return reply({ error: "Unknown action" }, 400);
         const slots = await Promise.all([0, 1].map(index => kv.get(`delta:${code}:${config.generation}:slot:${index}`, "json")));
         if (slots.some(value => !value)) return reply({ error: "Delta manifest unavailable" }, 503);
-        return reply({ profile: { generation: config.generation, legacySha256: config.legacySha256, slot }, slots, delta: true });
+        return reply({ profile: { generation: config.generation, legacySha256: config.legacySha256, slot }, slots, delta: true, ...(env.SENTENCE_PROPOSALS_ENABLED === "true" ? { proposalInbox: true } : {}) });
       }
       if (!compactWrite && body.action === "get") {
         const slots = await Promise.all([kv.get(slotKey(0), "arrayBuffer"), kv.get(slotKey(1), "arrayBuffer")]);
@@ -301,7 +309,7 @@ export default {
         }
       };
     }
-    const kv = { get: operation("get", "read"), getWithMetadata: operation("getWithMetadata", "read"), put: operation("put", "write") };
+    const kv = { list: operation("list", "read"), get: operation("get", "read"), getWithMetadata: operation("getWithMetadata", "read"), put: operation("put", "write") };
     try { return await worker.fetch(request, { ...env, TOEIC_SYNC_KV: kv }); }
     catch (error) {
       if (!error.kvLimit) throw error;

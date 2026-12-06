@@ -126,12 +126,12 @@ async function request(action,data,observeHeaders){
     if(!state)await verifyLegacy(profile);
     var revisions=currentRevisions(slots);
     var own=slots[profile.slot];
-    return {data:merger.compactSnapshots(slots),compact:{profile:profile,slots:slots,revisions:revisions,deltaSources:deltaSources,
+    return {data:merger.compactSnapshots(slots),compact:{profile:profile,slots:slots,revisions:revisions,deltaSources:deltaSources,proposalInbox:result.proposalInbox===true,
       state:state||{generation:profile.generation,slot:profile.slot,sequence:own.sequence,seen:[0,0],revisions:{}}}};
   }
   return result;
 }
-async function writeCompact(current,local,changedKeys){
+async function writeCompact(current,local,changedKeys,shouldContinue){
   var info=current.compact,state=info.state,own=info.slots[state.slot];
   if(!compactState||JSON.parse(local.srs_cards_v2||'null')?.compactEdits?.generation!==state.generation){
     throw Error('Reload to complete compact migration');
@@ -150,7 +150,7 @@ async function writeCompact(current,local,changedKeys){
   // Reserve the sequence before sending, including requests whose response is lost.
   persistCompact(Object.assign({},state,{sequence:sequence}));
   var payload={slot:state.slot,sequence:sequence,revisions:revisions,data:snapshotPayload(local)};
-  if(info.deltaSources)await deltaClient().write(payload,state.generation,info.deltaSources.get(state.slot),function(){return !studyProtected();});
+  if(info.deltaSources)await deltaClient().write(payload,state.generation,info.deltaSources.get(state.slot),shouldContinue||function(){return !studyProtected();});
   else await request('set',{generation:state.generation,compactWrite:payload});
   var seen=info.slots.map(function(slot){return slot.sequence;});seen[state.slot]=sequence;
   persistCompact(Object.assign({},compactState,{revisions:revisions,seen:seen}));
@@ -268,7 +268,7 @@ function installStorageHooks(){
   };
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=95';
+  var s=document.createElement('script');s.src='app.js?v=96';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }
@@ -325,18 +325,81 @@ function canRefresh(){
   return document.visibilityState!=='hidden'&&!localDirty&&!studyProtected()&&
     !document.querySelector('.modal.show, .modal-overlay.show');
 }
+var proposalCheckAt=0, proposalCache=new Map(), proposalScope='', proposalInspection=null;
+async function proposalRequest(path, generation){
+  var response=await fetch(new URL('proposals/'+path,API),{method:'POST',redirect:'error',
+    headers:{Authorization:'Bearer '+syncCode,'X-Memory-Device':syncDevice(),'X-Memory-Generation':generation},
+    signal:AbortSignal.timeout?AbortSignal.timeout(10000):undefined});
+  if(!response.ok)throw window.MemorySyncRetry.fromResponse(response,'read');
+  return response.json();
+}
+async function checkProposals(received, expected){
+  var info=received.compact;
+  if(!info?.proposalInbox||!info.deltaSources||!navigator.locks||Date.now()<proposalCheckAt)return;
+  proposalCheckAt=Date.now()+5*60*1000;
+  await navigator.locks.request('memory-app-sync-write',{ifAvailable:true},async function(lock){
+    function settled(){
+      return canRefresh()&&!readLocal(DIRTY_KEY,[]).length&&signature(snapshot())===expected;
+    }
+    if(!lock||!settled())return;
+    var generation=info.state.generation, scope=syncCode+':'+generation;
+    if(proposalScope!==scope){proposalScope=scope;proposalCache.clear();proposalInspection=null;}
+    var listing=await proposalRequest('list',generation);
+    if(!Array.isArray(listing.batches)||listing.batches.length>8||
+      listing.batches.some(function(id){return !/^[a-f0-9]{64}$/.test(id);}))throw Error('Invalid proposal inbox');
+    proposalCache.forEach(function(value,key){if(!listing.batches.includes(key))proposalCache.delete(key);});
+    if(!listing.batches.length)return;
+    var batchIds=listing.batches.join(',');
+    if(proposalInspection?.snapshot===expected&&proposalInspection.batches===batchIds)return;
+    // The request must be inside the same lock as the eventual device commit.
+    var current=await request('get');
+    if(!settled()||!current.compact?.deltaSources||!current.compact.proposalInbox||
+       current.compact.state.generation!==generation||signature(current.data)!==expected)return;
+    for(var id of listing.batches){
+      if(!settled())return;
+      var batch=proposalCache.get(id);
+      if(!batch){
+        batch=await proposalRequest('read/'+id,generation);
+        var hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
+          new TextEncoder().encode(JSON.stringify(batch)))),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
+        if(hash!==id)throw Error('Proposal digest mismatch');
+        proposalCache.set(id,batch);
+      }
+      if(!settled())return;
+      var candidate=snapshotData(current.data);
+      var cards=JSON.parse(candidate.srs_cards_v2), chapterState=JSON.parse(candidate.srs_chapters_v1);
+      var applied=window.MemorySentenceProposal.applyToReplica(cards,chapterState.chapters,batch.proposal,Date.now(),chapterState.nextId);
+      if(!applied.changed)continue;
+      candidate.srs_cards_v2=JSON.stringify(applied.state);
+      await writeCompact(current,candidate,new Set(['srs_cards_v2']),settled);
+      proposalCheckAt=0;
+      // Confirm through the ordinary pull. Local changes during a commit keep
+      // their own write intent, rather than being replaced by the candidate.
+      if(settled()){
+        var confirmed=await request('get');
+        if(settled()&&confirmed.compact&&signature(confirmed.data)!==expected){
+          applyRemote(confirmed.data,confirmed.compact);
+          window.location.reload();
+        }
+      }
+      return;
+    }
+    proposalInspection={snapshot:expected,batches:batchIds};
+  });
+}
 function refreshRemote(){
   if(pulling||!canRefresh()||syncLimits.until('read')>Date.now())return;
   pulling=true;
   var requestedSignature=signature(snapshot());
-  request('get').then(function(r){
+  request('get').then(async function(r){
     if(!canRefresh()||signature(snapshot())!==requestedSignature)return;
     if(!hasData(r.data)&&!completeSnapshot(r.data))return;
     var remoteSignature=signature(r.data);
     if(r.compact||remoteSignature!==requestedSignature&&remoteSignature!==lastSnapshot){
       applyRemote(r.data,r.compact);
-      if(signature(snapshot())!==requestedSignature)window.location.reload();
+      if(signature(snapshot())!==requestedSignature){window.location.reload();return;}
     }else if(completeSnapshot(r.data))setSyncStatus('ok');
+    try{await checkProposals(r,requestedSignature);}catch(error){syncLimits.remember(error);}
   }).catch(function(){setSyncStatus('error');}).finally(function(){pulling=false;});
 }
 function startPolling(){

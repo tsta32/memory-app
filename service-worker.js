@@ -1,10 +1,10 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v99';
+var CACHE_NAME = 'srs-app-v101';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=95',
+  './app.js?v=96',
   './voice-answer.js?v=3',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
@@ -12,12 +12,15 @@ var ASSETS = [
   './chatgpt-refresh-config.js?v=89',
   './sync-retry.js?v=1',
   './sync-delta.js?v=3',
-  './sync-merge.js?v=1',
-  './sync-bootstrap.js?v=97',
+  './sync-merge.js?v=2',
+  './word-quiz.js?v=2',
+  './word-quiz-ui.js?v=2',
+  './sync-bootstrap.js?v=99',
   './storage-capacity.js?v=1',
   './error-library.js?v=2',
   './card-overrides.js?v=94',
-  './sentence-library.js?v=85',
+  './sentence-library.js?v=86',
+  './sentence-proposal.js?v=1',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png'
@@ -57,6 +60,7 @@ self.addEventListener('fetch', function(event) {
     url.pathname.endsWith('/index.html') ||
     url.pathname.endsWith('/app.js') ||
     url.pathname.endsWith('/voice-answer.js') ||
+    url.pathname.endsWith('/word-quiz.js') || url.pathname.endsWith('/word-quiz-ui.js') ||
     url.pathname.endsWith('/business-contexts.js') ||
     url.pathname.endsWith('/business-priorities.js') ||
     url.pathname.endsWith('/sync-integrity.js') ||
@@ -65,7 +69,7 @@ self.addEventListener('fetch', function(event) {
     url.pathname.endsWith('/error-library.js') ||
     url.pathname.endsWith('/chatgpt-refresh-config.js') ||
     url.pathname.endsWith('/card-overrides.js') ||
-    url.pathname.endsWith('/sentence-library.js') ||
+    url.pathname.endsWith('/sentence-library.js') || url.pathname.endsWith('/sentence-proposal.js') ||
     url.pathname.endsWith('/manifest.json') ||
     url.pathname.endsWith('/');
 
