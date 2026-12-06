@@ -205,6 +205,12 @@ any study data. It suppresses duplicate normalized English and preserves
 existing IDs and schedules. If a current app value and proposal both changed
 from the baseline, Settings shows both variants for manual resolution.
 
+## Sentence-based word quiz
+
+The [word quiz design](word-quiz.md) describes the proposed independent
+learning records, range metadata and compatibility gates. Actual word
+ranges remain private and are derived only after a verified catalog refresh.
+
 ## Backup and remaining limits
 
 Before changing devices or applying a large batch, download an encrypted or
