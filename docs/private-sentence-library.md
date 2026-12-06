@@ -207,7 +207,7 @@ from the baseline, Settings shows both variants for manual resolution.
 
 ## Sentence-based word quiz
 
-The [word quiz design](word-quiz.md) describes the proposed independent
+The [word quiz design](word-quiz.md) describes the independent
 learning records, range metadata and compatibility gates. Actual word
 ranges remain private and are derived only after a verified catalog refresh.
 

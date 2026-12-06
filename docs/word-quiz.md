@@ -4,14 +4,14 @@
 
 A word question hides one contiguous English span and highlights its counterpart
 in the full Korean sentence. The answer is the exact source slice, including
-tense, number and multiword spelling. The intended main-screen action is
+tense, number and multiword spelling. The main-screen action is
 **시작하기 (단어시험)** below the original start button, using the existing quiz
 layout and a teal highlight in both themes.
 
-The range model and text rendering are implemented and covered by synthetic
-tests. They are not wired to the production quiz, storage, sync or backup.
-Private initial candidates are proposed separately using the fresh verified
-catalog. They are not included in this repository.
+The draft implements the quiz, management dialog, word-only study history,
+and backup and sync integration. The checked-in HTML leaves the feature off.
+Browser tests enable it in synthetic profiles. Private initial candidates may
+be prepared separately from a verified catalog and must stay out of this repository.
 
 ## Range identity and editing
 
@@ -27,14 +27,14 @@ history. A sentence can have multiple independent targets. Duplicate active
 English–Korean pairs are suppressed in the queue using existing English
 normalization. Distinct meanings can remain separate.
 
-The intended editor uses the existing sentence management screen to select
+The range editor opens from the home screen and lets the user select
 spans in both source strings. A private proposal import can add range
 metadata with the same stable sentence identity and source hash after the
 existing sentence proposal is applied. Validate identity, ranges and source
 hash against the importing device before activation. Keep actual range
 proposals private. There is no inference service at quiz time.
 
-## Proposed persistence and roll-out — approval required
+## Approved persistence and activation gates
 
 Extend the JSON object inside the existing synced and backed-up
 `srs_settings_v1` entry with flat, versioned `wordQuiz.v1:` keys. Keep the
@@ -49,8 +49,9 @@ and changes known fields on the existing object, and the current slot merge
 unions disjoint top-level keys. Thus a new and old reader can merge
 independently created records without making an entire word profile a
 last-writer-wins field. A restored backup can merge disjoint records as
-well. Verify the legacy non-compact restore separately: it may replace the
-settings object with an older backup. Update both devices and take a verified
+well. The updated non-compact restore preserves disjoint journal keys and checks
+immutable record collisions before writing. Older app builds may still replace
+the settings object on legacy restore. Update both devices and take a verified
 backup before syncing new word records. Disable word writes during a mixed
 version rollback until round-trip and restore preservation have been
 verified. Keep the backed-up records and do not overwrite them with an old
@@ -65,14 +66,19 @@ deduplicate repeated delivery by UUID. A retirement hides its exact target
 across devices and never transfers its history. A concurrent replacement
 stays a separate UUID; equivalent active questions are deduplicated at
 selection. Verify identical-ID/different-payload detection and stop on
-malformed data. A volume guard must use the app's existing storage capacity
-signals and stop new writes before overflowing the Worker limit. Review
-retention before enabling long-term storage. Do not silently prune user
-study history.
+malformed data. New writes stop at a 64 KiB word-journal ceiling or when the app reports
+insufficient storage headroom. The ceiling is a local bound, independent of
+Worker limits and account quotas. Validate expected long-term growth, the
+combined snapshot, request usage and free-tier capacity before enabling.
+The app keeps existing history when it reaches the ceiling.
 
 Before activation verify seeded and old profiles, cross-version device
 merge, offline concurrent edits and attempts, compact and legacy backup
 restore, rollback, storage limits, private import and unchanged sentence
 statistics. Then test the start button, theme contrast and mobile quiz
-flow. No production deployment or data migration is requested by this
-foundation change.
+flow. The draft leaves activation, deployment and production data migration pending.
+Validate installed iPhone and Chromebook clients, including mixed-version
+restore and a rollback drill, before switching the HTML gate on. For rollback,
+disable word writes first and preserve a current backup from an updated client.
+If an older restore loses word records, restore that backup using the updated
+client and verify the journal before reconnecting sync.

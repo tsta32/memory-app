@@ -55,3 +55,28 @@ test('render preserves both lines and inserts highlight and restored answer as t
   render(prompt,nodes,true);
   assert.equal(nodes.english.children[1].textContent,'followed up');
 });
+
+test('two device journals and a prior backup form a union with an idempotent retirement',async()=>{
+  const {create,verifyWordJournal}=require('../sync-merge');
+  const {append,records,project}=require('../word-quiz');
+  const {randomUUID}=require('node:crypto');
+  const entry=await define(card,ranges(card,'identified','파악하고'));
+  const settings='srs_settings_v1';
+  const base=append({volume:42},[['definition',entry.id,entry]]);
+  const attempt=(at,verdict)=>['attempt',randomUUID(),{target:entry.id,at,verdict,retest:0}];
+  const left=append(base,[attempt(100,'wrong'),['retire',entry.id,true]]);
+  const right=append(base,[attempt(200,'correct')]);
+  const merge=create([settings]);
+  const combine=(a,b)=>JSON.parse(merge.mergeSnapshots(
+    {[settings]:JSON.stringify(a)},{[settings]:JSON.stringify(b)},true,false)[settings]);
+  const merged=combine(left,right);
+  assert.deepEqual(records(combine(merged,base)).attempts,records(merged).attempts);
+  assert.ok(records(merged).retired.has(entry.id));
+  assert.equal(merged.volume,42);
+  const stats=project(records(merged).attempts,(_state,verdict,at)=>({dueAt:at+(verdict==='wrong'?15:30)}));
+  assert.equal(stats.get(entry.id).wrong,1);
+  assert.equal(stats.get(entry.id).correct,1);
+  assert.equal(stats.get(entry.id).dueAt,230);
+  assert.throws(()=>verifyWordJournal(left,{...left,['wordQuiz.v1:definition:'+entry.id]:{...entry,en:[0,2]}}),/Conflicting/);
+  assert.throws(()=>append({...base,['wordQuiz.v1:definition:'+entry.id]:{...entry,extra:'a'.repeat(65536)}},[]),/용량/);
+});

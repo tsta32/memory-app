@@ -1,5 +1,11 @@
 (function(root){
 'use strict';
+function verifyWordJournal(left,right){
+  for(const key of Object.keys(left)){
+    if(key.startsWith('wordQuiz.v1:')&&Object.hasOwn(right,key)&&
+        JSON.stringify(left[key])!==JSON.stringify(right[key]))throw Error('Conflicting word quiz record');
+  }
+}
 function create(DATA_KEYS,CardOverrides,templates=[],isDefault){
 function mergeSettings(localRaw,remoteRaw,preferLocal){
   var defaults={tense:true,number:true,modal:true,article:true,preposition:true},local={},remote={};
@@ -7,6 +13,7 @@ function mergeSettings(localRaw,remoteRaw,preferLocal){
   try{remote=remoteRaw?JSON.parse(remoteRaw):{};}catch(e){}
   if(!local||typeof local!=='object'||Array.isArray(local))local={};
   if(!remote||typeof remote!=='object'||Array.isArray(remote))remote={};
+  verifyWordJournal(local,remote);
   var merged=preferLocal?Object.assign({},remote,local):Object.assign({},local,remote);
   var opts=preferLocal?Object.assign({},defaults,remote.grammarOptions||{},local.grammarOptions||{}):Object.assign({},defaults,local.grammarOptions||{},remote.grammarOptions||{});
   Object.keys(defaults).forEach(function(k){if(typeof opts[k]!=='boolean')opts[k]=true;});
@@ -122,6 +129,6 @@ function compactSnapshots(slots){
 }
 return {mergeSnapshots:mergeSnapshots,compactSnapshots:compactSnapshots};
 }
-if(typeof module==='object'&&module.exports)module.exports={create:create};
-else root.MemorySyncMerge={create:create};
+if(typeof module==='object'&&module.exports)module.exports={create:create,verifyWordJournal:verifyWordJournal};
+else root.MemorySyncMerge={create:create,verifyWordJournal:verifyWordJournal};
 })(typeof window==='undefined'?globalThis:window);

@@ -1,18 +1,20 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v96';
+var CACHE_NAME = 'srs-app-v97';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=94',
+  './app.js?v=95',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
   './sync-integrity.js?v=87',
   './chatgpt-refresh-config.js?v=89',
   './sync-retry.js?v=1',
   './sync-delta.js?v=3',
-  './sync-merge.js?v=1',
-  './sync-bootstrap.js?v=96',
+  './sync-merge.js?v=2',
+  './word-quiz.js?v=1',
+  './word-quiz-ui.js?v=1',
+  './sync-bootstrap.js?v=97',
   './storage-capacity.js?v=1',
   './error-library.js?v=2',
   './card-overrides.js?v=94',
@@ -55,6 +57,7 @@ self.addEventListener('fetch', function(event) {
   var isAppFile =
     url.pathname.endsWith('/index.html') ||
     url.pathname.endsWith('/app.js') ||
+    url.pathname.endsWith('/word-quiz.js') || url.pathname.endsWith('/word-quiz-ui.js') ||
     url.pathname.endsWith('/business-contexts.js') ||
     url.pathname.endsWith('/business-priorities.js') ||
     url.pathname.endsWith('/sync-integrity.js') ||

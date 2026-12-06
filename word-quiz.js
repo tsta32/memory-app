@@ -73,7 +73,71 @@ function render(prompt,{english,korean},revealed=false) {
   line(english,prompt.en,revealed?'':'빈칸','word-quiz-blank',revealed?prompt.en.target:'________');
 }
 
-const api={define,resolve,deduplicate,render};
+const prefix='wordQuiz.v1:';
+const capacity=64*1024;
+const goodId=value=>typeof value==='string'&&uuid.test(value);
+const keyEntry=(type,id)=>prefix+type+':'+id;
+function records(settings) {
+  if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings');
+  const definitions=[],retired=new Set(),attempts=[];
+  for(const [key,value] of Object.entries(settings)){
+    if(!key.startsWith(prefix))continue;
+    const [type,id,...rest]=key.slice(prefix.length).split(':');
+    if(rest.length||!goodId(id))throw Error('Invalid word record identity');
+    if(type==='definition'&&value?.id===id&&typeof value.cardId==='string'&&
+        /^[0-9a-f]{64}$/.test(value.sourceSha256??'')&&Array.isArray(value.en)&&Array.isArray(value.ko)){
+      definitions.push(value);
+    }else if(type==='retire'&&value===true){
+      retired.add(id);
+    }else if(type==='attempt'&&goodId(value?.target)&&Number.isSafeInteger(value.at)&&value.at>0&&
+        ['correct','manual','wrong'].includes(value.verdict)&&[0,1,2].includes(value.retest)){
+      attempts.push({...value,id});
+    }else throw Error('Invalid word record');
+  }
+  const known=new Set(definitions.map(entry=>entry.id));
+  if([...retired].some(id=>!known.has(id))||attempts.some(entry=>!known.has(entry.target))){
+    throw Error('Incomplete word records');
+  }
+  attempts.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
+  return {definitions,retired,attempts};
+}
+function append(settings, additions){
+  if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings');
+  const next={...settings};
+  for(const [type,id,value] of additions){
+    const key=keyEntry(type,id);
+    if(Object.hasOwn(next,key)&&JSON.stringify(next[key])!==JSON.stringify(value)){
+      throw Error('Conflicting word record');
+    }
+    next[key]=value;
+  }
+  records(next);
+  const journal=Object.fromEntries(Object.entries(next).filter(([key])=>key.startsWith(prefix)));
+  if(new TextEncoder().encode(JSON.stringify(journal)).byteLength>capacity){
+    throw Error('단어시험 기록 용량 한도에 도달했습니다. 기존 기록은 보존됩니다.');
+  }
+  return next;
+}
+function project(attempts,schedule){
+  const stats=new Map();
+  for(const entry of attempts){
+    let state=stats.get(entry.target);
+    if(!state){
+      state={stage:0,dueAt:0,everAnswered:false,ngCount:0,firstCorrectAt:0,correct:0,wrong:0,manual:0};
+      stats.set(entry.target,state);
+    }
+    if(entry.retest)continue;
+    if(entry.verdict==='wrong'){state.wrong++;state.ngCount++;}
+    else{
+      state.correct++;
+      if(entry.verdict==='manual')state.manual++;
+      if(!state.firstCorrectAt)state.firstCorrectAt=entry.at;
+    }
+    Object.assign(state,schedule(state,entry.verdict,entry.at));
+  }
+  return stats;
+}
+const api={define,resolve,deduplicate,render,records,append,project};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);
