@@ -1,0 +1,84 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {normalize}=require('../sentence-library');
+const {define,resolve,deduplicate,render}=require('../word-quiz');
+
+const card={id:'id:number:1',en:'We identified the cause and followed up.',ko:'우리는 원인을 파악하고 후속 조치를 했다.'};
+const indices=(text,part)=>[text.indexOf(part),text.indexOf(part)+part.length];
+const ranges=(card,en,ko)=>({en:indices(card.en,en),ko:indices(card.ko,ko)});
+
+test('original tense and multiword spelling are taken directly from the selected source',async()=>{
+  const verb=await define(card,ranges(card,'identified','파악하고'));
+  const phrase=await define(card,ranges(card,'followed up','후속 조치를 했다'));
+  assert.notEqual(verb.id,phrase.id);
+  assert.equal((await resolve(card,verb)).en.target,'identified');
+  const prompt=await resolve(card,phrase);
+  assert.equal(prompt.en.target,'followed up');
+  assert.equal(prompt.ko.target,'후속 조치를 했다');
+  assert.equal(prompt.en.before+prompt.en.target+prompt.en.after,card.en);
+  assert.equal(prompt.ko.before+prompt.ko.target+prompt.ko.after,card.ko);
+  assert.deepEqual(Object.keys(phrase).sort(),['cardId','en','id','ko','sourceSha256']);
+  assert.ok(!JSON.stringify(phrase).includes('followed'));
+});
+
+test('edited text and deleted or replaced identities cannot use an earlier range',async()=>{
+  const entry=await define(card,ranges(card,'identified','파악하고'));
+  assert.equal(await resolve({...card,en:card.en+' Now.'},entry),null);
+  assert.equal(await resolve({...card,ko:card.ko+' 이제.'},entry),null);
+  assert.equal(await resolve({...card,id:'id:number:2'},entry),null);
+  assert.equal(await resolve(null,entry),null);
+  await assert.rejects(define(card,ranges(card,'dentified','파악하고')),/Invalid/);
+  const emoji={...card,ko:'📚 공부했다.'};
+  await assert.rejects(define(emoji,{en:indices(card.en,'identified'),ko:[1,5]}),/Invalid/);
+});
+
+test('duplicate surface and meaning are suppressed but different meanings remain',async()=>{
+  async function prompt(card,en,ko){return resolve(card,await define(card,ranges(card,en,ko)));}
+  const one=await prompt(card,'identified','파악하고');
+  const two=await prompt({...card,id:'id:number:2'},'identified','파악하고');
+  const distinct=await prompt({...card,id:'id:number:3',ko:'확인했다.'},'identified','확인했다');
+  assert.deepEqual(deduplicate([one,two,distinct],normalize),[one,distinct]);
+});
+
+test('render preserves both lines and inserts highlight and restored answer as text',async()=>{
+  const prompt=await resolve(card,await define(card,ranges(card,'followed up','후속 조치를 했다')));
+  const container=()=>({
+    ownerDocument:{createElement:()=>({setAttribute(name,value){this[name]=value;}})},
+    replaceChildren(...children){this.children=children;}
+  });
+  const nodes={english:container(),korean:container()};
+  render(prompt,nodes);
+  assert.equal(nodes.english.children[1].textContent,'________');
+  assert.equal(nodes.korean.children[1].className,'word-quiz-highlight');
+  assert.equal(nodes.korean.children[1].textContent,'후속 조치를 했다');
+  render(prompt,nodes,true);
+  assert.equal(nodes.english.children[1].textContent,'followed up');
+});
+
+test('two device journals and a prior backup form a union with an idempotent retirement',async()=>{
+  const {create,verifyWordJournal}=require('../sync-merge');
+  const {append,records,project}=require('../word-quiz');
+  const {randomUUID}=require('node:crypto');
+  const entry=await define(card,ranges(card,'identified','파악하고'));
+  const settings='srs_settings_v1';
+  const base=append({volume:42},[['definition',entry.id,entry]]);
+  const attempt=(at,verdict)=>['attempt',randomUUID(),{target:entry.id,at,verdict,retest:0}];
+  const left=append(base,[attempt(100,'wrong'),['retire',entry.id,true]]);
+  const right=append(base,[attempt(200,'correct')]);
+  const merge=create([settings]);
+  const combine=(a,b)=>JSON.parse(merge.mergeSnapshots(
+    {[settings]:JSON.stringify(a)},{[settings]:JSON.stringify(b)},true,false)[settings]);
+  const merged=combine(left,right);
+  assert.deepEqual(records(combine(merged,base)).attempts,records(merged).attempts);
+  assert.ok(records(merged).retired.has(entry.id));
+  assert.equal(merged.volume,42);
+  const stats=project(records(merged).attempts,(_state,verdict,at)=>({dueAt:at+(verdict==='wrong'?15:30)}));
+  assert.equal(stats.get(entry.id).wrong,1);
+  assert.equal(stats.get(entry.id).correct,1);
+  assert.equal(stats.get(entry.id).dueAt,230);
+  assert.throws(()=>verifyWordJournal(left,{...left,['wordQuiz.v1:definition:'+entry.id]:{...entry,en:[0,2]}}),/Conflicting/);
+  const many=append(base,Array.from({length:1000},(_,index)=>attempt(1000+index,'correct')));
+  assert.ok(Buffer.byteLength(JSON.stringify(many))>64*1024);
+  assert.equal(records(combine(many,right)).attempts.length,1001);
+});

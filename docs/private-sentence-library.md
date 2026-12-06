@@ -214,6 +214,12 @@ The [automatic proposal workflow](automatic-sentence-proposals.md) is the
 approved default after activation. Use the mailbox and a verified Worker
 read to close a sentence task.
 
+## Sentence-based word quiz
+
+The [word quiz design](word-quiz.md) describes the independent
+learning records, range metadata and compatibility gates. Actual word
+ranges remain private and are derived only after a verified catalog refresh.
+
 ## Backup and remaining limits
 
 Before changing devices or applying a large batch, download an encrypted or
