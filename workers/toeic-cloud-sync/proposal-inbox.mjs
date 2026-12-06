@@ -1,0 +1,60 @@
+import library from '../../sentence-library.js';
+
+const digest = /^[0-9a-f]{64}$/;
+const revision = /^[0-9a-f]{40}$/;
+const maxBytes = 32 * 1024;
+const maxOpen = 8;
+const maxAgeSeconds = 7 * 86400;
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+export async function proposalInbox(request, env, pathname, reply, readRequest, oversized, configuration) {
+  const kv = env.TOEIC_SYNC_KV;
+  if (env.SENTENCE_PROPOSALS_ENABLED !== 'true') return reply({ error: 'Proposal inbox unavailable' }, 404);
+  const credential = request.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_-]{12,80})$/)?.[1];
+  if (!credential) return reply({ error: 'Authentication required' }, 401);
+  const profile = await configuration(credential);
+  if (!profile || profile.mode !== 'delta' || profile.paused) return reply({ error: 'Proposal inbox unavailable' }, 404);
+  if (request.headers.get('X-Memory-Generation') !== profile.generation && pathname !== '/proposals/publish') {
+    return reply({ error: 'Proposal generation unavailable' }, 409);
+  }
+  const prefix = `proposal:${credential}:${profile.generation}:`;
+  if (pathname === '/proposals/list') {
+    if (!profile.devices.includes(request.headers.get('X-Memory-Device'))) return reply({ error: 'Device required' }, 403);
+    const list = await kv.list({ prefix, limit: maxOpen });
+    if (!list.list_complete) return reply({ error: 'Proposal inbox needs maintenance' }, 503);
+    return reply({ batches: list.keys.map(key => key.name.slice(prefix.length)).filter(key => digest.test(key)) });
+  }
+  const id = pathname.match(/^\/proposals\/read\/([a-f0-9]{64})$/)?.[1];
+  if (id) {
+    if (!profile.devices.includes(request.headers.get('X-Memory-Device'))) return reply({ error: 'Device required' }, 403);
+    const batch = await kv.get(prefix + id, 'json');
+    return batch ? reply(batch) : reply({ error: 'Proposal unavailable' }, 404);
+  }
+  if (pathname !== '/proposals/publish') return reply({ error: 'Unknown proposal route' }, 404);
+  if (request.headers.has('Origin')) return reply({ error: 'Publisher required' }, 403);
+  let bytes, batch;
+  try {
+    bytes = await readRequest(request, maxBytes);
+    if (bytes === oversized) return reply({ error: 'Proposal too large' }, 413);
+    batch = JSON.parse(decoder.decode(bytes));
+    if (Object.keys(batch).sort().join(',') !== 'proposal,revision' ||
+        !revision.test(batch.revision) || batch.proposal.changes.length > 50 ||
+        !library.proposalEntries(batch.proposal).length) throw Error();
+    // Rebuild the allowlisted payload so unrelated data cannot enter KV.
+    batch = { revision: batch.revision, proposal: {
+      kind: batch.proposal.kind, version: batch.proposal.version, changes: batch.proposal.changes.map(change => ({
+        id: change.id,
+        before: change.before === null ? null : Object.fromEntries(Object.keys(change.after).map(field => [field, change.before[field]])),
+        after: change.after
+      }))
+    } };
+  } catch { return reply({ error: 'Invalid sentence proposal' }, 400); }
+  const text = JSON.stringify(batch);
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  if (await kv.get(prefix + hash)) return reply({ id: hash });
+  const list = await kv.list({ prefix, limit: maxOpen });
+  if (!list.list_complete || list.keys.length >= maxOpen) return reply({ error: 'Proposal inbox full' }, 409);
+  await kv.put(prefix + hash, text, { expirationTtl: maxAgeSeconds });
+  return reply({ id: hash }, 201);
+}

@@ -8,9 +8,24 @@ function valid(field,value){
  return field==='priority'?grades.indexOf(value)!==-1:
   typeof value==='string'&&value.length<=10000&&(!['en','ko'].includes(field)||!!value.trim());
 }
-function importChanges(state,chapters,document,overrides,now,chapterSequence){
+function proposalEntries(document){
  if(!document||document.kind!=='memory-app-sentence-proposals'||document.version!==1||
     !Array.isArray(document.changes)||document.changes.length>1000)throw new Error('Invalid sentence proposals');
+ var proposalIds=new Set();
+ return document.changes.map(function(change){
+  if(!change||!idPattern.test(change.id)||proposalIds.has(change.id)||!change.after||
+     Object.keys(change.after).some(function(field){return !fields.includes(field)||!valid(field,change.after[field]);})||
+     !Object.keys(change.after).length)throw new Error('Invalid sentence proposal');
+  proposalIds.add(change.id);
+  if(change.before!==null&&(!change.before||Object.keys(change.after).some(function(field){return !valid(field,change.before[field]);}))){
+   throw new Error('A current baseline is required');
+  }
+  if(change.before===null&&(!change.after.en||!change.after.ko||change.id.startsWith('id:')))throw new Error('Invalid new sentence');
+  return change;
+ });
+}
+function importChanges(state,chapters,document,overrides,now,chapterSequence){
+ var entries=proposalEntries(document);
  var next=JSON.parse(JSON.stringify(state)),available=JSON.parse(JSON.stringify(chapters));
  var imported=new Set(next.sentenceProposalIds||[]),duplicates=0,applied=0,changed=false;
  var entities=new Map(next.cards.map(function(card){return [overrides.key(card),card];}));
@@ -22,18 +37,6 @@ function importChanges(state,chapters,document,overrides,now,chapterSequence){
   return names.get(value);
  }
  function duplicate(en,card){return next.cards.some(function(other){return other!==card&&normalize(other.en)===normalize(en);});}
- var proposalIds=new Set();
- var entries=document.changes.map(function(change){
-  if(!change||!idPattern.test(change.id)||proposalIds.has(change.id)||!change.after||
-     Object.keys(change.after).some(function(field){return !fields.includes(field)||!valid(field,change.after[field]);})||
-     !Object.keys(change.after).length)throw new Error('Invalid sentence proposal');
-  proposalIds.add(change.id);
-  if(change.before!==null&&(!change.before||Object.keys(change.after).some(function(field){return !valid(field,change.before[field]);}))){
-   throw new Error('A current baseline is required');
-  }
-  if(change.before===null&&(!change.after.en||!change.after.ko||change.id.startsWith('id:')))throw new Error('Invalid new sentence');
-  return change;
- });
  entries.forEach(function(change){
   var existing=entities.get(change.id);
   if(change.before===null){
@@ -64,6 +67,6 @@ function importChanges(state,chapters,document,overrides,now,chapterSequence){
  next.sentenceProposalIds=Array.from(imported);
  return {state:changed?overrides.project(next,next):next,chapters:available,changed:changed,applied:applied,duplicates:duplicates};
 }
-var api={fields:fields,idPattern:idPattern,normalize:normalize,importChanges:importChanges};
+var api={fields:fields,idPattern:idPattern,normalize:normalize,proposalEntries:proposalEntries,importChanges:importChanges};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.SentenceLibrary=api;
 })(typeof window==='undefined'?globalThis:window);

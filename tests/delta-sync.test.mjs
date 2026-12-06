@@ -7,6 +7,7 @@ import Overrides from '../card-overrides.js';
 import Merge from '../sync-merge.js';
 import catalogExport from '../scripts/sync-sentence-library.cjs';
 import rollback from '../scripts/prepare-delta-rollback.cjs';
+import Proposal from '../sentence-proposal.js';
 import worker from '../workers/toeic-cloud-sync/worker.mjs';
 
 const keys=Integrity.keys;
@@ -18,6 +19,10 @@ function memoryKv(){
   const values=new Map(),meta=new Map();
   return {
     values,
+    async list({prefix,limit}){
+      const names=[...values.keys()].filter(key=>key.startsWith(prefix)).sort();
+      return {list_complete:names.length<=limit,keys:names.slice(0,limit).map(name=>({name}))};
+    },
     async put(key,value,options){
       values.set(key,typeof value==='string'?encoder.encode(value):new Uint8Array(value));
       meta.set(key,options?.metadata);
@@ -149,4 +154,62 @@ test('prune planner verifies both replicas and refuses an active profile',async(
   }finally{
     await fs.rm(folder,{recursive:true,force:true});
   }
+});
+
+test('proposal mailbox stays separate from Delta slots; enrolled device commits and safely retries', async()=>{
+  const kv=memoryKv(),generation=randomUUID(),devices=[randomUUID(),randomUUID()];
+  const code='synthetic_proposal_profile', prefix=`delta:${code}:${generation}`;
+  const initial=profile(4,generation),packed=await Delta.pack(initial);
+  await kv.put('compact:'+code,JSON.stringify({generation,devices,legacySha256:'a'.repeat(64),mode:'delta'}));
+  for(const [hash,bytes] of packed.blocks)await kv.put(prefix+':block:'+hash,bytes);
+  for(const slot of [0,1])await kv.put(prefix+':slot:'+slot,JSON.stringify({slot,sequence:0,revisions:{},refs:packed.refs}),{metadata:{sequence:0}});
+
+  const env={TOEIC_SYNC_KV:kv,SENTENCE_PROPOSALS_ENABLED:'true'};
+  const send=(url,options)=>worker.fetch(new Request(url,options),env);
+  const revision='b'.repeat(40),id='id:number:1';
+  const proposal={kind:'memory-app-sentence-proposals',version:1,changes:[
+    {id,before:{en:'Synthetic card 1'},after:{en:'An approved synthetic revision.'}},
+    {id:randomUUID(),before:null,after:{en:'Another synthetic card.',ko:'추가 예문',category:'시험'}}
+  ]};
+  const auth={Authorization:'Bearer '+code};
+  const post=(route,headers,body)=>send(endpoint+route,{method:'POST',headers,body});
+  const batch=JSON.stringify({revision,proposal});
+  assert.equal((await post('proposals/publish',{},batch)).status,401);
+  assert.equal((await post('proposals/publish',{...auth,Origin:'https://tsta32.github.io'},batch)).status,403);
+  const submitted=await post('proposals/publish',auth,batch);
+  assert.equal(submitted.status,201);
+  const {id:digest}=await submitted.json();
+  assert.match(digest,/^[a-f0-9]{64}$/);
+  assert.deepEqual(await (await post('proposals/publish',auth,batch)).json(),{id:digest});
+  assert.equal((await kv.get(prefix+':slot:0','json')).sequence,0);
+  assert.equal((await kv.get(prefix+':slot:1','json')).sequence,0);
+
+  const device={...auth,'X-Memory-Device':devices[0],'X-Memory-Generation':generation};
+  assert.equal((await post('proposals/list',{...device,'X-Memory-Generation':randomUUID()})).status,409);
+  assert.equal((await post('proposals/list',{...device,'X-Memory-Device':randomUUID()})).status,403);
+  assert.deepEqual(await (await post('proposals/list',device)).json(),{batches:[digest]});
+  const loaded=await (await post('proposals/read/'+digest,device)).json();
+  const transport=Delta.transport(endpoint,code,devices[0],keys,send);
+  const get=async()=> (await post('compact',{},JSON.stringify({code,action:'get',device:devices[0]}))).json();
+  async function attempt(writeAllowed){
+    const view=await transport.resolve(await get());
+    const local=Merge.create(keys,Overrides).compactSnapshots(view.result.slots);
+    const cardState=JSON.parse(local.srs_cards_v2);
+    const next=Proposal.applyToReplica(cardState,JSON.parse(local.srs_chapters_v1).chapters,loaded.proposal,100);
+    if(!next.changed)return;
+    await transport.write({slot:0,sequence:view.result.slots[0].sequence+1,revisions:{srs_cards_v2:[1,0]},
+      data:{...local,srs_cards_v2:JSON.stringify(next.state)}},generation,view.sources.get(0),()=>writeAllowed);
+  }
+  await assert.rejects(attempt(false),/deferred/);
+  assert.equal((await kv.get(prefix+':slot:0','json')).sequence,0);
+  await attempt(true);
+  await attempt(true);
+  assert.equal((await kv.get(prefix+':slot:0','json')).sequence,1);
+  assert.equal((await kv.get(prefix+':slot:1','json')).sequence,0);
+  const saved=await catalogExport.getSnapshot(code,send);
+  const cards=JSON.parse(saved.srs_cards_v2).cards;
+  assert.equal(cards.length,5);
+  assert.equal(cards[0].en,proposal.changes[0].after.en);
+  assert.equal(cards[0].dueAt,1);
+  assert.equal(saved.srs_notes_v1,initial.srs_notes_v1);
 });
