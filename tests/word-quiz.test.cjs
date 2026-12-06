@@ -82,3 +82,24 @@ test('two device journals and a prior backup form a union with an idempotent ret
   assert.ok(Buffer.byteLength(JSON.stringify(many))>64*1024);
   assert.equal(records(combine(many,right)).attempts.length,1001);
 });
+
+test('remote range replacement retains old history and blocks stale definitions',async()=>{
+  const api=require('../word-quiz');
+  const source={id:'id:number:32',en:'Please follow up.',ko:'후속 조치를 해주세요.'};
+  const old=await api.define(source,{en:[7,16],ko:[0,5]});
+  const next=await api.define(source,{en:[0,6],ko:[7,11]});
+  const journal=api.append({volume:3},[['definition',old.id,old],['attempt',crypto.randomUUID(),
+    {target:old.id,at:1,verdict:'correct',retest:0}]]);
+  const proposal={kind:api.rangeProposalKind,version:1,entries:[{...next,replaces:old.id}]};
+  const sources=new Map([[source.id,source]]);
+  const result=await api.applyRanges(journal,sources,proposal);
+  assert.equal(result.added,1);
+  assert.equal(result.settings.volume,3);
+  assert.equal(api.records(result.settings).attempts[0].target,old.id);
+  assert.ok(api.records(result.settings).retired.has(old.id));
+  assert.equal((await api.applyRanges(result.settings,sources,proposal)).skipped,1);
+  const stale=new Map([[source.id,{...source,en:'Please follow up promptly.'}]]);
+  const blocked=await api.applyRanges(journal,stale,proposal);
+  assert.equal(blocked.blocked,1);
+  assert.equal(blocked.settings,journal);
+});

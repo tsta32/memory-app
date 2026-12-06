@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const { prepare } = require('../../scripts/prepare-compact-sync.cjs');
 const { pack } = require('../../sync-delta');
 const { keys } = require('../../sync-integrity');
+const wordQuiz = require('../../word-quiz');
 
 const generation = '00000000-0000-4000-8000-000000000000';
 const devices = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
@@ -41,7 +42,7 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
   const kv = {
     async list({prefix,limit}){
       const names=[...stored.keys()].filter(name=>name.startsWith(prefix));
-      return {list_complete:names.length<=limit,keys:names.slice(0,limit).map(name=>({name}))};
+      return {list_complete:names.length<=limit,keys:names.slice(0,limit).map(name=>({name,metadata:metadata.get(name)}))};
     },
     async get(name,type){
       if(!stored.has(name))return null;
@@ -189,6 +190,29 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       expect((await state(phone)).cards[0]).toMatchObject({
         en:'The approved browser proposal.',ko:'크롬북 번역',ngCount:1,stage:2,dueAt:123
       });
+      const source={id:'id:number:23',en:'The approved browser proposal.',ko:'크롬북 번역'};
+      const start=source.en.indexOf('browser');
+      const target=await wordQuiz.define(source,{en:[start,start+7],ko:[0,3]});
+      const wordBatch={revision:'2'.repeat(40),proposal:{kind:wordQuiz.rangeProposalKind,version:1,entries:[target]}};
+      const published=await worker.fetch(new Request('https://toeic-cloud-sync.tsta32.workers.dev/proposals/publish',{
+        method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify(wordBatch)
+      }),env);
+      expect(published.status).toBe(201);
+      // A fresh foreground session checks the inbox without waiting out its polling interval.
+      await chromebook.reload();
+      await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
+      await chromebook.bringToFront();
+      await chromebook.evaluate(()=>{
+        Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});
+        dispatchEvent(new Event('online'));
+      });
+      const savedRange=page=>page.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],target.id)
+        .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;});
+      await expect.poll(()=>savedRange(chromebook),{timeout:15000}).toEqual(target);
+      await phone.reload();
+      await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
+      await expect.poll(()=>savedRange(phone)).toEqual(target);
+      expect((await state(phone)).cards[0]).toMatchObject({en:source.en,ko:source.ko,ngCount:1,stage:2,dueAt:123});
     }
     await chromebook.locator('#restoreFile').setInputFiles({ name: 'legacy.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ cards: legacy.srs_cards_v2 })) });

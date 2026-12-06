@@ -344,7 +344,7 @@ async function checkProposals(received, expected){
     if(!lock||!settled())return;
     var generation=info.state.generation, scope=syncCode+':'+generation;
     if(proposalScope!==scope){proposalScope=scope;proposalCache.clear();proposalInspection=null;}
-    var listing=await proposalRequest('list',generation);
+    var listing=await proposalRequest('list?word-ranges=1',generation);
     if(!Array.isArray(listing.batches)||listing.batches.length>8||
       listing.batches.some(function(id){return !/^[a-f0-9]{64}$/.test(id);}))throw Error('Invalid proposal inbox');
     proposalCache.forEach(function(value,key){if(!listing.batches.includes(key))proposalCache.delete(key);});
@@ -367,11 +367,24 @@ async function checkProposals(received, expected){
       }
       if(!settled())return;
       var candidate=snapshotData(current.data);
-      var cards=JSON.parse(candidate.srs_cards_v2), chapterState=JSON.parse(candidate.srs_chapters_v1);
-      var applied=window.MemorySentenceProposal.applyToReplica(cards,chapterState.chapters,batch.proposal,Date.now(),chapterState.nextId);
-      if(!applied.changed)continue;
-      candidate.srs_cards_v2=JSON.stringify(applied.state);
-      await writeCompact(current,candidate,new Set(['srs_cards_v2']),settled);
+      var cards=JSON.parse(candidate.srs_cards_v2), changedKey, updated;
+      if(batch.proposal.kind===window.MemoryWordQuiz?.rangeProposalKind){
+        var sources=new Map(cards.cards.map(function(card){
+          var cardId=window.CardOverrides.key(card);
+          return [cardId,{id:cardId,en:card.en,ko:card.ko}];
+        }));
+        var ranges=await window.MemoryWordQuiz.applyRanges(JSON.parse(candidate.srs_settings_v1),sources,batch.proposal);
+        if(!ranges.added)continue;
+        changedKey='srs_settings_v1';updated=ranges.settings;
+      }else{
+        var chapterState=JSON.parse(candidate.srs_chapters_v1);
+        var applied=window.MemorySentenceProposal.applyToReplica(cards,chapterState.chapters,batch.proposal,Date.now(),chapterState.nextId);
+        if(!applied.changed)continue;
+        changedKey='srs_cards_v2';updated=applied.state;
+      }
+      if(!settled())return;
+      candidate[changedKey]=JSON.stringify(updated);
+      await writeCompact(current,candidate,new Set([changedKey]),settled);
       proposalCheckAt=0;
       // Confirm through the ordinary pull. Local changes during a commit keep
       // their own write intent, rather than being replaced by the candidate.
