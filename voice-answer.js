@@ -211,7 +211,10 @@ function mount({canAnswer,reference,compare,commit},options={}) {
           'quota-unavailable':'음성 사용량 확인 서비스에 연결하지 못했습니다.',
           'speech-auth':'Azure가 음성 서비스 키 또는 리전을 거부했습니다.',
           'speech-input':'Azure가 녹음 요청 형식을 거부했습니다.',
-          'speech-connection':'음성 서버가 Azure에 연결하지 못했습니다.'
+          'speech-connection':'음성 서버가 Azure에 연결하지 못했습니다.',
+          'speech-timeout':'Azure 응답 제한시간을 넘었습니다.',
+          'speech-response':'Azure 응답에서 음성 인식 결과를 읽지 못했습니다.',
+          'speech-redirect':'Azure가 다른 주소로 요청을 보냈습니다.'
         };
         failure=response.status===503&&Object.hasOwn(serviceErrors,payload?.error)?serviceErrors[payload.error]:
           response.status===401?'음성 기능 인증에 실패했습니다.':

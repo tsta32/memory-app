@@ -110,18 +110,35 @@ export function createHandler(fetcher = fetch) {
       const azureHeaders = {'Ocp-Apim-Subscription-Key':env.AZURE_SPEECH_KEY.trim(),'Content-Type':'audio/wav; codecs=audio/pcm; samplerate=16000'};
       const recognize = async extra => {
         releaseSafe = false;
-        const upstream = await fetcher(endpoint,{
-          method:'POST',headers:{...azureHeaders,...extra},body:audio,redirect:'error',signal:AbortSignal.timeout(10000)
-        });
+        const signal = AbortSignal.timeout(10000);
+        let upstream;
+        try {
+          upstream = await fetcher(endpoint,{
+            method:'POST',headers:{...azureHeaders,...extra,Accept:'application/json'},body:audio,redirect:'manual',signal
+          });
+        } catch (error) {
+          return {error:signal.aborted || error?.name==='TimeoutError' ? 'speech-timeout' : 'speech-connection'};
+        }
+        if (upstream.status===204) {
+          releaseSafe=true;
+          return {recognized:false};
+        }
         if (!upstream.ok) {
           releaseSafe = true;
           const error = upstream.status === 429 ? 'upstream-limit' :
             upstream.status === 401 || upstream.status === 403 ? 'speech-auth' :
-            upstream.status === 400 || upstream.status === 415 ? 'speech-input' : 'unavailable';
+            upstream.status === 400 || upstream.status === 415 ? 'speech-input' :
+            upstream.status >= 300 && upstream.status < 400 ? 'speech-redirect' : 'unavailable';
           return {error};
         }
-        const body = await upstream.json();
+        let body;
+        try { body = await upstream.json(); }
+        catch {
+          releaseSafe = !signal.aborted;
+          return {error:signal.aborted ? 'speech-timeout' : 'speech-response'};
+        }
         releaseSafe = true;
+        if (!body || typeof body.RecognitionStatus!=='string') return {error:'speech-response'};
         return {recognized:body.RecognitionStatus === 'Success',candidate:body.NBest?.[0]};
       };
       const raw = await recognize({});

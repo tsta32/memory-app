@@ -113,6 +113,7 @@ test('keeps the lease when Azure times out after accepting a connection',async()
   let released=false;
   const response=await handle(post('Bearer '+token),environment(undefined,()=>{released=true;}));
   assert.equal(response.status,503);
+  assert.deepEqual(await response.json(),{error:"speech-timeout"});
   assert.equal(released,false);
 });
 
@@ -141,3 +142,16 @@ for (const [status, assessmentError] of [[429,'upstream-limit'],[503,'unavailabl
     assert.equal(calls,1);
   });
 }
+
+test('classifies unexpected Azure responses without following redirects or disclosing body content',async()=>{
+  for (const [status,body,error] of [[302,null,'speech-redirect'],[200,'invalid private response','speech-response']]) {
+    const handle=createHandler(async(_url,options)=>{
+      assert.equal(options.redirect,'manual');
+      assert.equal(options.headers.Accept,'application/json');
+      return new Response(body,{status});
+    });
+    const response=await handle(post('Bearer '+token),environment());
+    assert.equal(response.status,503);
+    assert.deepEqual(await response.json(),{error});
+  }
+});
