@@ -143,7 +143,52 @@ function project(attempts,schedule){
   }
   return stats;
 }
-const api={define,resolve,deduplicate,render,records,append,project,rangeSignature};
+const rangeProposalKind='memory-app-word-quiz-range-candidates';
+function rangeProposal(document){
+  if(document?.kind!==rangeProposalKind||document.version!==1||!Array.isArray(document.entries)||
+      !document.entries.length||document.entries.length>100)throw Error('Invalid word range proposal');
+  const ids=new Set(), replacements=new Set();
+  const entries=document.entries.map(entry=>{
+    const {id,cardId,sourceSha256,en,ko,replaces}=entry??{};
+    const range=value=>Array.isArray(value)&&value.length===2&&value.every(Number.isSafeInteger)&&value[0]>=0&&value[1]>value[0];
+    if(!uuid.test(id??'')||typeof cardId!=='string'||!identity.test(cardId)||
+        !/^[a-f0-9]{64}$/.test(sourceSha256??'')||!range(en)||!range(ko)||ids.has(id)||
+        (replaces!==undefined&&(!uuid.test(replaces)||replaces===id||replacements.has(replaces)))) {
+      throw Error('Invalid word range proposal entry');
+    }
+    ids.add(id);
+    if(replaces!==undefined)replacements.add(replaces);
+    return {id,cardId,sourceSha256,en:[...en],ko:[...ko],...(replaces===undefined?{}:{replaces})};
+  });
+  if(entries.some(entry=>replacements.has(entry.id)))throw Error('Chained word range replacement');
+  return {kind:rangeProposalKind,version:1,entries};
+}
+async function applyRanges(settings,cards,proposal){
+  const {definitions,retired}=records(settings);
+  const byId=new Map(definitions.map(entry=>[entry.id,entry]));
+  const signature=entry=>JSON.stringify([entry.cardId,entry.sourceSha256,entry.en,entry.ko]);
+  const normalizedSignature=entry=>rangeSignature(cards.get(entry.cardId),entry);
+  const known=new Set(definitions.map(normalizedSignature));
+  const changes=[];
+  let skipped=0,blocked=0;
+  for(const {replaces,...entry} of rangeProposal(proposal).entries){
+    const existing=byId.get(entry.id);
+    if(existing&&(signature(existing)!==signature(entry)||(replaces!==undefined&&!retired.has(replaces)))){
+      blocked++;continue;
+    }
+    if(existing||known.has(normalizedSignature(entry))){skipped++;continue;}
+    const previous=byId.get(replaces);
+    if(replaces!==undefined&&(!previous||previous.cardId!==entry.cardId||retired.has(replaces))){
+      blocked++;continue;
+    }
+    if(!await resolve(cards.get(entry.cardId),entry)){blocked++;continue;}
+    known.add(normalizedSignature(entry));
+    changes.push(['definition',entry.id,entry]);
+    if(replaces!==undefined)changes.push(['retire',replaces,true]);
+  }
+  return {settings:changes.length?append(settings,changes):settings,added:changes.filter(([type])=>type==='definition').length,skipped,blocked};
+}
+const api={define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);
