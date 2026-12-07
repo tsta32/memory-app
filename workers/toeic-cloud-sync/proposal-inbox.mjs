@@ -1,4 +1,5 @@
 import library from '../../sentence-library.js';
+import wordQuiz from '../../word-quiz.js';
 
 const digest = /^[0-9a-f]{64}$/;
 const revision = /^[0-9a-f]{40}$/;
@@ -22,7 +23,9 @@ export async function proposalInbox(request, env, pathname, reply, readRequest, 
     if (!profile.devices.includes(request.headers.get('X-Memory-Device'))) return reply({ error: 'Device required' }, 403);
     const list = await kv.list({ prefix, limit: maxOpen });
     if (!list.list_complete) return reply({ error: 'Proposal inbox needs maintenance' }, 503);
-    return reply({ batches: list.keys.map(key => key.name.slice(prefix.length)).filter(key => digest.test(key)) });
+    const wordRanges=new URL(request.url).searchParams.get('word-ranges')==='1';
+    const visible=list.keys.filter(key=>wordRanges||key.metadata?.kind!==wordQuiz.rangeProposalKind);
+    return reply({ batches: visible.map(key => key.name.slice(prefix.length)).filter(key => digest.test(key)) });
   }
   const id = pathname.match(/^\/proposals\/read\/([a-f0-9]{64})$/)?.[1];
   if (id) {
@@ -38,16 +41,20 @@ export async function proposalInbox(request, env, pathname, reply, readRequest, 
     if (bytes === oversized) return reply({ error: 'Proposal too large' }, 413);
     batch = JSON.parse(decoder.decode(bytes));
     if (Object.keys(batch).sort().join(',') !== 'proposal,revision' ||
-        !revision.test(batch.revision) || batch.proposal.changes.length > 50 ||
-        !library.proposalEntries(batch.proposal).length) throw Error();
-    // Rebuild the allowlisted payload so unrelated data cannot enter KV.
-    batch = { revision: batch.revision, proposal: {
-      kind: batch.proposal.kind, version: batch.proposal.version, changes: batch.proposal.changes.map(change => ({
-        id: change.id,
-        before: change.before === null ? null : Object.fromEntries(Object.keys(change.after).map(field => [field, change.before[field]])),
-        after: change.after
-      }))
-    } };
+        !revision.test(batch.revision)) throw Error();
+    if(batch.proposal?.kind===wordQuiz.rangeProposalKind){
+      batch={revision:batch.revision,proposal:wordQuiz.rangeProposal(batch.proposal)};
+    }else{
+      if(batch.proposal.changes.length > 50||!library.proposalEntries(batch.proposal).length)throw Error();
+      // Rebuild the allowlisted payload so unrelated data cannot enter KV.
+      batch = { revision: batch.revision, proposal: {
+        kind: batch.proposal.kind, version: batch.proposal.version, changes: batch.proposal.changes.map(change => ({
+          id: change.id,
+          before: change.before === null ? null : Object.fromEntries(Object.keys(change.after).map(field => [field, change.before[field]])),
+          after: change.after
+        }))
+      } };
+    }
   } catch { return reply({ error: 'Invalid sentence proposal' }, 400); }
   const text = JSON.stringify(batch);
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))),
@@ -55,6 +62,6 @@ export async function proposalInbox(request, env, pathname, reply, readRequest, 
   if (await kv.get(prefix + hash)) return reply({ id: hash });
   const list = await kv.list({ prefix, limit: maxOpen });
   if (!list.list_complete || list.keys.length >= maxOpen) return reply({ error: 'Proposal inbox full' }, 409);
-  await kv.put(prefix + hash, text, { expirationTtl: maxAgeSeconds });
+  await kv.put(prefix + hash, text, { expirationTtl: maxAgeSeconds, metadata:{kind:batch.proposal.kind} });
   return reply({ id: hash }, 201);
 }

@@ -43,6 +43,30 @@ existing sentence proposal is applied. Validate identity, ranges and source
 hash against the importing device before activation. Keep actual range
 proposals private. There is no inference service at quiz time.
 
+## Remote range delivery
+
+Send approved range batches through the existing authenticated private proposal
+workflow. A batch contains only stable sentence IDs, target UUIDs, exact
+English and Korean offsets, and source hashes. An explicit replacement can
+include the old target UUID. The sender checks the fresh catalog and reads the
+current Worker journal privately to reject a stale source or conflict.
+Keep batches to 100 entries and under the shared 32 KiB limit. No new secret,
+service, scheduled job, or snapshot key is required.
+
+The updated app requests range batches together with sentence batches in its
+ordinary foreground sync. Older clients receive only sentence batches. The
+device checks the source against its synchronized copy, appends definitions
+to the existing word journal, and retires a replaced target without removing
+its history. Duplicate ranges and repeated deliveries are skipped. The batch
+does not change sentence text or write any study attempts. A source edit
+invalidates the old range. Review the updated source and send replacement
+offsets as a new target.
+
+A queue receipt is pending delivery. To verify a delivered batch, refresh the
+catalog and run the same private publisher for the same immutable file. Its
+read-only preflight reports whether the Worker already has the ranges. Keep the
+file importer available for recovery.
+
 ## Approved persistence and activation gates
 
 Extend the JSON object inside the existing synced and backed-up
