@@ -256,6 +256,10 @@ test('due-only review skips fresh and future targets and accepts punctuation in 
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizDone')).toBeVisible();
   expect(attempts(await stored(page)).map(a=>a.verdict)).toEqual(['wrong','correct']);
+  await page.locator('#wordQuizDoneEdit').click();
+  await expect(page.locator('#wordQuizSave')).toHaveText('새 범위로 교체');
+  await page.locator('#wordQuizClose').click();
+  await expect(page.locator('#wordQuizDone')).toBeVisible();
   await page.locator('#wordQuizDoneBack').click();
   await page.locator('#startWordReviewBtn').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
