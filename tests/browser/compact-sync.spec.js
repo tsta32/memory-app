@@ -198,7 +198,13 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
         method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify(wordBatch)
       }),env);
       expect(published.status).toBe(201);
-      // A fresh foreground session checks the inbox without waiting out its polling interval.
+      const secondTarget=await wordQuiz.define(source,{en:[4,12],ko:[4,6]});
+      const secondBatch={revision:'3'.repeat(40),proposal:{kind:wordQuiz.rangeProposalKind,version:1,entries:[secondTarget]}};
+      const secondPublished=await worker.fetch(new Request('https://toeic-cloud-sync.tsta32.workers.dev/proposals/publish',{
+        method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify(secondBatch)
+      }),env);
+      expect(secondPublished.status).toBe(201);
+      // A fresh foreground session drains both batches without waiting out its polling interval.
       await chromebook.reload();
       await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
       await chromebook.bringToFront();
@@ -209,6 +215,8 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       const savedRange=page=>page.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],target.id)
         .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;});
       await expect.poll(()=>savedRange(chromebook),{timeout:15000}).toEqual(target);
+      await expect.poll(()=>chromebook.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],secondTarget.id)
+        .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;}),{timeout:15000}).toEqual(secondTarget);
       await phone.reload();
       await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
       await expect.poll(()=>savedRange(phone)).toEqual(target);
