@@ -4,10 +4,14 @@
 
 A word question hides one contiguous English span and highlights its counterpart
 in the full Korean sentence. The answer is the exact source slice, including
-tense, number and multiword spelling. The main-screen action is
+tense, number and multiword spelling. Surrounding punctuation remains visible
+in the source sentence. Typed answers and voice transcripts use the same
+sentence grading normalization, including punctuation handling. The main-screen action is
 **시작하기 (단어시험)** below the original start button, using the existing quiz
 full-screen card layout and a teal highlight in both themes. Correct answers
-advance automatically. An exact speech match keeps the pronunciation results
+advance automatically on the first pass. Correct retest answers wait for
+confirmation, and the first retest shows its silhouette inside the blank.
+**복습 시작 (단어시험)** selects only due word targets. An exact speech match keeps the pronunciation results
 visible for five seconds, as in the sentence quiz.
 
 The app implements the quiz, management dialog, word-only study history,

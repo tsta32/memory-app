@@ -54,6 +54,12 @@ async function importRange(page,target,translation){
   await page.locator('#wordQuizClose').click();
   return entry;
 }
+async function enterAnswer(page,value){
+  const input=page.locator('#wordQuizInput');
+  await expect(input).toBeVisible();
+  await expect(input).toBeEnabled();
+  await input.evaluate((field,answer)=>{field.value=answer;},value);
+}
 async function stored(page){
   return page.evaluate(()=>({cards:localStorage.getItem('srs_cards_v2'),
     history:localStorage.getItem('srs_error_history_v1'),settings:JSON.parse(localStorage.getItem('srs_settings_v1'))}));
@@ -78,8 +84,8 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await page.locator('#startWordBtn').click();
     await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('후속 조치를 했다');
-    await expect(page.locator('.word-quiz-highlight')).toHaveCSS('color',viewport.width===390?'rgb(112, 224, 212)':'rgb(18, 106, 98)');
-    await page.locator('#wordQuizInput').fill('follow up');
+    await expect(page.locator('.word-quiz-highlight')).toHaveCSS('color','rgb(112, 224, 212)');
+    await enterAnswer(page,'follow up');
     await page.locator('#wordQuizCheck').click();
     await expect(page.locator('#wordQuizEnglish')).toHaveText(card.en);
     expect(attempts(await stored(page))).toHaveLength(0);
@@ -118,18 +124,20 @@ test('confirmed misses produce a word-only two-stage retest',async({page})=>{
   await fixture(page);
   await importRange(page,'identified','파악하고');
   await page.locator('#startWordBtn').click();
-  await page.locator('#wordQuizInput').fill('find');
+  await enterAnswer(page,'find');
   await page.locator('#wordQuizCheck').click();
   await page.locator('#wordQuizWrong').click();
-  await page.locator('#wordQuizNext').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('1단계');
-  await expect(page.locator('#wordQuizClue')).not.toBeEmpty();
-  await page.locator('#wordQuizInput').fill('identified');
+  await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('i_________');
+  await expect(page.locator('#wordQuizClue')).toHaveCount(0);
+  await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
+  await page.locator('#wordQuizNext').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('2단계');
-  await expect(page.locator('#wordQuizClue')).toBeEmpty();
-  await page.locator('#wordQuizInput').fill('identified');
+  await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('________');
+  await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
+  await page.locator('#wordQuizNext').click();
   await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
   expect(attempts(await stored(page)).map(a=>[a.verdict,a.retest])).toEqual([['wrong',0],['correct',1],['correct',2]]);
 });
@@ -138,7 +146,7 @@ test('backup includes the word journal and legacy restore retains disjoint word 
   await fixture(page);
   await importRange(page,'identified','파악하고');
   await page.locator('#startWordBtn').click();
-  await page.locator('#wordQuizInput').fill('identified');
+  await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
   await page.locator('#wordQuizDoneBack').click();
@@ -175,13 +183,13 @@ test('a source edit from a second tab cannot record an earlier range attempt',as
     value.cards[0].en='The source was changed in another tab.';
     localStorage.setItem('srs_cards_v2',JSON.stringify(value));
   });
-  await page.locator('#wordQuizInput').fill('identified');
+  await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('기록하지 않았습니다');
   expect(attempts(await stored(page))).toHaveLength(0);
 });
 
-for(const transcript of ['followed up','follow up']){
+for(const transcript of ['“followed up!”','follow up']){
   test('word voice grades the blank and records only its verdict: '+transcript,async({page})=>{
     await fixture(page,true,transcript);
     await importRange(page,'followed up','후속 조치를 했다');
@@ -202,7 +210,7 @@ for(const transcript of ['followed up','follow up']){
     await expect(page.locator('#wordQuizDoneList')).toContainText('followed up');
     await expect(page.locator('#wordQuizDoneCount')).toHaveText('1');
     const after=await stored(page);
-    expect(attempts(after).map(event=>event.verdict)).toEqual([transcript==='followed up'?'correct':'manual']);
+    expect(attempts(after).map(event=>event.verdict)).toEqual([transcript==='“followed up!”'?'correct':'manual']);
     expect(after.cards).toBe(before.cards);
     expect(after.history).toBe(before.history);
     expect(after.settings.manualCorrectTotal).toBe(5);
@@ -234,4 +242,31 @@ test('word quiz uses a full-screen card and advances typed answers automatically
   await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
   await expect(page.locator('#wordQuizProgress')).toHaveText('1/2');
   await expect(page.locator('#wordQuizInput')).toHaveValue('');
+});
+
+test('due-only review skips fresh and future targets and accepts punctuation in a typed answer',async({page})=>{
+  await fixture(page);
+  const target=await importRange(page,'followed up','후속 조치를 했다');
+  await importRange(page,'identified','파악하고');
+  await page.locator('#startWordReviewBtn').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
+  await page.locator('#wordQuizClose').click();
+  await page.evaluate(target=>{
+    const settings=JSON.parse(localStorage.getItem('srs_settings_v1'));
+    settings['wordQuiz.v1:attempt:'+crypto.randomUUID()]={target:target.id,at:Date.now()-3600000,verdict:'wrong',retest:0};
+    localStorage.setItem('srs_settings_v1',JSON.stringify(settings));
+  },target);
+  await page.locator('#startWordReviewBtn').click();
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
+  await enterAnswer(page,'“Ｆｏｌｌｏｗｅｄ up!”');
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizDone')).toBeVisible();
+  expect(attempts(await stored(page)).map(a=>a.verdict)).toEqual(['wrong','correct']);
+  await page.locator('#wordQuizDoneEdit').click();
+  await expect(page.locator('#wordQuizSave')).toHaveText('새 범위로 교체');
+  await page.locator('#wordQuizClose').click();
+  await expect(page.locator('#wordQuizDone')).toBeVisible();
+  await page.locator('#wordQuizDoneBack').click();
+  await page.locator('#startWordReviewBtn').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
 });

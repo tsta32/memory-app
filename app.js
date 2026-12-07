@@ -2132,11 +2132,14 @@ on('doneCopyBtn','click',function(){
   var sel=allCards.filter(function(c){return doneCheckedIds[c.id];});
   if(!sel.length) sel=allCards; // 아무것도 선택 안 하면 전체 복사
   var text=sel.map(function(c){return c.ko+'\t'+c.en;}).join('\n');
-  var btn=$('doneCopyBtn'),orig=btn.textContent;
-  function onDone(){btn.textContent='✓ 복사됨 ('+sel.length+'개)';setTimeout(function(){btn.textContent=orig;},1800);}
-  if(navigator.clipboard){navigator.clipboard.writeText(text).then(onDone).catch(function(){});}
-  else{var ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;opacity:0;';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}document.body.removeChild(ta);onDone();}
+  copyQuizResults(text,$('doneCopyBtn'),sel.length,document.body);
 });
+function copyQuizResults(text,btn,count,container){
+  var orig=btn.textContent;
+  function onDone(){btn.textContent='✓ 복사됨 ('+count+'개)';setTimeout(function(){btn.textContent=orig;},1800);}
+  if(navigator.clipboard){navigator.clipboard.writeText(text).then(onDone).catch(function(){});}
+  else{var ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;opacity:0;';container.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}ta.remove();onDone();}
+}
 
 on('doneEditToggleBtn','click',function(){
   if(doneEditMode){
@@ -2635,6 +2638,7 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
     scope:function(card){var ids=Object.keys(selectedChapterIds).map(Number);
       return (!ids.length||ids.includes(card.chapterId))&&matchesPriority(card,quizPriorityMode())&&(!quizBmOnly||card.bookmarked);
     },
+    reviewDue:function(state){return !!state?.everAnswered&&state.dueAt<=now();},
     select:function(pool){
       var n=Math.max(1,chosenCount);
       var minimum=$('ngFilterCheck').checked?parseInt($('ngFilterCount').value,10)||1:0;
@@ -2659,9 +2663,10 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
       }
       return taken.slice(0,n);
     },
-    grade:function(answer,reference){return deterministicGrade(reference,answer,settings.grammarOptions).pass;},
+    grade:function(answer,reference){return deterministicGrade(reference.normalize('NFKC'),answer.normalize('NFKC'),settings.grammarOptions).pass;},
     schedule:function(card,verdict,time){return scheduledStudyState(card,verdict==='wrong'?'hard':'easy',false,time);},
     silhouette:buildAnswerSilhouette,
+    copy:copyQuizResults,
     blocked:function(){return quizIsActive()||quizModalOpen();},
     close:function(){if(window.memorySyncFlush)window.memorySyncFlush();}
   });

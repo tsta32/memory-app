@@ -100,10 +100,6 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 #wordQuizDialog{width:min(92vw,540px);max-height:88dvh;overflow:auto;color:var(--text);padding:18px;}
 #wordQuizDialog::backdrop{background:rgba(0,0,0,.48);}
 .word-quiz-highlight{color:#70e0d4;font-weight:800;}
-@media (prefers-color-scheme:light){
-  #wordQuizDialog{--surface:#fafafa;--surface-2:#fff;--text:#1e1c1a;--text-2:#3f3c39;--text-3:#555;--border:#d0d0d0;--border-strong:#888;}
-  #wordQuizDialog .word-quiz-highlight{color:#126a62;}
-}
 #wordQuizDialog textarea{box-sizing:border-box;width:100%;padding:8px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;}
 #wordQuizDialog:not([data-mode="exam"]) button{margin:3px;}
 #wordQuizDialog[data-mode="exam"]{box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--bg);padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));}
@@ -112,8 +108,6 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 #wordQuizLayout .quiz-top[hidden]{display:none;}
 #wordQuizEnglish{margin:0 0 12px;font-size:16px;overflow-wrap:anywhere;}
 #wordQuizKorean{min-height:0;margin:0 0 10px;overflow-wrap:anywhere;}
-#wordQuizClue{margin:0 0 10px;}
-#wordQuizClue:empty{display:none;}
 #wordQuizCheck,#wordQuizNext{width:100%;padding:12px;}
 #wordQuizReview{margin-top:10px;flex-wrap:wrap;}
 #wordQuizReview[hidden]{display:none;}
@@ -303,6 +297,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
         <!-- 2. 시작 버튼 크게 -->
         <button id="startBtn" style="width:100%;font-weight:800;font-size:18px;padding:16px;margin-bottom:8px;">▶ 시작하기</button>
         <button type="button" id="startWordBtn" hidden>시작하기 (단어시험)</button>
+        <button type="button" id="startWordReviewBtn" class="secondary" hidden>복습 시작 (단어시험)</button>
         <button type="button" id="manageWordBtn" hidden>단어시험 출제 범위 관리</button>
         <button id="practiceBtn" style="width:100%;font-weight:700;margin-bottom:8px;font-size:13px;color:var(--text-2);padding:10px;">🎯 연습 모드 (스케줄 영향 없음)</button>
         <button id="bizStartBtn" style="width:100%;font-weight:700;margin-bottom:8px;font-size:13px;padding:10px;border-color:var(--warning);color:var(--warning);">💼 실전 테스트 (AI 평가)</button>
@@ -939,7 +934,6 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <div class="card" id="wordQuizPrompt" hidden>
       <p id="wordQuizKorean"></p>
       <p id="wordQuizEnglish" lang="en"></p>
-      <p id="wordQuizClue"></p>
       <input id="wordQuizInput" type="text" aria-label="빈칸 답변" placeholder="빈칸에 들어갈 영어를 입력하세요" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div id="wordQuizVoice"></div>
       <button type="button" id="wordQuizCheck">확인</button>
@@ -960,6 +954,8 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     </div>
     <div class="quiz-done-section">
       <div class="quiz-done-caption">이번 테스트 표현 (<span id="wordQuizDoneCount">0</span>개)</div>
+      <button type="button" id="wordQuizDoneCopy">📋 선택 복사</button>
+      <button type="button" id="wordQuizDoneEdit">✏️ 편집</button>
       <div class="quiz-done-list" id="wordQuizDoneList"></div>
     </div>
     <button type="button" id="wordQuizDoneBack" class="quiz-done-return">설정으로 돌아가기</button>
@@ -991,10 +987,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="word-quiz.js?v=2"></script>
-<script src="word-quiz-ui.js?v=5"></script>
+<script src="word-quiz.js?v=4"></script>
+<script src="word-quiz-ui.js?v=7"></script>
 <script src="sync-merge.js?v=2"></script>
 <script src="voice-answer.js?v=10"></script>
-<script src="sync-bootstrap.js?v=99"></script>
+<script src="sync-bootstrap.js?v=101"></script>
 </body>
 </html>
