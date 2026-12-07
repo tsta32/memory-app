@@ -82,3 +82,17 @@ test('two device journals and a prior backup form a union with an idempotent ret
   assert.ok(Buffer.byteLength(JSON.stringify(many))>64*1024);
   assert.equal(records(combine(many,right)).attempts.length,1001);
 });
+
+test('punctuation edges stay visible for old and new ranges without changing the legacy UUID',async()=>{
+  const selection=ranges(card,'followed up.','후속 조치를 했다.');
+  const current=await define(card,selection);
+  const legacy={...current,...selection};
+  assert.equal(current.en[1],selection.en[1]-1);
+  assert.equal(current.ko[1],selection.ko[1]-1);
+  assert.deepEqual(await resolve(card,legacy),await resolve(card,current));
+  const prompt=await resolve(card,legacy);
+  assert.equal(prompt.en.target,'followed up');
+  assert.equal(prompt.en.after,'.');
+  assert.equal(prompt.ko.after,'.');
+  assert.equal(prompt.id,legacy.id);
+});

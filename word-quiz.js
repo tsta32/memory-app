@@ -26,6 +26,17 @@ function validRange(text, range, wholeWords) {
   return !adjacentWord.test([...text.slice(0,start)].at(-1) ?? '') &&
     !adjacentWord.test([...text.slice(end)][0] ?? '');
 }
+function withoutEdgePunctuation(text,[start,end]) {
+  const selected=text.slice(start,end);
+  const leading=selected.match(/^[\p{P}\s]+/u)?.[0].length ?? 0;
+  const trailing=selected.match(/[\p{P}\s]+$/u)?.[0].length ?? 0;
+  return [start+leading,end-trailing];
+}
+function rangeSignature(card,entry) {
+  const en=card?withoutEdgePunctuation(card.en,entry.en):entry.en;
+  const ko=card?withoutEdgePunctuation(card.ko,entry.ko):entry.ko;
+  return JSON.stringify([entry.cardId,entry.sourceSha256,en,ko]);
+}
 async function revision(card) {
   const bytes=new TextEncoder().encode(JSON.stringify([card.en,card.ko]));
   const hash=await crypto.subtle.digest('SHA-256',bytes);
@@ -36,7 +47,7 @@ async function define(card,{en,ko},id=crypto.randomUUID()) {
   if (!validateCard(card) || !uuid.test(id) || !validRange(card.en,en,true) || !validRange(card.ko,ko,false)) {
     throw Error('Invalid sentence range');
   }
-  return {id,cardId:card.id,sourceSha256:await revision(card),en:[...en],ko:[...ko]};
+  return {id,cardId:card.id,sourceSha256:await revision(card),en:withoutEdgePunctuation(card.en,en),ko:withoutEdgePunctuation(card.ko,ko)};
 }
 
 function parts(text,[start,end]) {
@@ -47,7 +58,7 @@ async function resolve(card,entry) {
   if (!validateCard(card) || !entry || entry.cardId!==card.id || !uuid.test(entry.id) ||
       !validRange(card.en,entry.en,true) || !validRange(card.ko,entry.ko,false) ||
       entry.sourceSha256!==await revision(card)) return null;
-  return {id:entry.id,cardId:entry.cardId,en:parts(card.en,entry.en),ko:parts(card.ko,entry.ko)};
+  return {id:entry.id,cardId:entry.cardId,en:parts(card.en,withoutEdgePunctuation(card.en,entry.en)),ko:parts(card.ko,withoutEdgePunctuation(card.ko,entry.ko))};
 }
 
 function deduplicate(prompts, normalizeEnglish) {
@@ -61,7 +72,7 @@ function deduplicate(prompts, normalizeEnglish) {
   });
 }
 
-function render(prompt,{english,korean},revealed=false) {
+function render(prompt,{english,korean},revealed=false,clue='') {
   function line(container,part,targetLabel,className,text){
     const target=container.ownerDocument.createElement('span');
     target.className=className;
@@ -70,7 +81,7 @@ function render(prompt,{english,korean},revealed=false) {
     container.replaceChildren(part.before,target,part.after);
   }
   line(korean,prompt.ko,'','word-quiz-highlight',prompt.ko.target);
-  line(english,prompt.en,revealed?'':'빈칸','word-quiz-blank',revealed?prompt.en.target:'________');
+  line(english,prompt.en,revealed?'':'빈칸','word-quiz-blank',revealed?prompt.en.target:clue||'________');
 }
 
 const prefix='wordQuiz.v1:';
@@ -132,7 +143,7 @@ function project(attempts,schedule){
   }
   return stats;
 }
-const api={define,resolve,deduplicate,render,records,append,project};
+const api={define,resolve,deduplicate,render,records,append,project,rangeSignature};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);
