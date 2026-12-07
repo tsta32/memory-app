@@ -54,6 +54,12 @@ async function importRange(page,target,translation){
   await page.locator('#wordQuizClose').click();
   return entry;
 }
+async function enterAnswer(page,value){
+  const input=page.locator('#wordQuizInput');
+  await expect(input).toBeVisible();
+  await expect(input).toBeEnabled();
+  await input.evaluate((field,answer)=>{field.value=answer;},value);
+}
 async function stored(page){
   return page.evaluate(()=>({cards:localStorage.getItem('srs_cards_v2'),
     history:localStorage.getItem('srs_error_history_v1'),settings:JSON.parse(localStorage.getItem('srs_settings_v1'))}));
@@ -79,7 +85,7 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('후속 조치를 했다');
     await expect(page.locator('.word-quiz-highlight')).toHaveCSS('color','rgb(112, 224, 212)');
-    await page.locator('#wordQuizInput').evaluate((field,value)=>{field.value=value;},'follow up');
+    await enterAnswer(page,'follow up');
     await page.locator('#wordQuizCheck').click();
     await expect(page.locator('#wordQuizEnglish')).toHaveText(card.en);
     expect(attempts(await stored(page))).toHaveLength(0);
@@ -118,18 +124,18 @@ test('confirmed misses produce a word-only two-stage retest',async({page})=>{
   await fixture(page);
   await importRange(page,'identified','파악하고');
   await page.locator('#startWordBtn').click();
-  await page.locator('#wordQuizInput').evaluate((field,value)=>{field.value=value;},'find');
+  await enterAnswer(page,'find');
   await page.locator('#wordQuizCheck').click();
   await page.locator('#wordQuizWrong').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('1단계');
   await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('i_________');
   await expect(page.locator('#wordQuizClue')).toHaveCount(0);
-  await page.locator('#wordQuizInput').evaluate((field,value)=>{field.value=value;},'identified');
+  await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
   await page.locator('#wordQuizNext').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('2단계');
   await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('________');
-  await page.locator('#wordQuizInput').evaluate((field,value)=>{field.value=value;},'identified');
+  await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
   await page.locator('#wordQuizNext').click();
   await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
@@ -140,7 +146,7 @@ test('backup includes the word journal and legacy restore retains disjoint word 
   await fixture(page);
   await importRange(page,'identified','파악하고');
   await page.locator('#startWordBtn').click();
-  await page.locator('#wordQuizInput').evaluate((field,value)=>{field.value=value;},'identified');
+  await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
   await page.locator('#wordQuizDoneBack').click();
@@ -177,7 +183,7 @@ test('a source edit from a second tab cannot record an earlier range attempt',as
     value.cards[0].en='The source was changed in another tab.';
     localStorage.setItem('srs_cards_v2',JSON.stringify(value));
   });
-  await page.locator('#wordQuizInput').evaluate((field,value)=>{field.value=value;},'identified');
+  await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('기록하지 않았습니다');
   expect(attempts(await stored(page))).toHaveLength(0);
@@ -252,7 +258,7 @@ test('due-only review skips fresh and future targets and accepts punctuation in 
   },target);
   await page.locator('#startWordReviewBtn').click();
   await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
-  await page.locator('#wordQuizInput').evaluate((field,value)=>{field.value=value;},'“Ｆｏｌｌｏｗｅｄ up!”');
+  await enterAnswer(page,'“Ｆｏｌｌｏｗｅｄ up!”');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizDone')).toBeVisible();
   expect(attempts(await stored(page)).map(a=>a.verdict)).toEqual(['wrong','correct']);
