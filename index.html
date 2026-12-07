@@ -109,6 +109,7 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 #wordQuizDialog[data-mode="exam"]{box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--bg);padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));}
 #wordQuizDialog[data-mode="exam"]::backdrop{background:var(--bg);}
 #wordQuizLayout{max-width:480px;margin:auto;}
+#wordQuizLayout .quiz-top[hidden]{display:none;}
 #wordQuizEnglish{margin:0 0 12px;font-size:16px;overflow-wrap:anywhere;}
 #wordQuizKorean{min-height:0;margin:0 0 10px;overflow-wrap:anywhere;}
 #wordQuizClue{margin:0 0 10px;}
@@ -116,6 +117,13 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 #wordQuizCheck,#wordQuizNext{width:100%;padding:12px;}
 #wordQuizReview{margin-top:10px;flex-wrap:wrap;}
 #wordQuizReview[hidden]{display:none;}
+.quiz-done-title{font-size:18px;margin-bottom:4px;text-align:center;}
+.quiz-done-summary{margin-bottom:16px;text-align:center;}
+.quiz-done-list{display:flex;flex-direction:column;gap:8px;max-height:400px;overflow-y:auto;}
+.quiz-done-section{border-top:1px solid var(--border);padding-top:14px;margin-bottom:14px;}
+.quiz-done-caption{font-size:13px;font-weight:700;margin-bottom:8px;}
+.quiz-done-row{background:var(--surface-2);border:1.5px solid var(--border);border-radius:var(--r-md);padding:10px 12px;}
+.quiz-done-return{width:100%;font-weight:500;}
 #wordQuizStatus{margin:10px 0 0;}
 .word-quiz-count-accent{color:var(--info);}
 .word-quiz-count-remaining{color:var(--warning);}
@@ -612,8 +620,8 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
   <!-- ===== DONE SCREEN ===== -->
   <div id="doneScreen" style="display:none;">
     <div class="card">
-      <h2 style="font-size:18px;margin-bottom:4px;text-align:center;">세션 완료</h2>
-      <p class="muted" id="doneSummary" style="margin-bottom:16px;text-align:center;"></p>
+      <h2 class="quiz-done-title">세션 완료</h2>
+      <p class="muted quiz-done-summary" id="doneSummary"></p>
       <div id="missedWrap" style="display:none;">
         <div style="font-size:13px;font-weight:700;margin-bottom:8px;border-top:1px solid var(--border);padding-top:14px;">이번에 힘들었던 문장</div>
         <div id="missedList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px;"></div>
@@ -630,9 +638,9 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
             <button type="button" id="doneEditToggleBtn" style="font-size:12px;padding:5px 12px;border-color:var(--accent);color:var(--accent-text);">✏️ 편집</button>
           </div>
         </div>
-        <div id="doneCardList" style="display:flex;flex-direction:column;gap:8px;max-height:400px;overflow-y:auto;"></div>
+        <div id="doneCardList" class="quiz-done-list"></div>
       </div>
-      <button id="restartBtn" style="width:100%;font-weight:500;">설정으로 돌아가기</button>
+      <button id="restartBtn" class="quiz-done-return">설정으로 돌아가기</button>
     </div>
   </div>
 
@@ -943,6 +951,19 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
       <button type="button" id="wordQuizNext" hidden>다음 문제</button>
     </div>
   </section>
+  <section class="card" id="wordQuizDone" aria-labelledby="wordQuizDoneTitle" hidden>
+    <h2 class="quiz-done-title" id="wordQuizDoneTitle">세션 완료</h2>
+    <p class="muted quiz-done-summary" id="wordQuizDoneSummary"></p>
+    <div class="quiz-done-section" id="wordQuizDoneMissed" hidden>
+      <div class="quiz-done-caption">이번에 힘들었던 표현</div>
+      <div class="quiz-done-list" id="wordQuizDoneMissedList"></div>
+    </div>
+    <div class="quiz-done-section">
+      <div class="quiz-done-caption">이번 테스트 표현 (<span id="wordQuizDoneCount">0</span>개)</div>
+      <div class="quiz-done-list" id="wordQuizDoneList"></div>
+    </div>
+    <button type="button" id="wordQuizDoneBack" class="quiz-done-return">설정으로 돌아가기</button>
+  </section>
   <section id="wordQuizEditor" hidden>
     <label for="wordQuizSource">기존 문장</label>
     <select id="wordQuizSource"></select>
@@ -971,7 +992,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
 <script src="word-quiz.js?v=3"></script>
-<script src="word-quiz-ui.js?v=4"></script>
+<script src="word-quiz-ui.js?v=5"></script>
 <script src="sync-merge.js?v=2"></script>
 <script src="voice-answer.js?v=10"></script>
 <script src="sync-bootstrap.js?v=100"></script>

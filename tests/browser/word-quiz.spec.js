@@ -141,7 +141,7 @@ test('backup includes the word journal and legacy restore retains disjoint word 
   await page.locator('#wordQuizInput').fill('identified');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
-  await page.locator('#wordQuizClose').click();
+  await page.locator('#wordQuizDoneBack').click();
   await page.locator('#tabSettings').click();
   const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#backupBtn').click()]);
   const path=await download.path();
@@ -198,6 +198,9 @@ for(const transcript of ['followed up','follow up']){
       await page.locator('#word-voiceCorrect').click();
     }
     await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
+    await expect(page.locator('#wordQuizDoneTitle')).toHaveText('세션 완료');
+    await expect(page.locator('#wordQuizDoneList')).toContainText('followed up');
+    await expect(page.locator('#wordQuizDoneCount')).toHaveText('1');
     const after=await stored(page);
     expect(attempts(after).map(event=>event.verdict)).toEqual([transcript==='followed up'?'correct':'manual']);
     expect(after.cards).toBe(before.cards);
