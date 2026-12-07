@@ -16,6 +16,8 @@ function mount(hooks){
   let epoch=0, dirty=false, checking=false, edit=null, current=null, queue=[], missed=[];
   let retest=false, completed=0, passed=0, total=0, streak=0, manualCount=0;
   let advanceTimer;
+  const results=[];
+  const done=get('wordQuizDone');
   const voiceHost=get('wordQuizVoice');
   const voiceControls=get('voiceControls')?.cloneNode(true);
   if(voiceControls){
@@ -52,6 +54,8 @@ function mount(hooks){
     if(dialog.open||hooks.blocked())return false;
     epoch++;checking=false;dirty=false;
     dialog.dataset.mode=mode;
+    done.hidden=true;
+    get('wordQuizClose').parentElement.hidden=false;
     get('wordQuizClose').textContent=mode==='exam'?'← 취소하고 홈으로':'닫기';
     exam.hidden=mode!=='exam';editor.hidden=mode!=='editor';
     get('wordQuizTitle').textContent=mode==='exam'?'단어시험':'단어시험 출제 범위 관리';
@@ -159,6 +163,33 @@ function mount(hooks){
     get('wordQuizStreak').textContent=streak;
     get('wordQuizManualCount').textContent=manualCount;
   }
+  function resultRow({prompt,verdict}){
+    const row=document.createElement('div');
+    row.className='quiz-done-row';
+    const korean=document.createElement('div'), english=document.createElement('div');
+    english.lang='en';
+    api.render(prompt,{english,korean},true);
+    const label=document.createElement('small');
+    label.className='muted';
+    label.textContent=verdict==='wrong'?'오답':verdict==='manual'?'수동 정답':'정답';
+    row.append(korean,english,label);
+    return row;
+  }
+  function showResults(){
+    exam.hidden=true;
+    get('wordQuizClose').parentElement.hidden=true;
+    get('wordQuizDoneSummary').textContent=completed+'개 완료 · 정답 '+passed+' · 오답 '+(completed-passed)+
+      (retest?' · 오답 재출제 완료':'');
+    get('wordQuizDoneCount').textContent=results.length;
+    get('wordQuizDoneList').replaceChildren(...results.map(resultRow));
+    const mistakes=results.filter(entry=>entry.verdict==='wrong');
+    get('wordQuizDoneMissed').hidden=!mistakes.length;
+    get('wordQuizDoneMissedList').replaceChildren(...mistakes.map(resultRow));
+    done.hidden=false;
+    announce('단어시험을 마쳤습니다.');
+    dialog.scrollTop=0;
+    get('wordQuizDoneBack').focus();
+  }
   function showQuestion(){
     clearTimeout(advanceTimer);
     if(!queue.length&&!retest&&missed.length){
@@ -170,7 +201,7 @@ function mount(hooks){
     promptBox.hidden=!current;review.hidden=true;
     input.disabled=false;input.value='';check.hidden=false;next.hidden=true;skip.hidden=true;
     updateStats();
-    if(!current){announce('단어시험을 마쳤습니다.');return;}
+    if(!current){showResults();return;}
     current.saved=false;
     api.render(current.prompt,output);
     const clue=get('wordQuizClue');
@@ -201,6 +232,7 @@ function mount(hooks){
     current.saved=true;
     get('word-voiceMic')?.setAttribute('hidden','');
     if(!current.retest){
+      results.push({prompt:active.prompt,verdict});
       completed++;
       if(verdict==='wrong'){streak=0;missed.push(current);}
       else{passed++;streak++;if(verdict==='manual')manualCount++;}
@@ -287,8 +319,12 @@ function mount(hooks){
     current.saved=true;showQuestion();
   });
   get('wordQuizClose').addEventListener('click',()=>dialog.close());
+  get('wordQuizDoneBack').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('close',()=>{
     clearTimeout(advanceTimer);
+    results.length=0;
+    get('wordQuizDoneList').replaceChildren();
+    get('wordQuizDoneMissedList').replaceChildren();
     voice?.abandon();
     epoch++;checking=false;current=null;queue=[];missed=[];en.value='';ko.value='';
     if(dirty){dirty=false;hooks.close();}
