@@ -1,0 +1,42 @@
+name: Word range Cloudflare canary
+on:
+  push:
+    branches: [codex/cloudflare-word-canary]
+permissions:
+  contents: read
+concurrency:
+  group: memory-sync-storage-canary
+  cancel-in-progress: false
+jobs:
+  fixture:
+    if: github.repository == 'tsta32/memory-app'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test workers/toeic-cloud-sync/canary/fixture.test.mjs
+      - run: node workers/toeic-cloud-sync/canary/run.cjs --dry-run
+  deploy:
+    if: github.repository == 'tsta32/memory-app' && github.ref == 'refs/heads/codex/cloudflare-word-canary' && github.event.head_commit.message == 'Run approved word range canary'
+    needs: fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: word-range-canary
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run and restore the isolated Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CANARY_SUBDOMAIN: ${{ vars.CANARY_SUBDOMAIN }}
+          CANARY_KV_NAMESPACE_ID: ${{ vars.CANARY_KV_NAMESPACE_ID }}
+        run: node workers/toeic-cloud-sync/canary/run.cjs

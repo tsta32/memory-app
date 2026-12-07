@@ -1,0 +1,196 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { randomUUID, randomBytes } = require('node:crypto');
+const { mkdtemp, mkdir, copyFile, readFile, writeFile, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { prepareDelta } = require('../../../scripts/prepare-delta-sync.cjs');
+const { transport } = require('../../../sync-delta.js');
+const { keys } = require('../../../sync-integrity.js');
+const word = require('../../../word-quiz.js');
+
+const target = 'memory-sync-storage-canary';
+const branch = 'refs/heads/codex/cloudflare-word-canary';
+const root = path.resolve(__dirname,'../../..');
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const hex = /^[a-f0-9]{32}$/i;
+const card = {id:1,chapterId:1,en:'Synthetic word test.',ko:'합성 단어 시험.',stage:2};
+const snapshot = {
+  __memorySyncSnapshotV1:{version:1,keys},
+  srs_cards_v2:JSON.stringify({cards:[card],nextId:2}),
+  srs_chapters_v1:JSON.stringify({chapters:[{id:1,name:'Synthetic'}],nextId:2}),
+  srs_settings_v1:'{}',srs_notes_v1:'{}',srs_trends_v1:'[]',srs_biz_sessions_v1:'[]',
+  srs_error_history_v1:'{"version":1,"records":[]}'
+};
+
+async function createRun(host) {
+  const code = 'canary_'+randomBytes(24).toString('hex');
+  const generation = randomUUID();
+  const devices = [randomUUID(),randomUUID()];
+  const {config,manifests,blocks} = await prepareDelta(snapshot,generation,devices);
+  const prefix = 'delta:'+code+':'+generation+':';
+  const seed = Object.fromEntries([
+    ['compact:'+code,JSON.stringify(config)],
+    ...manifests.map(m=>[prefix+'slot:'+m.slot,JSON.stringify(m)]),
+    ...Array.from(blocks,([hash,bytes])=>[prefix+'block:'+hash,Buffer.from(bytes).toString('utf8')])
+  ]);
+  return {host,code,generation,devices,seed,expiresAt:Date.now()+15*60*1000,revision:randomUUID()};
+}
+
+async function smoke(run, send=fetch, attempts=6) {
+  const base = 'https://'+run.host+'/';
+  const {code,devices,generation,revision} = run;
+  const auth = {Authorization:'Bearer '+code};
+  const device = index=>({...auth,'X-Memory-Device':devices[index],'X-Memory-Generation':generation});
+  async function post(endpoint,body,headers={},status=200) {
+    const response = await send(base+endpoint,{method:'POST',headers,body:JSON.stringify(body)});
+    assert.equal(response.status,status,'Canary '+endpoint.split('/').slice(0,2).join('/')+' HTTP status');
+    return response.json();
+  }
+  async function retry(check) {
+    let last;
+    for (let attempt=0;attempt<attempts;attempt++) {
+      try { return await check(); }
+      catch (error) { last=error; if(attempt+1<attempts) await new Promise(resolve=>setTimeout(resolve,15000)); }
+    }
+    throw last;
+  }
+  await retry(async()=>{
+    const response=await send(base+'__word_canary_version');
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).revision,revision);
+  });
+  const original=await word.define({...card,id:'id:number:1'},{en:[10,14],ko:[3,5]});
+  const proposal={kind:word.rangeProposalKind,version:1,entries:[original]};
+  const batch={revision:'0'.repeat(40),proposal};
+  const {id}=await post('proposals/publish',batch,auth,201);
+  await retry(async()=>{
+    const {batches}=await post('proposals/list?word-ranges=1',{},device(0));
+    assert.ok(batches.includes(id),'Batch visible on enrolled client');
+  });
+  assert.equal((await post('proposals/publish',batch,auth)).id,id);
+  const loaded=(await post('proposals/read/'+id,{},device(0))).proposal;
+  const reader = index=>transport(base,code,devices[index],keys,send);
+  const compact = index=>post('compact',{action:'get',code,device:devices[index]});
+  const first = reader(0);
+  const before = (await first.resolve(await compact(0))).result.slots[0];
+  const sources = new Map([['id:number:1',{...card,id:'id:number:1'}]]);
+  const applied=await word.applyRanges(JSON.parse(before.data.srs_settings_v1),sources,loaded);
+  assert.equal(applied.added,1);
+  const current=await compact(0);
+  await first.write({slot:0,sequence:1,revisions:{...before.revisions,srs_settings_v1:[1,0]},
+    data:{...before.data,srs_settings_v1:JSON.stringify(applied.settings)}},generation,current.slots[0].refs);
+  await retry(async()=>{
+    const second = (await reader(1).resolve(await compact(1))).result.slots[0];
+    assert.equal(second.data.srs_cards_v2,before.data.srs_cards_v2);
+    assert.deepEqual(word.records(JSON.parse(second.data.srs_settings_v1)).definitions,[original]);
+  });
+  assert.equal((await word.applyRanges(applied.settings,sources,loaded)).skipped,1);
+}
+
+async function build(dir,run,namespace) {
+  for (const file of ['sentence-library.js','word-quiz.js','workers/toeic-cloud-sync/proposal-inbox.mjs','workers/toeic-cloud-sync/canary/fixture.mjs']) {
+    const dest=path.join(dir,file);
+    await mkdir(path.dirname(dest),{recursive:true});
+    await copyFile(path.join(root,file),dest);
+  }
+  const file='workers/toeic-cloud-sync/worker.mjs';
+  const source=await readFile(path.join(root,file),'utf8');
+  const origin='const ALLOWED_ORIGIN = "https://tsta32.github.io";';
+  assert.ok(source.includes(origin));
+  await writeFile(path.join(dir,file),source.replace(origin,'const ALLOWED_ORIGIN = "http://127.0.0.1:4173";'));
+  await writeFile(path.join(dir,'entry.mjs'),
+    "import {createCanary} from './workers/toeic-cloud-sync/canary/fixture.mjs';\nexport default createCanary("+JSON.stringify(run)+');\n',
+    {mode:0o600});
+  const config=path.join(dir,'wrangler.json');
+  await writeFile(config,JSON.stringify({name:target,main:'entry.mjs',compatibility_date:'2025-03-01',
+    kv_namespaces:[{binding:'TOEIC_SYNC_KV',id:namespace}]}));
+  return config;
+}
+
+async function dryRun() {
+  const dir=await mkdtemp(path.join(tmpdir(),'sync-word-canary-check-'));
+  try {
+    const config=await build(dir,await createRun(target+'.fixture.workers.dev'),'0'.repeat(32));
+    execFileSync('npx',['--yes','wrangler@4.171.0','deploy','--dry-run','--config',config],
+      {stdio:'inherit',env:{...process.env,WRANGLER_SEND_METRICS:'false'},timeout:120000});
+  } finally { await rm(dir,{recursive:true,force:true}); }
+}
+
+async function deploy() {
+  const env = process.env;
+  assert.equal(env.GITHUB_REPOSITORY,'tsta32/memory-app');
+  assert.equal(env.GITHUB_REF,branch);
+  assert.equal(env.GITHUB_EVENT_NAME,'push');
+  assert.match(env.CLOUDFLARE_ACCOUNT_ID??'',hex);
+  assert.match(env.CANARY_KV_NAMESPACE_ID??'',hex);
+  assert.match(env.CANARY_SUBDOMAIN??'',/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
+  assert.ok(env.CLOUDFLARE_API_TOKEN,'Canary environment secret is missing');
+  assert.match(env.GITHUB_SHA??'',/^[a-f0-9]{40}$/);
+
+  const api='https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/'+target;
+  async function cf(resource,body) {
+    const response=await fetch(api+resource,{
+      method:body?'POST':'GET',
+      headers:{Authorization:'Bearer '+env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},
+      body:body&&JSON.stringify(body),
+      redirect:'error',signal:AbortSignal.timeout(20000)
+    });
+    assert.ok(response.ok,'Cloudflare '+resource+' HTTP '+response.status);
+    const data=await response.json();
+    assert.ok(data.success,'Cloudflare '+resource+' rejected the operation');
+    return data.result;
+  }
+  const current = async()=> {
+    const {deployments}=await cf('/deployments');
+    assert.ok(deployments?.length,'No existing Worker deployment');
+    return deployments[0];
+  };
+  const settings=await cf('/settings');
+  const storage=settings.bindings?.filter(b=>b.type==='kv_namespace');
+  assert.equal(storage?.length,1,'Expected one existing KV binding');
+  assert.equal(storage[0].name,'TOEIC_SYNC_KV');
+  assert.equal(storage[0].namespace_id,env.CANARY_KV_NAMESPACE_ID,'Canary KV namespace differs');
+  assert.ok(settings.bindings.every(b=>['kv_namespace','plain_text','secret_text'].includes(b.type)),
+    'Worker has other resources or migrations');
+  const previous=await current();
+  assert.equal(previous.versions?.length,1,'Canary already has a split deployment');
+  assert.equal(previous.versions[0].percentage,100);
+  assert.match(previous.versions[0].version_id,uuid);
+
+  const dir=await mkdtemp(path.join(tmpdir(),'sync-word-canary-'));
+  const run=await createRun(target+'.'+env.CANARY_SUBDOMAIN+'.workers.dev');
+  let version, attempted=false;
+  try {
+    const config=await build(dir,run,env.CANARY_KV_NAMESPACE_ID);
+    let uploaded;
+    try {
+      uploaded=execFileSync('npx',['--yes','wrangler@4.171.0','versions','upload','--config',config,'--keep-vars'],
+        {encoding:'utf8',env:{...env,CI:'true',WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe'],timeout:120000});
+    } catch { throw Error('Wrangler version upload failed; no deployment was requested'); }
+    version=uploaded.match(/Worker Version ID:\s*([a-f0-9-]+)/i)?.[1]??'';
+    assert.match(version,uuid,'Wrangler did not return a version ID');
+    assert.equal((await current()).id,previous.id,'Canary deployment changed during preparation');
+    console.log('Previous canary version:',previous.versions[0].version_id);
+    console.log('Test canary version:',version);
+    attempted=true;
+    await cf('/deployments',{strategy:'percentage',versions:[{version_id:version,percentage:100}]});
+    await smoke(run,(url,options)=>fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)}));
+    console.log('Hosted canary published, applied, and verified in both synthetic slots.');
+  } finally {
+    try {
+      if (attempted) {
+        const active=await current();
+        if (active.versions?.length===1 && active.versions[0].version_id===version) {
+          await cf('/deployments',{strategy:'percentage',versions:previous.versions.map(({version_id,percentage})=>({version_id,percentage}))});
+          assert.equal((await current()).versions[0].version_id,previous.versions[0].version_id);
+          console.log('Previous canary version restored.');
+        } else assert.equal(active.id,previous.id,'Canary changed externally; check versions before recovery');
+      }
+    } finally { await rm(dir,{recursive:true,force:true}); }
+  }
+}
+
+if (require.main===module) (process.argv[2] === "--dry-run" ? dryRun() : deploy()).catch(error=>{console.error(error.message);process.exitCode=1;});
+module.exports={createRun,smoke};
