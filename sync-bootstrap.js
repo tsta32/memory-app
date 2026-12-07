@@ -459,7 +459,7 @@ function connectAndLoad(){
     if(hasData(r.data)||completeSnapshot(r.data)){
       applyRemote(r.data,r.compact);loadApp();startPolling();
       // Reuse the initial pull to continue queued batches after a confirmed reload.
-      if(canRefresh()&&signature(snapshot())===signature(r.data)){
+      if(canRefresh()&&syncLimits.until('read')<=Date.now()&&signature(snapshot())===signature(r.data)){
         pulling=true;
         checkProposals(r,signature(snapshot())).catch(function(error){syncLimits.remember(error);})
           .finally(function(){pulling=false;});
