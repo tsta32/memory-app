@@ -336,12 +336,12 @@ async function proposalRequest(path, generation){
 async function checkProposals(received, expected){
   var info=received.compact;
   if(!info?.proposalInbox||!info.deltaSources||!navigator.locks||Date.now()<proposalCheckAt)return;
-  proposalCheckAt=Date.now()+5*60*1000;
   await navigator.locks.request('memory-app-sync-write',{ifAvailable:true},async function(lock){
     function settled(){
       return canRefresh()&&!readLocal(DIRTY_KEY,[]).length&&signature(snapshot())===expected;
     }
     if(!lock||!settled())return;
+    proposalCheckAt=Date.now()+5*60*1000;
     var generation=info.state.generation, scope=syncCode+':'+generation;
     if(proposalScope!==scope){proposalScope=scope;proposalCache.clear();proposalInspection=null;}
     var listing=await proposalRequest('list?word-ranges=1',generation);
@@ -456,7 +456,15 @@ function connectAndLoad(){
   if(studyProtected()){loadApp();startPolling();return;}
   request('get').then(function(r){
     if(r.compact&&compactState&&dirtyKeys.size){loadApp();startPolling();scheduleSyncRetry(0);return;}
-    if(hasData(r.data)||completeSnapshot(r.data)){applyRemote(r.data,r.compact);loadApp();startPolling();}
+    if(hasData(r.data)||completeSnapshot(r.data)){
+      applyRemote(r.data,r.compact);loadApp();startPolling();
+      // Reuse the initial pull to continue queued batches after a confirmed reload.
+      if(canRefresh()&&signature(snapshot())===signature(r.data)){
+        pulling=true;
+        checkProposals(r,signature(snapshot())).catch(function(error){syncLimits.remember(error);})
+          .finally(function(){pulling=false;});
+      }
+    }
     else{return enqueueSyncWrite().then(function(){loadApp();startPolling();});}
   }).catch(function(){setSyncStatus('error');loadApp();startPolling();if(localDirty)scheduleSyncRetry(2000);});
 }
