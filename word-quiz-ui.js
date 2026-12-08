@@ -15,7 +15,10 @@ function mount(hooks){
   const output={english:get('wordQuizEnglish'),korean:get('wordQuizKorean')};
   let epoch=0, dirty=false, checking=false, edit=null, current=null, queue=[], missed=[];
   let retest=false, completed=0, passed=0, total=0, streak=0, manualCount=0;
-  let advanceTimer, reviewOnly=false;
+  let advanceTimer, advancePending=false, reviewOnly=false;
+  let sort='added';
+  const wrongCounts=new Map(),displayFields={ko:true,en:true,sourceEn:true,sourceKo:true};
+  const questionOverlay=get('wordQuestionOverlay');
   let listEpoch=0;
   const results=[];
   const done=get('wordQuizDone');
@@ -198,19 +201,37 @@ function mount(hooks){
     paint(el,preferences?.favorite);
     return el;
   }
-  function expressions(body,prompt){
+  function expressions(body,prompt,fields){
     for(const [part,lang] of [[prompt.ko,'ko'],[prompt.en,'en']]){
+      if(fields&&!fields[lang])continue;
       const text=document.createElement('div');
       text.lang=lang;text.className='fc-'+lang;text.textContent=part.target;body.append(text);
     }
     const caption=document.createElement('small');
     caption.className='muted word-source';
     caption.setAttribute('aria-label','원문 문장');
-    for(const [part,lang] of [[prompt.en,'en'],[prompt.ko,'ko']]){
+    for(const [part,lang,field] of [[prompt.en,'en','sourceEn'],[prompt.ko,'ko','sourceKo']]){
+      if(fields&&!fields[field])continue;
       const text=document.createElement('span');
-      text.lang=lang;text.textContent=full(part);caption.append(text);
+      text.lang=lang;
+      text.textContent=fields&&!fields[lang]
+        ?part.before.replaceAll(part.target,'…')+'…'+part.after.replaceAll(part.target,'…')
+        :full(part);
+      caption.append(text);
     }
-    body.append(caption);
+    if(caption.childElementCount)body.append(caption);
+  }
+  function appendQuestions(body,prompt,card){
+    const actions=document.createElement('div');
+    actions.className='word-question-actions';
+    actions.append(...hooks.questionButtons(prompt,card));
+    body.append(actions);
+  }
+  function wrongBadge(count=0){
+    const badge=document.createElement('span');
+    badge.className='due-tag ng-badge';
+    badge.textContent='누적 오답 '+count+'회';
+    return badge;
   }
   function resultRow({prompt,verdict},preferences,selectable=false){
     const row=document.createElement('div'),body=document.createElement('div');
@@ -225,17 +246,23 @@ function mount(hooks){
       checkbox.setAttribute('aria-label',prompt.en.target+' 선택');
       row.append(checkbox);
     }
-    body.append(label,favoriteButton(prompt,preferences.get(prompt.id),announce));
+    body.append(label,favoriteButton(prompt,preferences.get(prompt.id),announce),wrongBadge(wrongCounts.get(prompt.id)));
+    appendQuestions(body,prompt);
     row.append(body);
     return row;
   }
   const wordStatus=get('allWordsStatus'),wordList=get('allWordsList');
-  const favoriteFilter=get('filterWordFavorites'),wordSearch=get('allWordsSearch');
+  const favoriteFilter=get('filterWordFavorites'),notesFilter=get('filterWordNotes'),wordSearch=get('allWordsSearch');
+  const reverse=get('sortWordsReverse');
+  let visibleWords=[];
   const report=text=>{wordStatus.textContent=text;};
-  function wordRow(prompt,state,preferences){
+  function wordRow(prompt,state,preferences,card){
     const row=document.createElement('div'),body=document.createElement('div'),buttons=document.createElement('div');
     row.className='fc-row';body.className='fc-body';buttons.className='fc-btns';
-    expressions(body,prompt);
+    const content=document.createElement('div');
+    content.className='word-expressions';
+    expressions(content,prompt,displayFields);
+    body.append(content);
     const priority=document.createElement('select');
     priority.className='word-priority';
     priority.setAttribute('aria-label','중요도');
@@ -249,7 +276,8 @@ function mount(hooks){
     const scheduleTag=document.createElement('span');
     scheduleTag.className='due-tag '+cls;scheduleTag.textContent=text;
     const meta=document.createElement('div');meta.className='fc-meta';
-    meta.append(priority,scheduleTag);body.append(meta);
+    meta.append(priority,scheduleTag,wrongBadge(state.wrongCount));body.append(meta);
+    appendQuestions(body,prompt,card);
     const schedule=button(state.stage?'Lv'+state.stage:'⏱',()=>{
       hooks.openSchedule({...state,en:prompt.en.target,ko:prompt.ko.target},(value,at)=>{
         try{manageWord(prompt,'schedule',value,at);renderWords();}
@@ -278,21 +306,63 @@ function mount(hooks){
       get('allWordsCount').textContent=active.length;
       const search=wordSearch.value.trim().toLowerCase();
       const onlyFavorites=favoriteFilter.getAttribute('aria-pressed')==='true';
-      const visible=active.filter(prompt=>(!onlyFavorites||preferences.get(prompt.id)?.favorite)&&
+      const onlyNotes=notesFilter.getAttribute('aria-pressed')==='true';
+      visibleWords=active.filter(prompt=>(!onlyFavorites||preferences.get(prompt.id)?.favorite)&&
+        (!onlyNotes||hooks.hasNotes(cards.get(prompt.cardId)))&&
         [prompt.en.target,prompt.ko.target].some(text=>text.toLowerCase().includes(search)));
-      wordList.replaceChildren(...visible.map(prompt=>wordRow(prompt,states.get(prompt.id)||{stage:0},preferences.get(prompt.id))));
-      if(!visible.length)report(active.length?'검색 결과가 없어요':'등록된 단어가 없어요');
+      if(sort==='added')visibleWords.reverse();
+      if(sort==='wrong')visibleWords.sort((a,b)=>(states.get(b.id)?.wrongCount||0)-(states.get(a.id)?.wrongCount||0));
+      if(sort==='alpha')visibleWords.sort((a,b)=>a.en.target.localeCompare(b.en.target));
+      if(sort==='recent')visibleWords.sort((a,b)=>(states.get(b.id)?.lastTestedAt||0)-(states.get(a.id)?.lastTestedAt||0));
+      if(sort==='random')hooks.shuffle(visibleWords);
+      if(reverse.getAttribute('aria-pressed')==='true')visibleWords.reverse();
+      wordList.replaceChildren(...visibleWords.map(prompt=>
+        wordRow(prompt,states.get(prompt.id)||{stage:0},preferences.get(prompt.id),cards.get(prompt.cardId))));
+      if(!visibleWords.length)report(active.length?'검색 결과가 없어요':'등록된 단어가 없어요');
     }catch(error){
       if(token!==listEpoch)return;
-      wordList.replaceChildren();get('allWordsCount').textContent='0';report(message(error));
+      visibleWords=[];wordList.replaceChildren();get('allWordsCount').textContent='0';report(message(error));
     }
   }
   get('tabAllWords').hidden=false;
   get('tabAllWords').addEventListener('click',renderWords);
   wordSearch.addEventListener('input',renderWords);
-  favoriteFilter.addEventListener('click',()=>{
-    favoriteFilter.setAttribute('aria-pressed',String(favoriteFilter.getAttribute('aria-pressed')!=='true'));
-    renderWords();
+  function press(control,pressed){
+    control.setAttribute('aria-pressed',String(pressed));
+    control.classList.toggle('active',pressed);
+  }
+  for(const filter of [favoriteFilter,notesFilter]){
+    filter.addEventListener('click',()=>{
+      press(filter,filter.getAttribute('aria-pressed')!=='true');
+      renderWords();
+    });
+  }
+  reverse.addEventListener('click',()=>{
+    press(reverse,reverse.getAttribute('aria-pressed')!=='true');
+    visibleWords.reverse();
+    wordList.replaceChildren(...Array.from(wordList.children).reverse());
+  });
+  const sorts=get('wordSortOptions').querySelectorAll('[data-sort]');
+  for(const control of sorts){
+    control.addEventListener('click',()=>{
+      sort=control.dataset.sort;
+      for(const item of sorts)press(item,item===control);
+      renderWords();
+    });
+  }
+  for(const control of get('wordDisplayOptions').querySelectorAll('[data-field]')){
+    control.addEventListener('click',()=>{
+      const field=control.dataset.field;
+      displayFields[field]=!displayFields[field];
+      press(control,displayFields[field]);
+      wordList.querySelectorAll('.word-expressions').forEach((body,index)=>{
+        body.replaceChildren();
+        expressions(body,visibleWords[index],displayFields);
+      });
+    });
+  }
+  document.addEventListener('question-notes-changed',()=>{
+    if(get('allWordsPane').classList.contains('active'))renderWords();
   });
   root.addEventListener('storage',event=>{
     if((event.key===settingsKey||event.key==='srs_cards_v2')&&get('allWordsPane').classList.contains('active'))renderWords();
@@ -314,7 +384,7 @@ function mount(hooks){
     get('wordQuizDoneBack').focus();
   }
   function showQuestion(){
-    clearTimeout(advanceTimer);
+    clearTimeout(advanceTimer);advancePending=false;
     if(!queue.length&&!retest&&missed.length){
       retest=true;queue=missed.map(item=>({...item,retest:1}));missed=[];
     }
@@ -326,6 +396,7 @@ function mount(hooks){
     updateStats();
     if(!current){showResults();return;}
     current.saved=false;
+    get('wordQuizQuestions').replaceChildren(...hooks.questionButtons(current.prompt),wrongBadge(wrongCounts.get(current.prompt.id)));
     api.render(current.prompt,output,false,current.retest===1?hooks.silhouette(current.prompt.en.target):'');
     announce(current.retest?'오답 재출제 · '+current.retest+'단계':'');
     input.focus();
@@ -351,6 +422,10 @@ function mount(hooks){
     }catch(error){if(epoch===token){voice?.reset();announce(message(error));}return;}
     finally{if(epoch===token)checking=false;}
     current.saved=true;
+    if(verdict==='wrong'){
+      wrongCounts.set(active.prompt.id,(wrongCounts.get(active.prompt.id)||0)+1);
+      get('wordQuizQuestions').lastElementChild.replaceWith(wrongBadge(wrongCounts.get(active.prompt.id)));
+    }
     get('word-voiceMic')?.setAttribute('hidden','');
     if(!current.retest){
       results.push({prompt:active.prompt,verdict});
@@ -367,7 +442,9 @@ function mount(hooks){
     next.hidden=false;
     if(current.retest&&verdict!=='wrong'){next.focus();return;}
     advanceTimer=setTimeout(()=>{
-      if(dialog.open&&epoch===token&&current===active)showQuestion();
+      if(!dialog.open||epoch!==token||current!==active)return;
+      if(questionOverlay.open)advancePending=true;
+      else showQuestion();
     },spokenMatch?5000:150);
   }
   function submit(){
@@ -391,6 +468,8 @@ function mount(hooks){
       const {definitions,retired,attempts,management}=api.records(read());
       const preferences=api.preferences(management);
       const cards=currentSources(), stats=api.project(attempts,hooks.schedule,management), prompts=[];
+      wrongCounts.clear();
+      for(const [id,state] of stats)wrongCounts.set(id,state.wrongCount);
       const activeDefinitions=definitions.filter(definition=>!retired.has(definition.id));
 
       for(const definition of activeDefinitions){
@@ -458,8 +537,11 @@ function mount(hooks){
       get('wordQuizDoneCopy'),selected.length,dialog);
   });
   get('wordQuizDoneBack').addEventListener('click',()=>dialog.close());
+  questionOverlay.addEventListener('close',()=>{
+    if(advancePending&&dialog.open&&!questionOverlay.open)showQuestion();
+  });
   dialog.addEventListener('close',()=>{
-    clearTimeout(advanceTimer);
+    clearTimeout(advanceTimer);advancePending=false;
     results.length=0;
     get('wordQuizDoneList').replaceChildren();
     get('wordQuizDoneMissedList').replaceChildren();

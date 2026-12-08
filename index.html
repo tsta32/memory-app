@@ -119,7 +119,10 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 .quiz-done-row{background:var(--surface-2);border:1.5px solid var(--border);border-radius:var(--r-md);padding:10px 12px;}
 .quiz-done-return{width:100%;font-weight:500;}
 #allWordsList{display:flex;flex-direction:column;gap:8px;max-height:520px;overflow-y:auto;}
-#allWordsPane .action-row{align-items:center;margin-bottom:8px;}
+.word-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+.word-question-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;}
+#wordQuestionOverlay{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;}
+#wordQuestionOverlay::backdrop{background:transparent;}
 .word-source{display:block;margin:4px 0;overflow-wrap:anywhere;}
 .word-source span{display:block;}
 .word-priority{margin:4px 0;}
@@ -350,9 +353,24 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <!-- ALL CARDS PANE -->
     <div class="pane" id="allWordsPane">
       <section class="card">
-        <div class="action-row">
+        <div class="word-toolbar" id="wordSortOptions">
           <strong>전체 <span id="allWordsCount">0</span>개</strong>
-          <button type="button" id="filterWordFavorites" aria-pressed="false">★ 즐겨찾기</button>
+          <button type="button" class="sort-btn active" data-sort="added" aria-pressed="true">추가순</button>
+          <button type="button" class="sort-btn" data-sort="wrong" aria-pressed="false">오답순</button>
+          <button type="button" class="sort-btn" data-sort="alpha" aria-pressed="false">알파벳순</button>
+          <button type="button" class="sort-btn" data-sort="random" aria-pressed="false">랜덤</button>
+          <button type="button" class="sort-btn" data-sort="recent" aria-pressed="false">최근 테스트순</button>
+          <button type="button" class="sort-btn" id="sortWordsReverse" aria-pressed="false" aria-label="역순">⇅</button>
+        </div>
+        <div class="word-toolbar">
+          <button type="button" class="sort-btn" id="filterWordFavorites" aria-pressed="false">★ 즐겨찾기</button>
+          <button type="button" class="sort-btn" id="filterWordNotes" aria-pressed="false">💬 질문 이력</button>
+        </div>
+        <div class="word-toolbar" id="wordDisplayOptions">
+          <button type="button" class="toggle-btn active" data-field="ko" aria-pressed="true">한국어 뜻</button>
+          <button type="button" class="toggle-btn active" data-field="en" aria-pressed="true">영어 표현</button>
+          <button type="button" class="toggle-btn active" data-field="sourceEn" aria-pressed="true">영어 원문</button>
+          <button type="button" class="toggle-btn active" data-field="sourceKo" aria-pressed="true">원문 한국어 해석</button>
         </div>
         <input type="search" id="allWordsSearch" aria-label="단어 검색" placeholder="한국어 또는 영어로 검색">
         <p id="allWordsStatus" class="muted" role="status"></p>
@@ -952,6 +970,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <div class="card" id="wordQuizPrompt" hidden>
       <p id="wordQuizKorean"></p>
       <p id="wordQuizEnglish" lang="en"></p>
+      <div class="word-question-actions" id="wordQuizQuestions"></div>
       <input id="wordQuizInput" type="text" aria-label="빈칸 답변" placeholder="빈칸에 들어갈 영어를 입력하세요" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div id="wordQuizVoice"></div>
       <button type="button" id="wordQuizCheck">확인</button>
@@ -993,6 +1012,8 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
   </div>
 </dialog>
 
+<dialog id="wordQuestionOverlay" aria-label="단어 질문"></dialog>
+
 <script src="business-contexts.js?v=80"></script>
 <script src="business-priorities.js?v=80"></script>
 <script src="card-overrides.js?v=94"></script>
@@ -1004,10 +1025,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="word-quiz.js?v=6"></script>
-<script src="word-quiz-ui.js?v=8"></script>
+<script src="word-quiz.js?v=7"></script>
+<script src="word-quiz-ui.js?v=9"></script>
 <script src="sync-merge.js?v=3"></script>
 <script src="voice-answer.js?v=10"></script>
-<script src="sync-bootstrap.js?v=104"></script>
+<script src="sync-bootstrap.js?v=105"></script>
 </body>
 </html>

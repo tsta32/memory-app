@@ -150,10 +150,12 @@ function project(attempts,schedule,management=[]){
   for(const entry of timeline){
     let state=stats.get(entry.target);
     if(!state){
-      state={stage:0,dueAt:0,everAnswered:false,ngCount:0,firstCorrectAt:0,correct:0,wrong:0,manual:0};
+      state={stage:0,dueAt:0,everAnswered:false,ngCount:0,firstCorrectAt:0,correct:0,wrong:0,manual:0,wrongCount:0,lastTestedAt:0};
       stats.set(entry.target,state);
     }
     if(entry.field==='schedule'){Object.assign(state,entry.value,{everAnswered:true});continue;}
+    state.lastTestedAt=entry.at;
+    if(entry.verdict==='wrong')state.wrongCount++;
     if(entry.retest)continue;
     if(entry.verdict==='wrong'){state.wrong++;state.ngCount++;}
     else{
