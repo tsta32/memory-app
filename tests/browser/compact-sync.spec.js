@@ -221,6 +221,8 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
       await expect.poll(()=>savedRange(phone)).toEqual(target);
       expect((await state(phone)).cards[0]).toMatchObject({en:source.en,ko:source.ko,ngCount:1,stage:2,dueAt:123});
+      expect(await phone.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],secondTarget.id)).toEqual(secondTarget);
+      expect(await chromebook.evaluate(()=>sessionStorage.getItem('memory-proposal-continuation'))).toBeNull();
     }
     await chromebook.locator('#restoreFile').setInputFiles({ name: 'legacy.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ cards: legacy.srs_cards_v2 })) });
