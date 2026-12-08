@@ -188,7 +188,12 @@ async function applyRanges(settings,cards,proposal){
   }
   return {settings:changes.length?append(settings,changes):settings,added:changes.filter(([type])=>type==='definition').length,skipped,blocked};
 }
-const api={define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
+function preferences(settings){
+  const events=Object.entries(settings).filter(([key])=>key.startsWith('wordQuizPrefs.v1:')).map(([key,value])=>({id:key.slice(17),...value})).filter(e=>goodId(e.target)&&Number.isSafeInteger(e.at)&&(['favorite','priority'].includes(e.field))&&(e.field==='favorite'?typeof e.value==='boolean':['essential','important','normal'].includes(e.value)));
+  events.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
+  const result=new Map();for(const e of events)result.set(e.target,{...result.get(e.target),[e.field]:e.value});return result;
+}
+const api={preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);
