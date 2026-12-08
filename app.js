@@ -568,7 +568,10 @@ function loadAll(){
   try{var bs=localStorage.getItem(BIZ_SESSIONS_KEY);if(bs)bizSessions=JSON.parse(bs)||[];}catch(e){}
   try{var eh=localStorage.getItem(ERROR_HISTORY_KEY);if(eh){var ep=JSON.parse(eh);errorHistory=Array.isArray(ep)?ep:(ep&&Array.isArray(ep.records)?ep.records:[]);if(!Array.isArray(ep)&&(!ep||!Array.isArray(ep.records)))errorHistoryWritable=false;}}catch(e){errorHistoryWritable=false;}
 }
-function saveNotes(){try{localStorage.setItem(NOTES_KEY,JSON.stringify(notes));}catch(e){}}
+function saveNotes(){
+  try{localStorage.setItem(NOTES_KEY,JSON.stringify(notes));}catch(e){}
+  document.dispatchEvent(new Event('question-notes-changed'));
+}
 function saveTrends(){try{localStorage.setItem(TRENDS_KEY,JSON.stringify(trends));}catch(e){}}
 
 /* ---------- chapter helpers ---------- */
@@ -2662,6 +2665,16 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
     scope:function(card){var ids=Object.keys(selectedChapterIds).map(Number);
       return (!ids.length||ids.includes(card.chapterId))&&matchesPriority(card,quizPriorityMode())&&(!quizBmOnly||card.bookmarked);
     },
+    hasNotes:function(card){return !!notes[card.sequence]?.length;},
+    questionButtons:function(prompt,source){
+      var id=source?.sequence??cards.find(function(c){return window.CardOverrides.key(c)===prompt.cardId;})?.id;
+      if(id==null)return [];
+      var context='영어 표현: '+prompt.en.target+'\n한국어 뜻: '+prompt.ko.target+
+        '\n영어 원문: '+prompt.en.before+prompt.en.target+prompt.en.after+
+        '\n원문 한국어 해석: '+prompt.ko.before+prompt.ko.target+prompt.ko.after;
+      return [makeSentenceActionButton(id,'ask',context),makeSentenceActionButton(id,'history')];
+    },
+    shuffle:shuffleArray,
     priorityOptions:priorityOptions,
     reviewStatus:reviewStatus,
     openSchedule:openScheduleModal,
@@ -3052,21 +3065,47 @@ var QUICK_PROMPTS=[
 var lastAskCardId=null;
 var askContextOverride=null;
 var askConversation=[]; // [{role:'user',content:''},{role:'assistant',content:''}]
+var askSessionId=0;
 var askSavedCount=0;    // 이미 저장한 턴 수 (갱신 저장용)
+
+function showQuestionOverlay(id){
+  var overlay=$(id),host=$('wordQuestionOverlay');
+  // A modal dialog makes the rest of the document inert, including body overlays.
+  if($('wordQuizDialog').open&&!host.open){
+    host.setAttribute('aria-label',id==='askModal'?'질문하기':'질문 이력');
+    host.appendChild(overlay);
+    overlay.classList.add('show');
+    host.showModal();
+  }else overlay.classList.add('show');
+}
+function closeQuestionOverlay(id){
+  var overlay=$(id),host=$('wordQuestionOverlay');
+  overlay.classList.remove('show');
+  if(overlay.parentElement===host){
+    host.close();
+    document.body.appendChild(overlay);
+  }
+}
+on('wordQuestionOverlay','cancel',function(event){
+  event.preventDefault();
+  if($('askModal').parentElement===event.currentTarget)closeAskModal();
+  else closeQuestionOverlay('notesModal');
+});
 
 function openAskModal(cardId,sentenceOverride){
   if(!canInspectCard(cardId))return;
   var c=sentenceOverride?{ko:String(sentenceOverride),en:String(sentenceOverride)}:findCard(cardId);if(!c)return;
   if(!apiKey){alert('AI 질문을 사용할 수 없습니다. 연결 설정을 확인해주세요.');return;}
+  askSessionId=Math.max(Date.now(),askSessionId+1);
   askTargetCardId=cardId||null;
   askContextOverride=sentenceOverride?String(sentenceOverride):null;
   askConversation=[];
   askSavedCount=0;
-  $('askCardPreview').innerHTML=sentenceOverride?'<strong>'+esc(sentenceOverride)+'</strong>':cardDetailsHTML(c);
+  $('askCardPreview').innerHTML=sentenceOverride?'<strong style="white-space:pre-line;">'+esc(sentenceOverride)+'</strong>':cardDetailsHTML(c);
   $('askInput').value='';
   $('askAnswer').style.display='none';$('askAnswer').innerHTML='';
   $('askLoading').style.display='none';
-  $('askSaveBtn').style.display='none';
+  $('askSaveBtn').style.display='none';$('askSaveBtn').disabled=false;
   $('askSendBtn').style.display='block';$('askSendBtn').disabled=false;
   $('askSendBtn').textContent='질문하기';
   var qb=$('askQuickBtns');qb.innerHTML='';
@@ -3077,8 +3116,8 @@ function openAskModal(cardId,sentenceOverride){
     btn.addEventListener('click',function(){$('askInput').value=p;$('askInput').focus();});
     qb.appendChild(btn);
   });
-  $('askModal').classList.add('show');
-  setTimeout(function(){$('askInput').focus();},100);
+  showQuestionOverlay('askModal');
+  $('askInput').focus();
 }
 
 function appendAskableText(container,label,text,bodyStyle,cardId,action){
@@ -3136,7 +3175,7 @@ function renderConversation(){
 }
 
 function closeAskModal(){
-  $('askModal').classList.remove('show');
+  closeQuestionOverlay('askModal');
   askTargetCardId=null;askContextOverride=null;askConversation=[];askSavedCount=0;
 }
 on('askModalClose','click',closeAskModal);
@@ -3145,6 +3184,7 @@ on('askModalClose2','click',closeAskModal);
 on('askSendBtn','click',function(){
   var q=$('askInput').value.trim();
   if(!q)return;
+  var session=askSessionId;
   var c=askContextOverride?null:findCard(askTargetCardId);if(!c&&!askContextOverride)return;
   $('askLoading').style.display='block';
   $('askSendBtn').disabled=true;
@@ -3157,6 +3197,7 @@ on('askSendBtn','click',function(){
   msgs.push({role:'user',content:q});
 
   openAICompatRequest(800, msgs, systemPrompt).then(function(r){return r.json();}).then(function(data){
+    if(session!==askSessionId||!$('askModal').classList.contains('show'))return;
     $('askLoading').style.display='none';
     $('askSendBtn').disabled=false;
     if(data.error){
@@ -3175,8 +3216,9 @@ on('askSendBtn','click',function(){
     $('askSaveBtn').style.display=askTargetCardId?'block':'none';
     $('askSaveBtn').textContent=askSavedCount>0?'💾 저장 갱신':'💾 저장';
     $('askSendBtn').textContent='추가 질문하기';
-    setTimeout(function(){$('askInput').focus();},100);
+    $('askInput').focus();
   }).catch(function(err){
+    if(session!==askSessionId||!$('askModal').classList.contains('show'))return;
     $('askLoading').style.display='none';$('askSendBtn').disabled=false;
     var errDiv=document.createElement('div');
     errDiv.style.cssText='color:var(--danger);font-size:13px;padding:8px;';
@@ -3188,52 +3230,47 @@ on('askSendBtn','click',function(){
 on('askSaveBtn','click',function(){
   if(!askConversation.length||!askTargetCardId)return;
   var c=findCard(askTargetCardId);if(!c)return;
+  var session=askSessionId,turns=askConversation.length/2;
   $('askSaveBtn').disabled=true;$('askSaveBtn').textContent='저장 중...';
 
   // 전체 대화를 하나의 텍스트로
   var fullText=askConversation.map(function(m){return(m.role==='user'?'Q: ':'A: ')+m.content;}).join('\n\n');
   var firstQ=askConversation[0]?askConversation[0].content:'';
-  var lastA=askConversation.filter(function(m){return m.role==='assistant';}).slice(-1)[0];
-  lastA=lastA?lastA.content:'';
 
   var summaryPrompt='다음 대화를 원인-질문요약-결론 세 가지로 각각 한 문장씩 한국어로 요약해줘. JSON 형식으로만: {"cause":"...","question":"...","conclusion":"..."}';
   openAICompatRequest(300, [{role:'user',content:summaryPrompt+'\n\n'+fullText}], null).then(function(r){return r.json();}).then(function(data){
     var raw=(data.content&&data.content[0]&&data.content[0].text)||'{}';
     var summary={cause:'',question:firstQ.length>30?firstQ.substring(0,30)+'...':firstQ,conclusion:''};
     try{var p=JSON.parse(raw.replace(/```json|```/g,'').trim());if(p)summary=p;}catch(e){}
-    saveNoteEntry(c,firstQ,fullText,summary);
+    saveNoteEntry(c,firstQ,fullText,summary,session,turns);
   }).catch(function(){
     var summary={cause:'',question:firstQ.length>30?firstQ.substring(0,30)+'...':firstQ,conclusion:''};
-    saveNoteEntry(c,firstQ,fullText,summary);
+    saveNoteEntry(c,firstQ,fullText,summary,session,turns);
   });
 });
 
-function saveNoteEntry(c,firstQ,fullText,summary){
+function saveNoteEntry(c,firstQ,fullText,summary,session,turns){
   var date=new Date().toLocaleDateString('ko-KR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
   // 같은 세션의 이전 저장이 있으면 갱신, 없으면 새로 추가
-  if(!notes[askTargetCardId])notes[askTargetCardId]=[];
+  var cardNotes=notes[c.id]||(notes[c.id]=[]);
   // sessionNoteId로 같은 대화 재저장 여부 판단
-  var existing=notes[askTargetCardId].find(function(n){return n.sessionId===askSessionId;});
-  var entry={id:existing?existing.id:Date.now(),sessionId:askSessionId,date:date,q:firstQ,a:fullText,summary:summary,cardKo:c.ko,cardEn:c.en,turns:askConversation.length/2};
+  var existing=cardNotes.find(function(n){return n.sessionId===session;});
+  var entry={id:existing?existing.id:Date.now(),sessionId:session,date:date,q:firstQ,a:fullText,summary:summary,cardKo:c.ko,cardEn:c.en,turns:turns};
   if(existing){
-    var idx=notes[askTargetCardId].indexOf(existing);
-    notes[askTargetCardId][idx]=entry;
+    var idx=cardNotes.indexOf(existing);
+    cardNotes[idx]=entry;
   } else {
-    notes[askTargetCardId].unshift(entry);
+    cardNotes.unshift(entry);
   }
   saveNotes();
+  renderAllCards();
+  if(session!==askSessionId||!$('askModal').classList.contains('show'))return;
   $('askSaveBtn').disabled=false;$('askSaveBtn').textContent='✓ 저장됨';
   askSavedCount++;
   setTimeout(function(){
-    $('askSaveBtn').textContent='💾 저장 갱신';
-    renderAllCards();
+    if(session===askSessionId&&$('askModal').classList.contains('show'))$('askSaveBtn').textContent='💾 저장 갱신';
   },1200);
 }
-
-// 세션 ID: 모달 열릴 때마다 새 ID
-var askSessionId=0;
-var _origOpenAsk=openAskModal;
-openAskModal=function(cardId,sentenceOverride){askSessionId=Date.now();_origOpenAsk(cardId,sentenceOverride);};
 
 /* ---------- 질문 이력 모달 ---------- */
 function openNotesModal(cardId){
@@ -3271,9 +3308,9 @@ function openNotesModal(cardId){
       list.appendChild(block);
     });
   }
-  $('notesModal').classList.add('show');
+  showQuestionOverlay('notesModal');
 }
-on('notesModalClose','click',function(){$('notesModal').classList.remove('show');});
+on('notesModalClose','click',function(){closeQuestionOverlay('notesModal');});
 
 /* ---------- 암기 모드에서 질문 버튼 (renderMemCards에서 호출) ---------- */
 function makeMemAskBtns(cardId){

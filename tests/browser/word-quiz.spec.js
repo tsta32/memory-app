@@ -3,16 +3,16 @@ const {define}=require('../../word-quiz');
 const card={id:'id:number:901',en:'We identified the cause and followed up.',ko:'우리는 원인을 파악하고 후속 조치를 했다.'};
 const span=(text,part)=>[text.indexOf(part),text.indexOf(part)+part.length];
 
-async function fixture(page,enabled=true,transcript){
-  await page.addInitScript(({card})=>{
+async function fixture(page,enabled=true,transcript,extra){
+  await page.addInitScript(({card,extra})=>{
     if(localStorage.getItem('word_quiz_test_seed'))return;
     localStorage.setItem('word_quiz_test_seed','1');
-    localStorage.setItem('srs_cards_v2',JSON.stringify({cards:[
-      {...card,id:901,chapterId:9,stage:3,dueAt:1,everAnswered:true,ngCount:7,lastTestedAt:11}
-    ],nextId:902}));
+    const cards=[{...card,id:901,chapterId:9,stage:3,dueAt:1,everAnswered:true,ngCount:7,lastTestedAt:11}];
+    if(extra)cards.push({...extra,id:902,chapterId:9,stage:0,dueAt:0,everAnswered:false,ngCount:0});
+    localStorage.setItem('srs_cards_v2',JSON.stringify({cards,nextId:extra?903:902}));
     localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:9,name:'Word quiz fixture'}],nextId:10}));
     localStorage.setItem('srs_settings_v1',JSON.stringify({volume:0,manualCorrectTotal:5}));
-  },{card});
+  },{card,extra});
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(transcript&&url.pathname.endsWith('/voice-answer.js')){
@@ -45,8 +45,8 @@ async function fixture(page,enabled=true,transcript){
   await page.locator('#memory-sync-local').click();
   await expect(page.locator('#chapterSelectList')).toContainText('Word quiz fixture');
 }
-async function importRange(page,target,translation){
-  const entry=await define(card,{en:span(card.en,target),ko:span(card.ko,translation)});
+async function importRange(page,target,translation,source=card){
+  const entry=await define(source,{en:span(source.en,target),ko:span(source.ko,translation)});
   await page.locator('#manageWordBtn').click();
   await page.locator('#wordQuizImport').setInputFiles({name:'synthetic.json',mimeType:'application/json',
     buffer:Buffer.from(JSON.stringify({kind:'memory-app-word-quiz-range-candidates',version:1,entries:[entry]}))});
@@ -360,4 +360,129 @@ test('a word preference cannot bypass the storage capacity check',async({page})=
   await expect(page.locator('#allWordsStatus')).toContainText('저장 공간이 부족합니다');
   await expect(favorite).toHaveAttribute('aria-pressed','false');
   expect(await stored(page)).toEqual(before);
+});
+
+
+test('question overlays preserve the word exam and share saved history by source sentence',async({page})=>{
+  const other={id:'id:number:902',en:'Please check again.',ko:'다시 확인해 주세요.'};
+  await fixture(page,true,undefined,other);
+  await importRange(page,'identified','파악하고');
+  await importRange(page,'followed up','후속 조치를 했다');
+  await importRange(page,'check','확인해',other);
+  const requests=[];
+  await page.route('https://lively-wave-a149.tsta32.workers.dev/**',route=>{
+    const payload=route.request().postDataJSON();
+    requests.push(payload);
+    const text=payload.max_tokens===300?JSON.stringify({question:'표현의 뜻'}):'이 문맥에서는 파악했다는 뜻입니다.';
+    return route.fulfill({json:{content:[{text}]}});
+  });
+  await page.locator('#customCountInput').fill('1');
+  await page.locator('#customCountBtn').click();
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  await enterAnswer(page,'identify');
+  await page.locator('#wordQuizCheck').click();
+  await page.locator('#wordQuizQuestions').getByTitle('질문하기').click();
+  await expect(page.locator('#wordQuestionOverlay')).toBeVisible();
+  await expect(page.locator('#askInput')).toBeFocused();
+  expect(requests).toHaveLength(0);
+  await page.locator('#askInput').fill('이 표현의 뜻은 무엇인가요?');
+  await page.locator('#askSendBtn').click();
+  await expect(page.locator('#askAnswer')).toContainText('파악했다는 뜻');
+  expect(requests[0].messages[0].content).toContain('영어 표현: identified');
+  expect(requests[0].messages[0].content).toContain(card.en);
+  expect(requests[0].messages[0].content).toContain(card.ko);
+  await page.locator('#askSaveBtn').click();
+  await expect(page.locator('#askSaveBtn')).toContainText('저장됨');
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_notes_v1')));
+  expect(Object.keys(saved)).toEqual(['901']);
+  expect(saved[901][0]).toMatchObject({cardEn:card.en,cardKo:card.ko,turns:1});
+  await page.locator('#askModalClose').click();
+  await expect(page.locator('#wordQuizDialog')).toBeVisible();
+  await expect(page.locator('#wordQuizInput')).toHaveValue('identify');
+  await expect(page.locator('#wordQuizManual')).toBeVisible();
+  await expect(page.locator('#wordQuizProgress')).toHaveText('0/1');
+  await page.locator('#wordQuizManual').click();
+
+  const result=page.locator('#wordQuizDoneList .quiz-done-row');
+  await result.getByTitle('질문하기').click();
+  await expect(page.locator('#askCardPreview')).toContainText('identified');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wordQuestionOverlay')).toBeHidden();
+  await expect(page.locator('#wordQuizDone')).toBeVisible();
+  await result.getByTitle('질문 이력').click();
+  await expect(page.locator('#notesList')).toContainText('표현의 뜻');
+  await page.locator('#notesModalClose').click();
+  await page.locator('#wordQuizDoneBack').click();
+
+  await page.locator('#tabAllWords').click();
+  const rows=page.locator('#allWordsList .fc-row');
+  await expect(rows).toHaveCount(3);
+  await page.locator('#filterWordNotes').click();
+  await expect(rows.locator('.fc-en')).toHaveText(['followed up','identified']);
+  const sibling=rows.first();
+  await sibling.getByTitle('질문하기').click();
+  await expect(page.locator('#askCardPreview')).toContainText('영어 표현: followed up');
+  await page.locator('#askModalClose2').click();
+  await sibling.getByTitle('질문 이력').click();
+  await expect(page.locator('#notesList')).toContainText('표현의 뜻');
+  await page.locator('#notesModalClose').click();
+  await page.locator('#tabAllCards').click();
+  await page.locator('#allCardsList .fc-row').filter({hasText:card.en}).getByTitle('질문 이력').click();
+  await expect(page.locator('#notesList')).toContainText('표현의 뜻');
+  expect(requests).toHaveLength(2);
+});
+
+test('word list can sort by its own attempts and mask each displayed field independently',async({page})=>{
+  await fixture(page);
+  const identified=await importRange(page,'identified','파악하고');
+  const cause=await importRange(page,'cause','원인을');
+  await importRange(page,'followed up','후속 조치를 했다');
+  await page.evaluate(({identified,cause})=>{
+    const key='srs_settings_v1',saved=JSON.parse(localStorage.getItem(key));
+    const attempts=[[identified.id,1,'wrong',0],[identified.id,2,'wrong',1],[cause.id,3,'correct',0]];
+    const changes=attempts.map(([target,at,verdict,retest])=>
+      ['attempt',crypto.randomUUID(),{target,at,verdict,retest}]);
+    localStorage.setItem(key,JSON.stringify(MemoryWordQuiz.append(saved,changes)));
+  },{identified,cause});
+  await page.locator('#tabAllWords').click();
+  const pane=page.locator('#allWordsPane'), english=pane.locator('.fc-en');
+  await expect(english).toHaveText(['followed up','cause','identified']);
+  await pane.getByRole('button',{name:'오답순'}).click();
+  await expect(english.first()).toHaveText('identified');
+  await expect(pane.locator('.fc-row').first()).toContainText('누적 오답 2회');
+  await expect(pane.locator('.fc-row').filter({has:page.locator('.fc-ko',{hasText:'후속 조치를 했다'})})).toContainText('누적 오답 0회');
+  await pane.getByRole('button',{name:'최근 테스트순'}).click();
+  await expect(english).toHaveText(['cause','identified','followed up']);
+  await pane.getByRole('button',{name:'알파벳순'}).click();
+  await expect(english).toHaveText(['cause','followed up','identified']);
+  await pane.getByRole('button',{name:'역순'}).click();
+  await expect(english).toHaveText(['identified','followed up','cause']);
+  await pane.getByRole('button',{name:'랜덤'}).click();
+  await expect(pane.getByRole('button',{name:'랜덤'})).toHaveAttribute('aria-pressed','true');
+  await expect(english).toHaveCount(3);
+  expect((await english.allTextContents()).sort()).toEqual(['cause','followed up','identified']);
+  await pane.getByRole('searchbox').fill('followed up');
+  const row=pane.locator('.fc-row'),caption=row.locator('.word-source');
+  await expect(row).toHaveCount(1);
+  await pane.getByRole('button',{name:'영어 표현',exact:true}).click();
+  await expect(row.locator('.fc-en')).toHaveCount(0);
+  await expect(caption.locator('[lang=en]')).toHaveText('We identified the cause and ….');
+  await expect(row.locator('.fc-ko')).toHaveText('후속 조치를 했다');
+  await pane.getByRole('button',{name:'한국어 뜻',exact:true}).click();
+  await expect(row.locator('.fc-ko')).toHaveCount(0);
+  await expect(caption.locator('[lang=ko]')).toHaveText('우리는 원인을 파악하고 ….');
+  await pane.getByRole('button',{name:'영어 원문',exact:true}).click();
+  await expect(caption.locator('[lang=en]')).toHaveCount(0);
+  await expect(caption.locator('[lang=ko]')).toBeVisible();
+  await pane.getByRole('button',{name:'원문 한국어 해석',exact:true}).click();
+  await expect(caption).toHaveCount(0);
+  await pane.getByRole('button',{name:'영어 표현',exact:true}).click();
+  await expect(row.locator('.fc-en')).toHaveText('followed up');
+  await expect(caption).toHaveCount(0);
+  await pane.getByRole('button',{name:'한국어 뜻',exact:true}).click();
+  await expect(row.locator('.fc-ko')).toHaveText('후속 조치를 했다');
+  await pane.getByRole('button',{name:'영어 원문',exact:true}).click();
+  await expect(caption.locator('[lang=en]')).toHaveText(card.en);
+  await expect(caption.locator('[lang=ko]')).toHaveCount(0);
 });
