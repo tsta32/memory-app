@@ -325,6 +325,7 @@ function canRefresh(){
   return document.visibilityState!=='hidden'&&!localDirty&&!studyProtected()&&
     !document.querySelector('.modal.show, .modal-overlay.show');
 }
+var proposalContinuationKey='memory-proposal-continuation';
 var proposalCheckAt=0, proposalCache=new Map(), proposalScope='', proposalInspection=null;
 async function proposalRequest(path, generation){
   var response=await fetch(new URL('proposals/'+path,API),{method:'POST',redirect:'error',
@@ -392,6 +393,7 @@ async function checkProposals(received, expected){
         var confirmed=await request('get');
         if(settled()&&confirmed.compact&&signature(confirmed.data)!==expected){
           applyRemote(confirmed.data,confirmed.compact);
+          try{sessionStorage.setItem(proposalContinuationKey,String(Date.now()+60000));}catch(e){}
           window.location.reload();
         }
       }
@@ -451,6 +453,8 @@ function showCodeEntry(){
   input.addEventListener('keydown',function(e){if(e.key==='Enter')overlay.querySelector('#memory-sync-start').click();});
 }
 function connectAndLoad(){
+  var continueProposals=false;
+  try{continueProposals=Number(sessionStorage.getItem(proposalContinuationKey))>Date.now();sessionStorage.removeItem(proposalContinuationKey);}catch(e){}
   installStorageHooks();
   // Restore local session/card journal before any remote snapshot can replace it.
   if(studyProtected()){loadApp();startPolling();return;}
@@ -459,7 +463,7 @@ function connectAndLoad(){
     if(hasData(r.data)||completeSnapshot(r.data)){
       applyRemote(r.data,r.compact);loadApp();startPolling();
       // Reuse the initial pull to continue queued batches after a confirmed reload.
-      if(canRefresh()&&syncLimits.until('read')<=Date.now()&&signature(snapshot())===signature(r.data)){
+      if(continueProposals&&canRefresh()&&syncLimits.until('read')<=Date.now()&&signature(snapshot())===signature(r.data)){
         pulling=true;
         checkProposals(r,signature(snapshot())).catch(function(error){syncLimits.remember(error);})
           .finally(function(){pulling=false;});
