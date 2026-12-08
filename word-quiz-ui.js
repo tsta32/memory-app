@@ -258,7 +258,7 @@ function mount(hooks){
     },spokenMatch?5000:150);
   }
   function submit(){
-    if(!current||current.saved||checking||check.hidden||!input.value.trim())return;
+    if(!current||current.saved||checking||check.hidden)return;
     voice?.reset();
     if(hooks.grade(input.value,current.prompt.en.target)){finish('correct');return;}
     voiceHost.hidden=true;
