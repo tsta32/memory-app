@@ -315,7 +315,7 @@ test('word management drives quiz scope and review without altering its source c
   await row.getByRole('button',{name:'복습 스케줄 설정'}).click();
   await page.locator('#scheduleSelect').selectOption('2');
   await page.locator('#scheduleConfirm').click();
-  await expect(row.locator('.due-tag')).toContainText('Lv2');
+  await expect(row.locator('.due-tag:not(.ng-badge)')).toContainText('Lv2');
   await page.locator('#filterWordFavorites').click();
   await expect(rows).toHaveCount(1);
   expect((await stored(page)).cards).toBe(before.cards);
