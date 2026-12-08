@@ -77,6 +77,29 @@ Do not assume direct access to another agent's conversation or execution
 environment. This collaboration policy does not authorize new permissions,
 automatic merges, deployments or changes to existing operating paths.
 
+
+### ChatGPT-first development and agent budget
+
+Prefer ordinary ChatGPT with the existing GitHub connector for repository
+inspection, design, scoped code and test changes, development branches, PRs,
+and CI result/log analysis whenever its available capabilities suffice.
+Use existing GitHub Actions for mandatory automated tests. Verify the exact
+PR head and required successful checks before release. Do not treat a queued
+or running check as success. Retrieve results directly on the next user
+request; do not require the user to relay accessible CI results or assume
+continuous background monitoring.
+
+Reserve Work and Codex execution for tasks that actually require their
+runtime, authenticated operational access, complex implementation, or
+verification unavailable through ordinary ChatGPT and existing CI. Delegate
+only the unresolved scope, reuse valid evidence, and avoid duplicate agent
+work. Keep implementation and validation records in the relevant PR and
+unresolved follow-ups in existing GitHub issues when needed. Preserve all
+existing approval, security, data integrity, release and cost constraints.
+Do not add credentials, paid services, scheduled jobs or permissions merely
+to avoid agent usage. If required access or verification is unavailable,
+report the precise blocker and request only unavoidable user action.
+
 ## Sentence review and fresh catalog for application
 
 Read-only catalog audits and review-only sentence drafts, including concrete before/after suggestions shown in chat, may use the latest published private catalog and matching status at the same commit after checking the catalog hash and conflict count. State the snapshot timestamp and scope; do not claim current Worker or device parity. No fresh dispatch is required for discussion or review-only drafts. Before creating an importable proposal, saving changes, or applying edits, refresh using the existing procedure, recheck each affected ID and baseline, duplicates and conflicts, and preserve user edits. Never silently overwrite a changed baseline or use an older catalog after a required refresh fails.
