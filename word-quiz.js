@@ -85,14 +85,29 @@ function render(prompt,{english,korean},revealed=false,clue='') {
 }
 
 const prefix='wordQuiz.v1:';
+const legacyPrefix='wordQuizPrefs.v1:';
+const isJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
 const keyEntry=(type,id)=>prefix+type+':'+id;
+const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
+function validManagement(entry,legacy){
+  if(!goodId(entry?.target)||!Number.isSafeInteger(entry.at)||entry.at<=0||
+      Object.keys(entry).length!==4)return false;
+  const {field,value}=entry;
+  if(field==='favorite')return typeof value==='boolean';
+  if(field==='priority')return ['essential','important','supplementary'].includes(value)||(legacy&&value==='normal');
+  return !legacy&&field==='schedule'&&value&&Object.keys(value).length===2&&
+    Number.isInteger(value.stage)&&value.stage>=0&&value.stage<=9&&
+    Number.isSafeInteger(value.dueAt)&&value.dueAt>=entry.at&&value.dueAt<=entry.at+3650*86400000;
+}
 function records(settings) {
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings');
-  const definitions=[],retired=new Set(),attempts=[];
+  const definitions=[],retired=new Set(),attempts=[],management=[];
+  const eventIds=new Set();
   for(const [key,value] of Object.entries(settings)){
-    if(!key.startsWith(prefix))continue;
-    const [type,id,...rest]=key.slice(prefix.length).split(':');
+    if(!isJournalKey(key))continue;
+    const legacy=key.startsWith(legacyPrefix);
+    const [type,id,...rest]=legacy?['manage',key.slice(legacyPrefix.length)]:key.slice(prefix.length).split(':');
     if(rest.length||!goodId(id))throw Error('Invalid word record identity');
     if(type==='definition'&&value?.id===id&&typeof value.cardId==='string'&&
         /^[0-9a-f]{64}$/.test(value.sourceSha256??'')&&Array.isArray(value.en)&&Array.isArray(value.ko)){
@@ -102,14 +117,19 @@ function records(settings) {
     }else if(type==='attempt'&&goodId(value?.target)&&Number.isSafeInteger(value.at)&&value.at>0&&
         ['correct','manual','wrong'].includes(value.verdict)&&[0,1,2].includes(value.retest)){
       attempts.push({...value,id});
+    }else if(type==='manage'&&validManagement(value,legacy)){
+      if(eventIds.has(id))throw Error('Conflicting word management identity');
+      eventIds.add(id);
+      management.push({...value,id});
     }else throw Error('Invalid word record');
   }
   const known=new Set(definitions.map(entry=>entry.id));
-  if([...retired].some(id=>!known.has(id))||attempts.some(entry=>!known.has(entry.target))){
+  if([...retired].some(id=>!known.has(id))||[...attempts,...management].some(entry=>!known.has(entry.target))){
     throw Error('Incomplete word records');
   }
-  attempts.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
-  return {definitions,retired,attempts};
+  attempts.sort(eventOrder);
+  management.sort(eventOrder);
+  return {definitions,retired,attempts,management};
 }
 function append(settings, additions){
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings');
@@ -124,14 +144,16 @@ function append(settings, additions){
   records(next);
   return next;
 }
-function project(attempts,schedule){
+function project(attempts,schedule,management=[]){
   const stats=new Map();
-  for(const entry of attempts){
+  const timeline=management.length?[...attempts,...management.filter(entry=>entry.field==='schedule')].sort(eventOrder):attempts;
+  for(const entry of timeline){
     let state=stats.get(entry.target);
     if(!state){
       state={stage:0,dueAt:0,everAnswered:false,ngCount:0,firstCorrectAt:0,correct:0,wrong:0,manual:0};
       stats.set(entry.target,state);
     }
+    if(entry.field==='schedule'){Object.assign(state,entry.value,{everAnswered:true});continue;}
     if(entry.retest)continue;
     if(entry.verdict==='wrong'){state.wrong++;state.ngCount++;}
     else{
@@ -188,12 +210,15 @@ async function applyRanges(settings,cards,proposal){
   }
   return {settings:changes.length?append(settings,changes):settings,added:changes.filter(([type])=>type==='definition').length,skipped,blocked};
 }
-function preferences(settings){
-  const events=Object.entries(settings).filter(([key])=>key.startsWith('wordQuizPrefs.v1:')).map(([key,value])=>({id:key.slice(17),...value})).filter(e=>goodId(e.target)&&Number.isSafeInteger(e.at)&&(['favorite','priority'].includes(e.field))&&(e.field==='favorite'?typeof e.value==='boolean':['essential','important','normal'].includes(e.value)));
-  events.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
-  const result=new Map();for(const e of events)result.set(e.target,{...result.get(e.target),[e.field]:e.value});return result;
+function preferences(management){
+  const result=new Map();
+  for(const {target,field,value} of management){
+    if(field==='schedule')continue;
+    result.set(target,{...result.get(target),[field]:value==='normal'?'supplementary':value});
+  }
+  return result;
 }
-const api={preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
+const api={isJournalKey,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);

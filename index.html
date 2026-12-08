@@ -33,7 +33,7 @@ button{font-family:'Nunito',sans-serif;background:var(--surface);border:1.5px so
 button:active{transform:scale(0.96);}
 button:disabled{opacity:0.38;cursor:default;}
 button:disabled:active{transform:none;}
-input[type="text"],input[type="number"]{font-family:'Nunito',sans-serif;width:100%;height:44px;padding:0 16px;border-radius:var(--r-full);border:1.5px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:15px;font-weight:600;}
+input[type="text"],input[type="number"],#allWordsSearch{font-family:'Nunito',sans-serif;width:100%;height:44px;padding:0 16px;border-radius:var(--r-full);border:1.5px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:15px;font-weight:600;}
 input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42,157,143,0.15);}
 .card{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r-xl);padding:20px;box-shadow:0 2px 12px rgba(0,0,0,0.05);}
 .muted{color:var(--text-2);font-size:13px;font-weight:600;}
@@ -118,6 +118,11 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 .quiz-done-caption{font-size:13px;font-weight:700;margin-bottom:8px;}
 .quiz-done-row{background:var(--surface-2);border:1.5px solid var(--border);border-radius:var(--r-md);padding:10px 12px;}
 .quiz-done-return{width:100%;font-weight:500;}
+#allWordsList{display:flex;flex-direction:column;gap:8px;max-height:520px;overflow-y:auto;}
+#allWordsPane .action-row{align-items:center;margin-bottom:8px;}
+.word-source{display:block;margin:4px 0;overflow-wrap:anywhere;}
+.word-source span{display:block;}
+.word-priority{margin:4px 0;}
 #wordQuizStatus{margin:10px 0 0;}
 .word-quiz-count-accent{color:var(--info);}
 .word-quiz-count-remaining{color:var(--warning);}
@@ -265,6 +270,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <div class="main-tabs">
       <button class="main-tab active" id="tabQuiz">학습</button>
       <button class="main-tab" id="tabAllCards">전체 문장</button>
+      <button class="main-tab" id="tabAllWords" hidden>전체 단어</button>
       <button class="main-tab" id="tabAdd">카드 관리</button>
       <button class="main-tab" id="tabSettings">⚙ 설정</button>
     </div>
@@ -334,7 +340,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
             <p class="muted" id="ngFilterInfo" style="margin-top:-6px;min-height:14px;"></p>
             <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
               <input type="checkbox" id="bmFilterCheck" style="width:auto;height:auto;accent-color:var(--accent);" />
-              ★ 북마크된 문장만 출제
+              ★ 즐겨찾기한 카드만 출제
             </label>
           </div>
         </details>
@@ -342,6 +348,18 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     </div>
 
     <!-- ALL CARDS PANE -->
+    <div class="pane" id="allWordsPane">
+      <section class="card">
+        <div class="action-row">
+          <strong>전체 <span id="allWordsCount">0</span>개</strong>
+          <button type="button" id="filterWordFavorites" aria-pressed="false">★ 즐겨찾기</button>
+        </div>
+        <input type="search" id="allWordsSearch" aria-label="단어 검색" placeholder="한국어 또는 영어로 검색">
+        <p id="allWordsStatus" class="muted" role="status"></p>
+        <div id="allWordsList"></div>
+      </section>
+    </div>
+
     <div class="pane" id="allCardsPane">
       <div class="card">
         <!-- 줄1: 제목 + 정렬 -->
@@ -955,7 +973,6 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <div class="quiz-done-section">
       <div class="quiz-done-caption">이번 테스트 표현 (<span id="wordQuizDoneCount">0</span>개)</div>
       <button type="button" id="wordQuizDoneCopy">📋 선택 복사</button>
-      <button type="button" id="wordQuizDoneEdit">✏️ 편집</button>
       <div class="quiz-done-list" id="wordQuizDoneList"></div>
     </div>
     <button type="button" id="wordQuizDoneBack" class="quiz-done-return">설정으로 돌아가기</button>
@@ -987,10 +1004,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="word-quiz.js?v=5"></script>
-<script src="word-quiz-ui.js?v=7"></script>
-<script src="sync-merge.js?v=2"></script>
+<script src="word-quiz.js?v=6"></script>
+<script src="word-quiz-ui.js?v=8"></script>
+<script src="sync-merge.js?v=3"></script>
 <script src="voice-answer.js?v=10"></script>
-<script src="sync-bootstrap.js?v=103"></script>
+<script src="sync-bootstrap.js?v=104"></script>
 </body>
 </html>

@@ -469,6 +469,28 @@ function mergeRestoredSettings(backupRaw,currentRaw){
   merged.grammarOptions=normalizeGrammarOptions(Object.assign({},current.grammarOptions||{},backup.grammarOptions||{}));
   return JSON.stringify(merged);
 }
+function writeRestoredSnapshot(snapshot){
+  var changes=Object.entries(snapshot).map(function(entry){
+    var key=entry[0],before=localStorage.getItem(key),after=entry[1];
+    if(typeof after!=='string')throw Error('올바른 백업 저장 항목이 아닙니다.');
+    return {key:key,before:before,after:after,growth:after.length-(before===null?-key.length:before.length)};
+  }).filter(function(entry){return entry.before!==entry.after;});
+  changes.sort(function(a,b){return a.growth-b.growth;});
+  var growth=changes.reduce(function(total,entry){return total+entry.growth;},0);
+  if(growth>0&&growth*2+32768>window.MemoryStorageCapacity.local(localStorage).remaining){
+    throw Error('기기의 저장 공간이 부족합니다. 기존 기록은 보존됩니다.');
+  }
+  var written=[];
+  try{
+    changes.forEach(function(entry){localStorage.setItem(entry.key,entry.after);written.push(entry);});
+  }catch(error){
+    written.reverse().forEach(function(entry){
+      if(entry.before===null)localStorage.removeItem(entry.key);
+      else localStorage.setItem(entry.key,entry.before);
+    });
+    throw error;
+  }
+}
 function mergeErrorHistoryData(a,b){
   function recordsOf(value){
     if(!value)return [];
@@ -579,7 +601,7 @@ function reviewStatus(c){
 }
 
 /* ---------- tabs ---------- */
-var TABS=[{btn:'tabQuiz',pane:'quizPane'},{btn:'tabAllCards',pane:'allCardsPane'},{btn:'tabAdd',pane:'addPane'},{btn:'tabSettings',pane:'settingsPane'}];
+var TABS=[{btn:'tabQuiz',pane:'quizPane'},{btn:'tabAllCards',pane:'allCardsPane'},{btn:'tabAllWords',pane:'allWordsPane'},{btn:'tabAdd',pane:'addPane'},{btn:'tabSettings',pane:'settingsPane'}];
 function setTab(which){
   if(quizIsActive()&&which!=='tabQuiz')return;
   TABS.forEach(function(t){
@@ -985,33 +1007,35 @@ on('deselectAllBtn','click',function(){
 });
 
 /* ---------- schedule picker modal ---------- */
-var schedulingCard=null;
-function openScheduleModal(c){
+var schedulingCard=null,scheduleWord=null;
+function openScheduleModal(c,saveWord){
   schedulingCard=c;
-  $('scheduleModalKo').innerHTML=cardDetailsHTML(c);
-  // set current value
+  scheduleWord=saveWord;
+  if(saveWord)$('scheduleModalKo').textContent=c.ko+' · '+c.en;
+  else $('scheduleModalKo').innerHTML=cardDetailsHTML(c);
   var sel=$('scheduleSelect');
-  if(!c.everAnswered||c.stage===0){sel.value='15min';}
-  else{sel.value=String(c.stage);}
+  sel.value=!c.everAnswered||c.stage===0?'15min':String(c.stage);
+  if(saveWord&&c.stage===9&&c.dueAt>now()+STAGE_DAYS[8]*ONE_DAY)sel.value='none';
   $('scheduleModal').classList.add('show');
 }
-on('scheduleCancel','click',function(){$('scheduleModal').classList.remove('show');schedulingCard=null;});
+function closeScheduleModal(){
+  $('scheduleModal').classList.remove('show');schedulingCard=null;scheduleWord=null;
+}
+on('scheduleCancel','click',closeScheduleModal);
 on('scheduleConfirm','click',function(){
   if(!schedulingCard)return;
-  var val=$('scheduleSelect').value;
-  var c=schedulingCard;
-  if(val==='none'){
-    // push dueAt far into future so it never shows in normal sessions
-    c.dueAt=now()+365*10*ONE_DAY;c.everAnswered=true;c.stage=9;
-  } else if(val==='15min'){
-    c.stage=0;c.dueAt=now()+FIFTEEN_MIN;c.everAnswered=true;
-  } else {
-    var st=parseInt(val,10);
-    c.stage=st;c.everAnswered=true;
-    c.dueAt=now()+STAGE_DAYS[st-1]*ONE_DAY;
+  var val=$('scheduleSelect').value,time=now();
+  var stage=val==='none'?9:val==='15min'?0:Number(val);
+  var delay=val==='none'?3650*ONE_DAY:stage?STAGE_DAYS[stage-1]*ONE_DAY:FIFTEEN_MIN;
+  var state={stage:stage,dueAt:time+delay};
+  if(scheduleWord){
+    scheduleWord(state,time);
+    closeScheduleModal();
+    return;
   }
+  Object.assign(schedulingCard,state,{everAnswered:true});
   saveCards();
-  $('scheduleModal').classList.remove('show');schedulingCard=null;
+  closeScheduleModal();
   renderAllCards();refreshSetupInfo();
 });
 
@@ -2638,6 +2662,9 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
     scope:function(card){var ids=Object.keys(selectedChapterIds).map(Number);
       return (!ids.length||ids.includes(card.chapterId))&&matchesPriority(card,quizPriorityMode())&&(!quizBmOnly||card.bookmarked);
     },
+    priorityOptions:priorityOptions,
+    reviewStatus:reviewStatus,
+    openSchedule:openScheduleModal,
     reviewDue:function(state){return !!state?.everAnswered&&state.dueAt<=now();},
     select:function(pool){
       var n=Math.max(1,chosenCount);
@@ -2945,7 +2972,7 @@ $('restoreFile').addEventListener('change',function(e){
         });
         var merged=window.MemorySyncMerge.create(window.SyncIntegrity.keys,window.CardOverrides)
           .mergeSnapshots(live,saved,true,false);
-        Object.keys(merged).forEach(function(key){if(live[key]!==merged[key])localStorage.setItem(key,merged[key]);});
+        writeRestoredSnapshot(merged);
         var restored=await window.memorySyncFlush();
         $('backupStatus').textContent=restored.ok?'✓ 카드와 오답 보관소 복원 완료':'기기 복원 완료 · 클라우드에 저장 대기 중';
         if(restored.ok&&!quizIsActive())window.location.reload();
@@ -2957,16 +2984,18 @@ $('restoreFile').addEventListener('change',function(e){
       if(Object.hasOwn(data,'errorLibrary'))await window.MemoryErrorLibrary.restore(data.errorLibrary);
       if(quizIsActive())return;
       var restoredSettings=data.settings?(mergeRestoredSettings(data.settings,localStorage.getItem(SETTINGS_KEY))||data.settings):null;
-      if(data.cards)    localStorage.setItem(CARDS_KEY,    data.cards);
-      if(data.chapters) localStorage.setItem(CHAPTERS_KEY, data.chapters);
-      if(restoredSettings) localStorage.setItem(SETTINGS_KEY,restoredSettings);
-      if(data.notes)    localStorage.setItem(NOTES_KEY,    data.notes);
-      if(data.trends)   localStorage.setItem(TRENDS_KEY,   data.trends);
-      if(data.bizSessions) localStorage.setItem(BIZ_SESSIONS_KEY,data.bizSessions);
+      var restoredSnapshot={[CARDS_KEY]:data.cards};
+      if(data.chapters)restoredSnapshot[CHAPTERS_KEY]=data.chapters;
+      if(restoredSettings)restoredSnapshot[SETTINGS_KEY]=restoredSettings;
+      if(data.notes)restoredSnapshot[NOTES_KEY]=data.notes;
+      if(data.trends)restoredSnapshot[TRENDS_KEY]=data.trends;
+      if(data.bizSessions)restoredSnapshot[BIZ_SESSIONS_KEY]=data.bizSessions;
       if(data.errorHistory&&errorHistoryWritable){
         var mergedHistory=mergeErrorHistoryData(localStorage.getItem(ERROR_HISTORY_KEY),data.errorHistory);
-        if(mergedHistory){localStorage.setItem(ERROR_HISTORY_KEY,mergedHistory);try{var restoredHistory=JSON.parse(mergedHistory);errorHistory=restoredHistory.records||[];}catch(e){}}
+        if(mergedHistory)restoredSnapshot[ERROR_HISTORY_KEY]=mergedHistory;
       }
+      writeRestoredSnapshot(restoredSnapshot);
+      if(mergedHistory){try{errorHistory=JSON.parse(mergedHistory).records||[];}catch(e){}}
       localStorage.removeItem(APIKEY_KEY);
       
 $('backupStatus').textContent='バックアップデータを保存しています...';
