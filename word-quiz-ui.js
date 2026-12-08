@@ -167,6 +167,22 @@ function mount(hooks){
     get('wordQuizStreak').textContent=streak;
     get('wordQuizManualCount').textContent=manualCount;
   }
+  function favoriteButton(prompt){
+    const el=button('',()=>{
+      try{
+        const settings=read(), value=!api.preferences(settings).get(prompt.id)?.favorite;
+        settings['wordQuizPrefs.v1:'+crypto.randomUUID()]={target:prompt.id,at:Date.now(),field:'favorite',value};
+        localStorage.setItem(settingsKey,JSON.stringify(settings));dirty=true;
+        for(const item of dialog.querySelectorAll('[data-word-favorite]')){
+          if(item.dataset.wordFavorite===prompt.id)item.textContent=value?'★':'☆';
+        }
+      }catch(error){announce(message(error));}
+    });
+    el.dataset.wordFavorite=prompt.id;
+    el.setAttribute('aria-label','즐겨찾기');
+    el.textContent=api.preferences(read()).get(prompt.id)?.favorite?'★':'☆';
+    return el;
+  }
   function resultRow({prompt,verdict},selectable=false){
     const row=document.createElement('div');
     row.className='quiz-done-row';
@@ -182,7 +198,7 @@ function mount(hooks){
       checkbox.setAttribute('aria-label',prompt.en.target+' 선택');
       row.append(checkbox);
     }
-    row.append(korean,english,label);
+    row.append(korean,english,label,favoriteButton(prompt));
     return row;
   }
   function showResults(){
@@ -344,6 +360,7 @@ function mount(hooks){
     const rows=get('wordQuizDoneList').children;
     return results.filter((_,index)=>rows[index].querySelector('input').checked);
   }
+  get('wordQuizDoneEdit').hidden=true;
   get('wordQuizDoneEdit').addEventListener('click',()=>{
     const checked=checkedResults();
     const selected=checked.length===1?checked[0]:results.length===1?results[0]:null;
