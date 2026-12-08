@@ -74,6 +74,10 @@ If activation must be rolled back, turn off the mailbox flag and stop
 publishing. Retain approved proposal files privately and allow normal device
 sync to continue. The existing manual importer can still be used.
 
-The release candidate is exercised with synthetic Worker and browser fixtures.
-It requires deployment access and an isolated hosted canary before operating
-against the existing profile.
+Initial activation requires synthetic Worker and browser fixtures, deployment
+access and an isolated hosted canary before operating against the existing
+profile. For subsequent changes, apply the risk-based release validation
+rules in [AGENTS.md](../AGENTS.md). Reuse valid hosted evidence for unchanged
+remote contracts and infrastructure; repeat hosted validation when the change
+invalidates that evidence or introduces material remote-only risks. Preserve
+required CI, integrity checks and post-deployment verification.

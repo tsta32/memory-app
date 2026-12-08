@@ -100,6 +100,29 @@ Do not add credentials, paid services, scheduled jobs or permissions merely
 to avoid agent usage. If required access or verification is unavailable,
 report the precise blocker and request only unavoidable user action.
 
+
+### Risk-based release validation
+
+Choose verification by actual changed behavior, blast radius and remaining
+uncertainty, not by feature name. Record the rationale and evidence in the PR.
+- Documentation and presentation-only changes: review and applicable required CI.
+- Existing application behavior changes: targeted regression tests and required CI.
+- Sync, persistence and recovery changes: additionally test affected integrity,
+  concurrency, retry and compatibility invariants. Require a hosted canary if
+  material risks depend on real infrastructure or remain untested.
+- New activation or material changes to Worker API, storage protocol, credentials,
+  security boundaries, deployment bindings or remote execution behavior: require
+  isolated hosted validation of affected paths before production cutover.
+
+Reuse prior hosted evidence only when the relevant infrastructure, contracts,
+configuration and tested assumptions remain valid. A PWA-only follow-up does
+not automatically require another hosted canary; justify omission against
+its actual risks, including request budgets and failure recovery. If evidence
+is insufficient, require the missing test rather than assuming safety.
+Preserve mandatory CI, explicit activation gates, approval requirements,
+private-data freshness checks and post-deployment verification. Never treat
+synthetic CI as proof of actual production deployment or device parity.
+
 ## Sentence review and fresh catalog for application
 
 Read-only catalog audits and review-only sentence drafts, including concrete before/after suggestions shown in chat, may use the latest published private catalog and matching status at the same commit after checking the catalog hash and conflict count. State the snapshot timestamp and scope; do not claim current Worker or device parity. No fresh dispatch is required for discussion or review-only drafts. Before creating an importable proposal, saving changes, or applying edits, refresh using the existing procedure, recheck each affected ID and baseline, duplicates and conflicts, and preserve user edits. Never silently overwrite a changed baseline or use an older catalog after a required refresh fails.
