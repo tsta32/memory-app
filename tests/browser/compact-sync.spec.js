@@ -60,6 +60,7 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
   const reach = [true, true];
   const blockReads=[0,0];
   let rejectCommit=false,quotaHits=0,dropAck=false,acceptedCommits=0;
+  let rejectProposalCommit=false, proposalFailures=0;
   try {
     for (const [index, device] of devices.entries()) {
       const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
@@ -82,6 +83,10 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
         if (!reach[index]) return route.fulfill({ status: 503, json: { error: 'Offline fixture' }, headers: cors });
         if(url.pathname.startsWith('/delta/read/'))blockReads[index]++;
+        if(index===1&&url.pathname==='/delta/commit'&&rejectProposalCommit){
+          proposalFailures++;
+          return route.fulfill({status:503,json:{error:'Proposal commit fixture failure'},headers:cors});
+        }
         if(index===0&&url.pathname==='/delta/commit'&&rejectCommit){
           quotaHits++;
           return route.fulfill({status:429,json:{error:'daily quota'},headers:{...cors,'x-memory-kv-limit':'write-daily'}});
@@ -176,11 +181,20 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
         method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify({revision:'1'.repeat(40),proposal})
       }),env);
       expect(queued.status).toBe(201);
+      rejectProposalCommit=true;
       await chromebook.bringToFront();
       await chromebook.evaluate(()=>{
         Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});
         dispatchEvent(new Event('online'));
       });
+      await expect.poll(()=>proposalFailures,{timeout:15000}).toBeGreaterThan(0);
+      expect(await chromebook.evaluate(()=>sessionStorage.getItem('memory-proposal-continuation'))).toBeNull();
+      expect((await state(chromebook)).cards[0].en).toBe('Pending during KV quota');
+      rejectProposalCommit=false;
+      await chromebook.reload();
+      await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
+      await chromebook.bringToFront();
+      await chromebook.evaluate(()=>dispatchEvent(new Event('online')));
       await expect.poll(async()=>{
         try{return (await state(chromebook)).cards[0].en;}
         catch(error){if(error.message.includes('Execution context was destroyed'))return null;throw error;}
