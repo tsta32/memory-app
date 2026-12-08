@@ -96,6 +96,29 @@ Do not assume direct access to another agent's conversation or execution
 environment. This collaboration policy does not authorize new permissions,
 automatic merges, deployments or changes to existing operating paths.
 
+
+### Risk-based release validation
+
+Choose verification by actual changed behavior, blast radius and remaining
+uncertainty, not by feature name. Record the rationale and evidence in the PR.
+- Documentation and presentation-only changes: review and applicable required CI.
+- Existing application behavior changes: targeted regression tests and required CI.
+- Sync, persistence and recovery changes: additionally test affected integrity,
+  concurrency, retry and compatibility invariants. Require a hosted canary if
+  material risks depend on real infrastructure or remain untested.
+- New activation or material changes to Worker API, storage protocol, credentials,
+  security boundaries, deployment bindings or remote execution behavior: require
+  isolated hosted validation of affected paths before production cutover.
+
+Reuse prior hosted evidence only when the relevant infrastructure, contracts,
+configuration and tested assumptions remain valid. A PWA-only follow-up does
+not automatically require another hosted canary; justify omission against
+its actual risks, including request budgets and failure recovery. If evidence
+is insufficient, require the missing test rather than assuming safety.
+Preserve mandatory CI, explicit activation gates, approval requirements,
+private-data freshness checks and post-deployment verification. Never treat
+synthetic CI as proof of actual production deployment or device parity.
+
 ### Exporter compatibility and release checks
 
 When changing the Worker storage format, API, or sentence exporter, inspect
