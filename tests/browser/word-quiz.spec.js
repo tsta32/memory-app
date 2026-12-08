@@ -144,11 +144,12 @@ test('confirmed misses produce a word-only two-stage retest',async({page})=>{
 
 test('backup includes the word journal and legacy restore retains disjoint word records',async({page,browser})=>{
   await fixture(page);
-  await importRange(page,'identified','파악하고');
+  const saved=await importRange(page,'identified','파악하고');
   await page.locator('#startWordBtn').click();
   await enterAnswer(page,'identified');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
+  await page.locator('#wordQuizDoneList').getByRole('button',{name:'즐겨찾기'}).click();
   await page.locator('#wordQuizDoneBack').click();
   await page.locator('#tabSettings').click();
   const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#backupBtn').click()]);
@@ -158,7 +159,19 @@ test('backup includes the word journal and legacy restore retains disjoint word 
     const receiver=await context.newPage();
     await fixture(receiver);
     const own=await importRange(receiver,'followed up','후속 조치를 했다');
+    await receiver.locator('#tabAllWords').click();
+    await receiver.locator('#allWordsList').getByLabel('중요도').selectOption('important');
     await receiver.locator('#tabSettings').click();
+    const before=await stored(receiver);
+    await receiver.evaluate(()=>{
+      const original=MemoryStorageCapacity.local;
+      MemoryStorageCapacity.local=()=>{MemoryStorageCapacity.local=original;return {remaining:0};};
+    });
+    receiver.once('dialog',dialog=>dialog.accept());
+    await receiver.locator('#restoreFile').setInputFiles(path);
+    await expect(receiver.locator('#backupStatus')).toContainText('저장 공간이 부족합니다');
+    expect(await stored(receiver)).toEqual(before);
+    await receiver.locator('#restoreFile').setInputFiles([]);
     receiver.once('dialog',dialog=>dialog.accept());
     await receiver.locator('#restoreFile').setInputFiles(path);
     await expect(receiver.locator('#memory-sync-local')).toBeVisible();
@@ -168,6 +181,10 @@ test('backup includes the word journal and legacy restore retains disjoint word 
     expect(after.settings['wordQuiz.v1:definition:'+own.id]).toBeTruthy();
     expect(attempts(after).map(record=>record.verdict)).toEqual(['correct']);
     expect(after.settings.manualCorrectTotal).toBe(5);
+    const {records,preferences}=require('../../word-quiz');
+    const prefs=preferences(records(after.settings).management);
+    expect(prefs.get(saved.id)).toEqual({favorite:true});
+    expect(prefs.get(own.id)).toEqual({priority:'important'});
     expect(JSON.parse(after.cards).cards[0].stage).toBe(3);
   }finally{await context.close();}
 });
@@ -262,11 +279,85 @@ test('due-only review skips fresh and future targets and accepts punctuation in 
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizDone')).toBeVisible();
   expect(attempts(await stored(page)).map(a=>a.verdict)).toEqual(['wrong','correct']);
-  await page.locator('#wordQuizDoneEdit').click();
-  await expect(page.locator('#wordQuizSave')).toHaveText('새 범위로 교체');
-  await page.locator('#wordQuizClose').click();
-  await expect(page.locator('#wordQuizDone')).toBeVisible();
+  const row=page.locator('#wordQuizDoneList .quiz-done-row');
+  await expect(row.locator('.fc-en')).toHaveText('followed up');
+  await expect(row.locator('.fc-ko')).toHaveText('후속 조치를 했다');
+  await expect(row.locator('.word-source [lang=en]')).toHaveText(card.en);
+  await expect(page.locator('#wordQuizDone').getByRole('button',{name:/편집/})).toHaveCount(0);
   await page.locator('#wordQuizDoneBack').click();
   await page.locator('#startWordReviewBtn').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
+});
+
+test('word management drives quiz scope and review without altering its source card',async({page})=>{
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  await importRange(page,'followed up','후속 조치를 했다');
+  const before=await stored(page);
+  await page.getByRole('button',{name:'전체 단어',exact:true}).click();
+  const rows=page.locator('#allWordsList .fc-row');
+  await expect(rows).toHaveCount(2);
+  const row=rows.filter({has:page.locator('.fc-en',{hasText:'followed up'})});
+  await expect(row.locator('.word-source [lang=en]')).toHaveText(card.en);
+  await row.getByLabel('중요도').selectOption('essential');
+  await row.getByRole('button',{name:'즐겨찾기'}).click();
+  await expect(row.getByRole('button',{name:'즐겨찾기'})).toHaveAttribute('aria-pressed','true');
+  await page.locator('#tabQuiz').click();
+  await page.locator('#quizPriorityMode').selectOption('essential');
+  await page.locator('summary').filter({hasText:'추가 옵션'}).click();
+  await page.locator('#bmFilterCheck').check();
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#quizPriorityMode').selectOption('all');
+  await page.locator('#bmFilterCheck').uncheck();
+  await page.locator('#tabAllWords').click();
+  await row.getByRole('button',{name:'복습 스케줄 설정'}).click();
+  await page.locator('#scheduleSelect').selectOption('2');
+  await page.locator('#scheduleConfirm').click();
+  await expect(row.locator('.due-tag')).toContainText('Lv2');
+  await page.locator('#filterWordFavorites').click();
+  await expect(rows).toHaveCount(1);
+  expect((await stored(page)).cards).toBe(before.cards);
+  await page.locator('#tabQuiz').click();
+  await page.locator('#startWordReviewBtn').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+});
+
+test('blank answer follows manual verdict and a missed word can be favorited',async({page})=>{
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('입력 없음');
+  await expect(page.locator('#wordQuizManual')).toBeVisible();
+  expect(attempts(await stored(page))).toHaveLength(0);
+  await page.locator('#wordQuizWrong').click();
+  for(const stage of [1,2]){
+    await expect(page.locator('#wordQuizStatus')).toContainText('오답 재출제 · '+stage);
+    await page.locator('#wordQuizCheck').click();
+    await page.locator('#wordQuizSkip').click();
+  }
+  const missed=page.locator('#wordQuizDoneMissedList').getByRole('button',{name:'즐겨찾기'});
+  await missed.click();
+  await expect(page.locator('#wordQuizDoneList').getByRole('button',{name:'즐겨찾기'})).toHaveAttribute('aria-pressed','true');
+  expect(attempts(await stored(page)).map(a=>a.verdict)).toEqual(['wrong']);
+});
+
+test('a word preference cannot bypass the storage capacity check',async({page})=>{
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  await page.locator('#tabAllWords').click();
+  const favorite=page.locator('#allWordsList').getByRole('button',{name:'즐겨찾기'});
+  await expect(favorite).toBeVisible();
+  const before=await stored(page);
+  await page.evaluate(()=>{MemoryStorageCapacity.local=()=>({remaining:0});});
+  await favorite.click();
+  await expect(page.locator('#allWordsStatus')).toContainText('저장 공간이 부족합니다');
+  await expect(favorite).toHaveAttribute('aria-pressed','false');
+  expect(await stored(page)).toEqual(before);
 });

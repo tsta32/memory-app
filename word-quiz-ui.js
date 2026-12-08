@@ -3,7 +3,7 @@
 const settingsKey='srs_settings_v1';
 const api=root.MemoryWordQuiz;
 const get=id=>document.getElementById(id);
-const compare=entry=>entry.en.before+entry.en.target+entry.en.after;
+const full=part=>part.before+part.target+part.after;
 function mount(hooks){
   const dialog=get('wordQuizDialog'), start=get('startWordBtn'), dueStart=get('startWordReviewBtn'), manage=get('manageWordBtn');
   const exam=get('wordQuizExam'), editor=get('wordQuizEditor'), status=get('wordQuizStatus');
@@ -15,7 +15,8 @@ function mount(hooks){
   const output={english:get('wordQuizEnglish'),korean:get('wordQuizKorean')};
   let epoch=0, dirty=false, checking=false, edit=null, current=null, queue=[], missed=[];
   let retest=false, completed=0, passed=0, total=0, streak=0, manualCount=0;
-  let advanceTimer, reviewOnly=false, editingResults=false;
+  let advanceTimer, reviewOnly=false;
+  let listEpoch=0;
   const results=[];
   const done=get('wordQuizDone');
   const voiceHost=get('wordQuizVoice');
@@ -37,11 +38,12 @@ function mount(hooks){
     const before=read(), updated=api.append(before,changes);
     const text=JSON.stringify(updated);
     const old=localStorage.getItem(settingsKey)||'{}';
+    if(text===old)return;
     const room=root.MemoryStorageCapacity.local(localStorage).remaining;
     if(Math.max(0,text.length-old.length)*2+32768>room){
       throw Error('기기의 저장 공간이 부족합니다. 기존 기록은 보존됩니다.');
     }
-    if(text!==old){localStorage.setItem(settingsKey,text);dirty=true;}
+    localStorage.setItem(settingsKey,text);dirty=true;
   }
   function announce(text){status.textContent=text;}
   function message(error){return error?.message?.startsWith('기')||error?.message?.startsWith('단어시험')||
@@ -65,7 +67,7 @@ function mount(hooks){
   function selection(){
     return {en:[en.selectionStart,en.selectionEnd],ko:[ko.selectionStart,ko.selectionEnd]};
   }
-  function refreshEditor(selectedId){
+  function refreshEditor(){
     const card=currentSources().get(source.value);
     en.value=card?.en||'';ko.value=card?.ko||'';
     edit=null;get('wordQuizSave').textContent='선택한 범위 추가';
@@ -90,7 +92,6 @@ function mount(hooks){
         catch(error){announce(message(error));}
       }));
       list.append(row);
-      if(entry.id===selectedId)editButton.click();
       const token=epoch;
       api.resolve(card,entry).then(active=>{
         if(epoch===token&&row.isConnected&&active)label.textContent=active.en.target+' · '+active.ko.target+' ';
@@ -167,34 +168,146 @@ function mount(hooks){
     get('wordQuizStreak').textContent=streak;
     get('wordQuizManualCount').textContent=manualCount;
   }
-  function resultRow({prompt,verdict},selectable=false){
-    const row=document.createElement('div');
+  function manageWord(prompt,field,value,at=Date.now()){
+    const card=currentSources().get(prompt.cardId);
+    if(card?.en!==full(prompt.en)||card?.ko!==full(prompt.ko)||api.records(read()).retired.has(prompt.id)){
+      throw Error('현재 원문 또는 범위가 변경되었습니다.');
+    }
+    write([['manage',crypto.randomUUID(),{target:prompt.id,at,field,value}]]);
+    if(!dialog.open){dirty=false;hooks.close();}
+  }
+  function favoriteButton(prompt,preferences,report,onChange){
+    function paint(button,value){
+      button.textContent=value?'★':'☆';
+      button.classList.toggle('on',!!value);
+      button.setAttribute('aria-pressed',String(!!value));
+    }
+    const el=button('',()=>{
+      try{
+        const value=!api.preferences(api.records(read()).management).get(prompt.id)?.favorite;
+        manageWord(prompt,'favorite',value);
+        for(const item of document.querySelectorAll('[data-word-favorite]')){
+          if(item.dataset.wordFavorite===prompt.id)paint(item,value);
+        }
+        onChange?.();
+      }catch(error){report(message(error));}
+    });
+    el.className='icon-btn bm';
+    el.dataset.wordFavorite=prompt.id;
+    el.setAttribute('aria-label','즐겨찾기');
+    paint(el,preferences?.favorite);
+    return el;
+  }
+  function expressions(body,prompt){
+    for(const [part,lang] of [[prompt.ko,'ko'],[prompt.en,'en']]){
+      const text=document.createElement('div');
+      text.lang=lang;text.className='fc-'+lang;text.textContent=part.target;body.append(text);
+    }
+    const caption=document.createElement('small');
+    caption.className='muted word-source';
+    caption.setAttribute('aria-label','원문 문장');
+    for(const [part,lang] of [[prompt.en,'en'],[prompt.ko,'ko']]){
+      const text=document.createElement('span');
+      text.lang=lang;text.textContent=full(part);caption.append(text);
+    }
+    body.append(caption);
+  }
+  function resultRow({prompt,verdict},preferences,selectable=false){
+    const row=document.createElement('div'),body=document.createElement('div');
     row.className='quiz-done-row';
-    const korean=document.createElement('div'), english=document.createElement('div');
-    english.lang='en';
-    api.render(prompt,{english,korean},true);
+    expressions(body,prompt);
     const label=document.createElement('small');
     label.className='muted';
     label.textContent=verdict==='wrong'?'오답':verdict==='manual'?'수동 정답':'정답';
-    if(selectable===true){
+    if(selectable){
       const checkbox=document.createElement('input');
       checkbox.type='checkbox';
       checkbox.setAttribute('aria-label',prompt.en.target+' 선택');
       row.append(checkbox);
     }
-    row.append(korean,english,label);
+    body.append(label,favoriteButton(prompt,preferences.get(prompt.id),announce));
+    row.append(body);
     return row;
   }
+  const wordStatus=get('allWordsStatus'),wordList=get('allWordsList');
+  const favoriteFilter=get('filterWordFavorites'),wordSearch=get('allWordsSearch');
+  const report=text=>{wordStatus.textContent=text;};
+  function wordRow(prompt,state,preferences){
+    const row=document.createElement('div'),body=document.createElement('div'),buttons=document.createElement('div');
+    row.className='fc-row';body.className='fc-body';buttons.className='fc-btns';
+    expressions(body,prompt);
+    const priority=document.createElement('select');
+    priority.className='word-priority';
+    priority.setAttribute('aria-label','중요도');
+    priority.innerHTML=hooks.priorityOptions(preferences?.priority);
+    priority.addEventListener('change',()=>{
+      try{manageWord(prompt,'priority',priority.value);report('');}
+      catch(error){priority.value=preferences?.priority||'';report(message(error));return;}
+      preferences={...preferences,priority:priority.value};
+    });
+    const {text,cls}=hooks.reviewStatus(state);
+    const scheduleTag=document.createElement('span');
+    scheduleTag.className='due-tag '+cls;scheduleTag.textContent=text;
+    const meta=document.createElement('div');meta.className='fc-meta';
+    meta.append(priority,scheduleTag);body.append(meta);
+    const schedule=button(state.stage?'Lv'+state.stage:'⏱',()=>{
+      hooks.openSchedule({...state,en:prompt.en.target,ko:prompt.ko.target},(value,at)=>{
+        try{manageWord(prompt,'schedule',value,at);renderWords();}
+        catch(error){report(message(error));}
+      });
+    });
+    schedule.className='icon-btn';schedule.setAttribute('aria-label','복습 스케줄 설정');
+    buttons.append(favoriteButton(prompt,preferences,report,()=>{
+      report('');
+      if(favoriteFilter.getAttribute('aria-pressed')==='true')renderWords();
+    }),schedule);
+    row.append(body,buttons);
+    return row;
+  }
+  async function renderWords(){
+    const token=++listEpoch;
+    report('');
+    try{
+      const {definitions,retired,attempts,management}=api.records(read());
+      const cards=currentSources(),preferences=api.preferences(management);
+      const states=api.project(attempts,hooks.schedule,management);
+      const prompts=await Promise.all(definitions.filter(entry=>!retired.has(entry.id))
+        .map(entry=>api.resolve(cards.get(entry.cardId),entry)));
+      if(token!==listEpoch)return;
+      const active=prompts.filter(Boolean);
+      get('allWordsCount').textContent=active.length;
+      const search=wordSearch.value.trim().toLowerCase();
+      const onlyFavorites=favoriteFilter.getAttribute('aria-pressed')==='true';
+      const visible=active.filter(prompt=>(!onlyFavorites||preferences.get(prompt.id)?.favorite)&&
+        [prompt.en.target,prompt.ko.target].some(text=>text.toLowerCase().includes(search)));
+      wordList.replaceChildren(...visible.map(prompt=>wordRow(prompt,states.get(prompt.id)||{stage:0},preferences.get(prompt.id))));
+      if(!visible.length)report(active.length?'검색 결과가 없어요':'등록된 단어가 없어요');
+    }catch(error){
+      if(token!==listEpoch)return;
+      wordList.replaceChildren();get('allWordsCount').textContent='0';report(message(error));
+    }
+  }
+  get('tabAllWords').hidden=false;
+  get('tabAllWords').addEventListener('click',renderWords);
+  wordSearch.addEventListener('input',renderWords);
+  favoriteFilter.addEventListener('click',()=>{
+    favoriteFilter.setAttribute('aria-pressed',String(favoriteFilter.getAttribute('aria-pressed')!=='true'));
+    renderWords();
+  });
+  root.addEventListener('storage',event=>{
+    if((event.key===settingsKey||event.key==='srs_cards_v2')&&get('allWordsPane').classList.contains('active'))renderWords();
+  });
   function showResults(){
     exam.hidden=true;
     get('wordQuizClose').parentElement.hidden=true;
     get('wordQuizDoneSummary').textContent=completed+'개 완료 · 정답 '+passed+' · 오답 '+(completed-passed)+
       (retest?' · 오답 재출제 완료':'');
     get('wordQuizDoneCount').textContent=results.length;
-    get('wordQuizDoneList').replaceChildren(...results.map(entry=>resultRow(entry,true)));
+    const preferences=api.preferences(api.records(read()).management);
+    get('wordQuizDoneList').replaceChildren(...results.map(entry=>resultRow(entry,preferences,true)));
     const mistakes=results.filter(entry=>entry.verdict==='wrong');
     get('wordQuizDoneMissed').hidden=!mistakes.length;
-    get('wordQuizDoneMissedList').replaceChildren(...mistakes.map(resultRow));
+    get('wordQuizDoneMissedList').replaceChildren(...mistakes.map(entry=>resultRow(entry,preferences)));
     done.hidden=false;
     announce('단어시험을 마쳤습니다.');
     dialog.scrollTop=0;
@@ -258,14 +371,15 @@ function mount(hooks){
     },spokenMatch?5000:150);
   }
   function submit(){
-    if(!current||current.saved||checking||check.hidden||!input.value.trim())return;
+    if(!current||current.saved||checking||check.hidden)return;
     voice?.reset();
     if(hooks.grade(input.value,current.prompt.en.target)){finish('correct');return;}
     voiceHost.hidden=true;
     check.hidden=true;input.disabled=true;review.hidden=false;
     manual.hidden=!!current.retest;skip.hidden=!current.retest;
     api.render(current.prompt,output,true);
-    announce('입력한 답과 영어 원문을 비교하고 판정을 선택하세요.');
+    announce(input.value.trim()?'입력한 답과 영어 원문을 비교하고 판정을 선택하세요.':
+      '내 답변: (입력 없음) · 영어 원문을 확인하고 판정을 선택하세요.');
     (current.retest?wrong:manual).focus();
   }
   async function startExam(dueOnly=false){
@@ -274,13 +388,15 @@ function mount(hooks){
     const token=epoch;
     promptBox.hidden=true;announce('출제 범위를 확인하는 중입니다.');
     try{
-      const {definitions,retired,attempts}=api.records(read());
-      const cards=currentSources(), stats=api.project(attempts,hooks.schedule), prompts=[];
+      const {definitions,retired,attempts,management}=api.records(read());
+      const preferences=api.preferences(management);
+      const cards=currentSources(), stats=api.project(attempts,hooks.schedule,management), prompts=[];
       const activeDefinitions=definitions.filter(definition=>!retired.has(definition.id));
 
       for(const definition of activeDefinitions){
         const card=cards.get(definition.cardId);
-        if(!card||!hooks.scope(card)||(reviewOnly&&!hooks.reviewDue(stats.get(definition.id))))continue;
+        const prefs=preferences.get(definition.id);
+        if(!card||!hooks.scope({chapterId:card.chapterId,priority:prefs?.priority,bookmarked:prefs?.favorite})||(reviewOnly&&!hooks.reviewDue(stats.get(definition.id))))continue;
         const prompt=await api.resolve(card,definition);
         if(prompt)prompts.push(prompt);
       }
@@ -288,8 +404,8 @@ function mount(hooks){
       const unique=api.deduplicate(prompts,root.SentenceLibrary.normalize);
       const pool=unique.map(prompt=>{
         const card=cards.get(prompt.cardId);
-        return {id:prompt.id,sequence:card.sequence,chapterId:card.chapterId,priority:card.priority,
-          en:compare(prompt),dueAt:0,stage:0,ngCount:0,everAnswered:false,firstCorrectAt:0,
+        return {id:prompt.id,sequence:card.sequence,chapterId:card.chapterId,priority:preferences.get(prompt.id)?.priority,
+          en:prompt.en.target,dueAt:0,stage:0,ngCount:0,everAnswered:false,firstCorrectAt:0,
           ...stats.get(prompt.id),prompt};
       });
       queue=hooks.select(pool);total=queue.length;completed=0;passed=0;streak=0;manualCount=0;missed=[];retest=false;updateStats();
@@ -305,11 +421,10 @@ function mount(hooks){
   start.hidden=false;dueStart.hidden=false;manage.hidden=false;
   start.addEventListener('click',()=>startExam());
   dueStart.addEventListener('click',()=>startExam(true));
-  function loadEditor(prompt){
+  function loadEditor(){
     const options=hooks.getCards().map(card=>new Option(card.ko+' · '+card.en,card.id));
     source.replaceChildren(...options);
-    if(prompt)source.value=prompt.cardId;
-    try{refreshEditor(prompt?.id);}catch(error){announce(message(error));}
+    try{refreshEditor();}catch(error){announce(message(error));}
   }
   manage.addEventListener('click',()=>{
     if(open('editor'))loadEditor();
@@ -331,32 +446,11 @@ function mount(hooks){
     if(current.retest===1)queue.unshift({...current,retest:2});
     current.saved=true;showQuestion();
   });
-  get('wordQuizClose').addEventListener('click',()=>{
-    if(!editingResults){dialog.close();return;}
-    editingResults=false;
-    epoch++;checking=false;
-    dialog.dataset.mode='exam';
-    get('wordQuizTitle').textContent='단어시험';
-    editor.hidden=true;
-    showResults();
-  });
+  get('wordQuizClose').addEventListener('click',()=>dialog.close());
   function checkedResults(){
     const rows=get('wordQuizDoneList').children;
     return results.filter((_,index)=>rows[index].querySelector('input').checked);
   }
-  get('wordQuizDoneEdit').addEventListener('click',()=>{
-    const checked=checkedResults();
-    const selected=checked.length===1?checked[0]:results.length===1?results[0]:null;
-    if(!selected){announce('편집할 표현을 하나 선택하세요.');return;}
-    editingResults=true;
-    dialog.dataset.mode='editor';
-    get('wordQuizTitle').textContent='단어시험 출제 범위 관리';
-    get('wordQuizClose').parentElement.hidden=false;
-    get('wordQuizClose').textContent='← 결과로 돌아가기';
-    done.hidden=true;
-    editor.hidden=false;
-    loadEditor(selected.prompt);
-  });
   get('wordQuizDoneCopy').addEventListener('click',()=>{
     const checked=checkedResults();
     const selected=checked.length?checked:results;
@@ -366,7 +460,6 @@ function mount(hooks){
   get('wordQuizDoneBack').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('close',()=>{
     clearTimeout(advanceTimer);
-    editingResults=false;
     results.length=0;
     get('wordQuizDoneList').replaceChildren();
     get('wordQuizDoneMissedList').replaceChildren();

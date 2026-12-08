@@ -137,6 +137,8 @@ async function writeCompact(current,local,changedKeys,shouldContinue){
     throw Error('Reload to complete compact migration');
   }
   if(!changedKeys.size)return;
+  window.MemorySyncMerge.verifyWordJournal(JSON.parse(local.srs_settings_v1||'{}'),
+    JSON.parse(current.data.srs_settings_v1||'{}'));
   if(info.deltaSources&&state.sequence===own.sequence&&
     window.SyncIntegrity.inspect(own.data).canonical===window.SyncIntegrity.inspect(local).canonical){
     var confirmed=info.slots.map(function(slot){return slot.sequence;});
@@ -268,7 +270,7 @@ function installStorageHooks(){
   };
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=97';
+  var s=document.createElement('script');s.src='app.js?v=98';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }

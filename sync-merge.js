@@ -1,10 +1,12 @@
 (function(root){
 'use strict';
+const words=typeof module==='object'&&module.exports?require('./word-quiz.js'):root.MemoryWordQuiz;
 function verifyWordJournal(left,right){
   for(const key of Object.keys(left)){
-    if(key.startsWith('wordQuiz.v1:')&&Object.hasOwn(right,key)&&
+    if(words.isJournalKey(key)&&Object.hasOwn(right,key)&&
         JSON.stringify(left[key])!==JSON.stringify(right[key]))throw Error('Conflicting word quiz record');
   }
+  words.records({...left,...right});
 }
 function create(DATA_KEYS,CardOverrides,templates=[],isDefault){
 function mergeSettings(localRaw,remoteRaw,preferLocal){
@@ -107,8 +109,10 @@ function mergeSnapshots(local,remote,preferLocal,unionRecords,localKeys){
   DATA_KEYS.forEach(function(k){
     var hasLocal=Object.prototype.hasOwnProperty.call(local||{},k),hasRemote=Object.prototype.hasOwnProperty.call(remote||{},k);
     if(hasLocal&&hasRemote)out[k]=mergeDataValue(k,local[k],remote[k],preferLocal&&(!localKeys||localKeys.has(k)),unionRecords);
-    else if(hasLocal)out[k]=local[k];
-    else if(hasRemote)out[k]=remote[k];
+    else if(hasLocal||hasRemote){
+      out[k]=hasLocal?local[k]:remote[k];
+      if(k==='srs_settings_v1')words.records(JSON.parse(out[k]));
+    }
   });
   var lh=(local||{}).srs_error_history_v1,rh=(remote||{}).srs_error_history_v1;
   if(lh||rh){var merged=mergeHistory(lh,rh);if(merged)out.srs_error_history_v1=merged;}
@@ -117,7 +121,10 @@ function mergeSnapshots(local,remote,preferLocal,unionRecords,localKeys){
 function compactSnapshots(slots){
   var valid=slots.filter(Boolean).sort(function(a,b){return a.slot-b.slot;});
   if(!valid.length)throw Error('Missing compact snapshots');
-  if(valid.length===1)return valid[0].data;
+  if(valid.length===1){
+    words.records(JSON.parse(valid[0].data.srs_settings_v1||'{}'));
+    return valid[0].data;
+  }
   var left=valid[0],right=valid[1],preferred=new Set();
   DATA_KEYS.forEach(function(key){
     var a=left.revisions[key]||[0,0],b=right.revisions[key]||[0,0];

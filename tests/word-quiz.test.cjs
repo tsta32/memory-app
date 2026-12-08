@@ -117,3 +117,38 @@ test('remote range replacement retains old history and blocks stale definitions'
   assert.equal(blocked.blocked,1);
   assert.equal(blocked.settings,journal);
 });
+
+test('word management merges offline with old preferences and replays scheduling alongside attempts',async()=>{
+  const api=require('../word-quiz');
+  const settings='srs_settings_v1';
+  const {create,verifyWordJournal}=require('../sync-merge');
+  const entry=await define(card,ranges(card,'identified','파악하고'));
+  const target=entry.id;
+  const base=api.append({volume:8},[['definition',target,entry]]);
+  const legacy='wordQuizPrefs.v1:'+crypto.randomUUID();
+  const left={...base,[legacy]:{target,at:1,field:'priority',value:'normal'}};
+  const favorite=crypto.randomUUID();
+  const right=api.append(base,[
+    ['manage',favorite,{target,at:2,field:'favorite',value:true}],
+    ['manage',crypto.randomUUID(),{target,at:10,field:'schedule',value:{stage:3,dueAt:50}}],
+    ['attempt',crypto.randomUUID(),{target,at:20,verdict:'correct',retest:0}]
+  ]);
+  const merge=create([settings]);
+  const combine=(a,b)=>JSON.parse(merge.mergeSnapshots(
+    {[settings]:JSON.stringify(a)},{[settings]:JSON.stringify(b)},true,false)[settings]);
+  const journal=combine(left,right);
+  const parsed=api.records(journal);
+  assert.deepEqual(api.records(combine(right,journal)),parsed);
+  assert.deepEqual(api.preferences(parsed.management).get(target),{priority:'supplementary',favorite:true});
+  const state=api.project(parsed.attempts,(prior,_,at)=>({stage:prior.stage+1,dueAt:at+100}),parsed.management).get(target);
+  assert.equal(state.stage,4);
+  assert.equal(state.dueAt,120);
+  assert.equal(state.correct,1);
+  assert.throws(()=>verifyWordJournal(left,{...left,[legacy]:{...left[legacy],value:'essential'}}),/Conflicting/);
+  const key='wordQuiz.v1:manage:'+favorite;
+  assert.throws(()=>combine(right,{...right,[key]:{...right[key],value:false}}),/Conflicting/);
+  assert.throws(()=>combine(left,{...base,[key]:{target:crypto.randomUUID(),at:2,field:'favorite',value:true}}),/Incomplete/);
+  assert.throws(()=>api.records({...base,[key]:{target,at:0,field:'favorite',value:true}}),/Invalid/);
+  assert.throws(()=>api.records({...base,[key]:{target,at:2,field:'schedule',value:{stage:10,dueAt:3}}}),/Invalid/);
+  assert.equal(api.records(api.append(journal,[['retire',target,true]])).management.length,3);
+});
