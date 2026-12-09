@@ -18,7 +18,7 @@ async function main() {
   if (process.env.GITHUB_REPOSITORY !== 'tsta32/memory-app-private' ||
       process.env.GITHUB_REF !== 'refs/heads/main' || !directory ||
       !/^[a-f0-9]{40}$/.test(revision || '') ||
-      !/^memory-library\/(?:proposals|word-quiz-ranges)-[0-9]+(?:-[0-9]+)?\.json$/.test(file || '') ||
+      !/^memory-library\/(?:proposals|word-quiz-ranges|word-quiz-grades)-[0-9]+(?:-[0-9]+)?\.json$/.test(file || '') ||
       !/^[0-9]+$/.test(runId || '') || !/^[A-Za-z0-9_-]{12,80}$/.test(code || '')) {
     throw Error('Invalid private workflow inputs');
   }
@@ -37,13 +37,15 @@ async function main() {
   if (catalog.kind !== 'memory-app-sentence-catalog' || catalog.version !== 1 ||
       catalog.cards.length !== status.cardCount) throw Error('Unexpected catalog format');
   let proposal = JSON.parse(execFileSync('git', ['show', revision + ':' + file], { cwd: directory, stdio: ['ignore','pipe','ignore'] }));
-  if (file.startsWith('memory-library/word-quiz-ranges-')) {
-    proposal = wordQuiz.rangeProposal(proposal);
-    const catalogCards = new Map(catalog.cards.map(card => [card.id, card]));
-    for (const entry of proposal.entries) {
-      if (!await wordQuiz.resolve(catalogCards.get(entry.cardId), entry)) throw Error('Stale catalog range');
+  const grades=file.startsWith('memory-library/word-quiz-grades-');
+  if (grades || file.startsWith('memory-library/word-quiz-ranges-')) {
+    proposal = grades ? wordQuiz.gradeProposal(proposal,true) : wordQuiz.rangeProposal(proposal);
+    if (!grades) {
+      const catalogCards = new Map(catalog.cards.map(card => [card.id, card]));
+      for (const entry of proposal.entries) {
+        if (!await wordQuiz.resolve(catalogCards.get(entry.cardId), entry)) throw Error('Stale catalog range');
+      }
     }
-    // Verify range metadata against the current private settings without exporting the study journal.
     const snapshot = await getSnapshot(code);
     const integrity = inspect(snapshot);
     if (integrity.conflictCount !== 0 ||
@@ -51,10 +53,11 @@ async function main() {
       throw Error('Worker snapshot changed after the catalog refresh');
     }
     const cards = new Map(JSON.parse(snapshot.srs_cards_v2).cards.map(card => [key(card), {...card, id:key(card)}]));
-    const result = await wordQuiz.applyRanges(JSON.parse(snapshot.srs_settings_v1), cards, proposal);
-    if (result.blocked) throw Error('Word range preflight is blocked');
-    if (!result.added) {
-      console.log('All word ranges are already present or have been retired in the verified Worker profile.');
+    const settings=JSON.parse(snapshot.srs_settings_v1);
+    const result=grades?await wordQuiz.applyGrades(settings,cards,proposal):await wordQuiz.applyRanges(settings,cards,proposal);
+    if (result.blocked) throw Error('Word proposal preflight is blocked');
+    if (!result.changed&&!result.added) {
+      console.log('All requested word changes are already present in the verified Worker profile.');
       return;
     }
   } else {
@@ -65,10 +68,12 @@ async function main() {
       return;
     }
   }
+  const body=JSON.stringify({revision,proposal});
+  if(Buffer.byteLength(body)>32*1024)throw Error('Proposal too large');
   const response = await fetch(endpoint, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
     headers: { Authorization: 'Bearer ' + code, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ revision, proposal })
+    body
   });
   if (!response.ok) throw Error('Proposal inbox rejected the request (HTTP ' + response.status + ')');
   const result = await response.json();

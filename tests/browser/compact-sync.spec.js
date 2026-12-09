@@ -253,6 +253,33 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await expect.poll(()=>savedRange(phone)).toEqual(target);
       expect((await state(phone)).cards[0]).toMatchObject({en:source.en,ko:source.ko,ngCount:1,stage:2,dueAt:123});
       expect(await phone.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],secondTarget.id)).toEqual(secondTarget);
+      const grades={kind:wordQuiz.gradeProposalKind,version:1,at:Date.now(),entries:[
+        {id:target.id,sourceSha256:target.sourceSha256,priority:null,work:null,grade:'work'},
+        {id:secondTarget.id,sourceSha256:secondTarget.sourceSha256,priority:'essential',work:null,grade:'supplementary'}
+      ]};
+      const gradePublished=await worker.fetch(new Request('https://toeic-cloud-sync.tsta32.workers.dev/proposals/publish',{
+        method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify({revision:'4'.repeat(40),proposal:grades})
+      }),env);
+      expect(gradePublished.status).toBe(201);
+      const wordGrades=page=>page.evaluate(({id,blocked})=>{
+        const state=MemoryWordQuiz.records(JSON.parse(localStorage.getItem('srs_settings_v1')));
+        const prefs=MemoryWordQuiz.preferences(state.management);
+        return {grade:prefs.get(id),blocked:prefs.get(blocked),attempts:state.attempts.length,
+          records:state.management.filter(event=>event.target===id).length};
+      },{id:target.id,blocked:secondTarget.id})
+        .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;});
+      await chromebook.reload();
+      await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
+      await chromebook.bringToFront();
+      await chromebook.evaluate(()=>{
+        Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});
+        dispatchEvent(new Event('online'));
+      });
+      const expectedGrade={grade:{work:true},blocked:undefined,attempts:0,records:1};
+      await expect.poll(()=>wordGrades(chromebook),{timeout:15000}).toEqual(expectedGrade);
+      await phone.reload();
+      await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
+      await expect.poll(()=>wordGrades(phone)).toEqual(expectedGrade);
       expect(await chromebook.evaluate(()=>sessionStorage.getItem('memory-proposal-continuation'))).toBeNull();
     }
     await chromebook.locator('#restoreFile').setInputFiles({ name: 'legacy.json', mimeType: 'application/json',

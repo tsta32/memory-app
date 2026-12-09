@@ -18,20 +18,23 @@ export async function proposalInbox(request, env, pathname, reply, readRequest, 
   if (request.headers.get('X-Memory-Generation') !== profile.generation && pathname !== '/proposals/publish') {
     return reply({ error: 'Proposal generation unavailable' }, 409);
   }
+  const query=new URL(request.url).searchParams;
+  const wordGrades=query.get('word-grades')==='1';
   const prefix = `proposal:${credential}:${profile.generation}:`;
   if (pathname === '/proposals/list') {
     if (!profile.devices.includes(request.headers.get('X-Memory-Device'))) return reply({ error: 'Device required' }, 403);
     const list = await kv.list({ prefix, limit: maxOpen });
     if (!list.list_complete) return reply({ error: 'Proposal inbox needs maintenance' }, 503);
-    const wordRanges=new URL(request.url).searchParams.get('word-ranges')==='1';
-    const visible=list.keys.filter(key=>wordRanges||key.metadata?.kind!==wordQuiz.rangeProposalKind);
+    const wordRanges=query.get('word-ranges')==='1';
+    const visible=list.keys.filter(key=>(wordRanges||key.metadata?.kind!==wordQuiz.rangeProposalKind)&&
+      (wordGrades||key.metadata?.kind!==wordQuiz.gradeProposalKind));
     return reply({ batches: visible.map(key => key.name.slice(prefix.length)).filter(key => digest.test(key)) });
   }
   const id = pathname.match(/^\/proposals\/read\/([a-f0-9]{64})$/)?.[1];
   if (id) {
     if (!profile.devices.includes(request.headers.get('X-Memory-Device'))) return reply({ error: 'Device required' }, 403);
     const batch = await kv.get(prefix + id, 'json');
-    return batch ? reply(batch) : reply({ error: 'Proposal unavailable' }, 404);
+    return batch&&(wordGrades||batch.proposal?.kind!==wordQuiz.gradeProposalKind) ? reply(batch) : reply({ error: 'Proposal unavailable' }, 404);
   }
   if (pathname !== '/proposals/publish') return reply({ error: 'Unknown proposal route' }, 404);
   if (request.headers.has('Origin')) return reply({ error: 'Publisher required' }, 403);
@@ -44,6 +47,10 @@ export async function proposalInbox(request, env, pathname, reply, readRequest, 
         !revision.test(batch.revision)) throw Error();
     if(batch.proposal?.kind===wordQuiz.rangeProposalKind){
       batch={revision:batch.revision,proposal:wordQuiz.rangeProposal(batch.proposal)};
+    }else if(batch.proposal?.kind===wordQuiz.gradeProposalKind){
+      const proposal=wordQuiz.gradeProposal(batch.proposal,true);
+      if(proposal.at>Date.now()+300000)throw Error();
+      batch={revision:batch.revision,proposal};
     }else{
       if(batch.proposal.changes.length > 50||!library.proposalEntries(batch.proposal).length)throw Error();
       // Rebuild the allowlisted payload so unrelated data cannot enter KV.
