@@ -86,9 +86,10 @@ function render(prompt,{english,korean},revealed=false,clue='') {
 
 const prefix='wordQuiz.v1:';
 const legacyPrefix='wordQuizPrefs.v1:';
-const isJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix);
+const gradePrefix='wordQuizGrade.v1:';
+const isJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix)||key.startsWith(gradePrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
-const keyEntry=(type,id)=>prefix+type+':'+id;
+const keyEntry=(type,id)=>type==='grade'?gradePrefix+id:prefix+type+':'+id;
 const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
 function validManagement(entry,legacy){
   if(!goodId(entry?.target)||!Number.isSafeInteger(entry.at)||entry.at<=0||
@@ -107,7 +108,9 @@ function records(settings) {
   for(const [key,value] of Object.entries(settings)){
     if(!isJournalKey(key))continue;
     const legacy=key.startsWith(legacyPrefix);
-    const [type,id,...rest]=legacy?['manage',key.slice(legacyPrefix.length)]:key.slice(prefix.length).split(':');
+    const grade=key.startsWith(gradePrefix);
+    const [type,id,...rest]=grade?['grade',key.slice(gradePrefix.length)]:
+      legacy?['manage',key.slice(legacyPrefix.length)]:key.slice(prefix.length).split(':');
     if(rest.length||!goodId(id))throw Error('Invalid word record identity');
     if(type==='definition'&&value?.id===id&&typeof value.cardId==='string'&&
         /^[0-9a-f]{64}$/.test(value.sourceSha256??'')&&Array.isArray(value.en)&&Array.isArray(value.ko)){
@@ -117,10 +120,11 @@ function records(settings) {
     }else if(type==='attempt'&&goodId(value?.target)&&Number.isSafeInteger(value.at)&&value.at>0&&
         ['correct','manual','wrong'].includes(value.verdict)&&[0,1,2].includes(value.retest)){
       attempts.push({...value,id});
-    }else if(type==='manage'&&validManagement(value,legacy)){
+    }else if(grade?goodId(value?.target)&&Number.isSafeInteger(value.at)&&value.at>0&&
+        Object.keys(value).length===3&&typeof value.work==='boolean':type==='manage'&&validManagement(value,legacy)){
       if(eventIds.has(id))throw Error('Conflicting word management identity');
       eventIds.add(id);
-      management.push({...value,id});
+      management.push(grade?{target:value.target,at:value.at,field:'work',value:value.work,id}:{...value,id});
     }else throw Error('Invalid word record');
   }
   const known=new Set(definitions.map(entry=>entry.id));
@@ -220,7 +224,54 @@ function preferences(management){
   }
   return result;
 }
-const api={isJournalKey,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
+// Judge the selected expression. A technical source chapter alone says nothing about the range.
+const technicalEnglish=/\b(?:circuits?|transistors?|capacitors?|resistors?|inductors?|diodes?|mosfets?|igbts?|op[ -]?amps?|schematics?|pinouts?|waveforms?|oscilloscopes?|multimeters?|impedance|capacitance|inductance|voltage|amperage|ground planes?|power rails?|voltage regulators?|printed circuit boards?|pcbs?|electromagnetic interference|signal integrity|switching frequency|leakage current|short circuits?|open circuits?|logic gates?|logic levels?|ripple current|gate drivers?|bode plots?|slew rates?|phase margins?|solder joints?|gate charge|thermal resistance|creepage distance|differential probes?|adc|dac|pwm|emi|esd|spice)\b/i;
+const technicalKorean=/(?:회로|과도 응답|과전류|연면 거리|정격 부하|절연 거리|차단 주파수|차동 프로브|트랜지스터|커패시터|콘덴서|인덕터|다이오드|임피던스|정전용량|인덕턴스|전압|전류|접지|저항값|파형|링잉|솔더|디커플링|오버슈트|전원 인가|방전|디레이팅|오실로스코프|멀티미터|전력 레일|접지면|게이트 구동|스위칭 주파수|신호 무결성)/u;
+const technicalRange=prompt=>technicalEnglish.test(prompt.en.target)||technicalKorean.test(prompt.ko.target);
+function gradeFor(prompt,preferences){
+  if(preferences?.work??technicalRange(prompt))return 'work';
+  if(preferences?.priority)return preferences.priority;
+  const expression=prompt.en.target.toLowerCase();
+  // Seed a conservative starting grade; a reviewed choice takes precedence.
+  if(/^(?:thank you|could you help|please wait|what do you think|could you say that again|when do we need to finish)\b/.test(expression))return 'essential';
+  if(/\b(?:share (?:your|the) screen|move to the next item|resubmit|reimbursement)\b/.test(expression))return 'supplementary';
+  return 'important';
+}
+const gradeProposalKind='memory-app-word-quiz-grades';
+function gradeChanges(target,grade,prefs,technical=false,at=Date.now()){
+  const changes=[];
+  const work=grade==='work';
+  if(work?prefs?.work!==true:(prefs?.work??technical))changes.push(['grade',crypto.randomUUID(),{target,at,work}]);
+  if(!work&&prefs?.priority!==grade){
+    changes.push(['manage',crypto.randomUUID(),{target,at,field:'priority',value:grade}]);
+  }
+  return changes;
+}
+async function reviewGrades(settings,cards,document){
+  if(document?.kind!==gradeProposalKind||document.version!==1||!Array.isArray(document.entries)||
+      !document.entries.length||document.entries.length>1000)throw Error('Invalid word grade proposal');
+  const {definitions,retired,management}=records(settings);
+  const entries=new Map(definitions.map(entry=>[entry.id,entry])), prefs=preferences(management);
+  const seen=new Set();
+  const changes=[];
+  for(const row of document.entries){
+    const {id,sourceSha256,priority,work,grade}=row??{};
+    const definition=entries.get(id),previous=prefs.get(id);
+    if(!definition||seen.has(id)||retired.has(id)||definition.sourceSha256!==sourceSha256||
+        !['essential','important','supplementary','work'].includes(grade)||
+        typeof work!=='boolean'&&work!==null||
+        ![null,'essential','important','supplementary'].includes(priority))throw Error('Invalid word grade entry');
+    const prompt=await resolve(cards.get(definition.cardId),definition);
+    if(!prompt)throw Error('Stale word grade source');
+    seen.add(id);
+    const additions=gradeChanges(id,grade,previous,technicalRange(prompt));
+    if(!additions.length)continue;
+    if((previous?.priority??null)!==priority||(previous?.work??null)!==work)throw Error('Stale word grade entry');
+    changes.push(...additions);
+  }
+  return changes;
+}
+const api={isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,reviewGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);

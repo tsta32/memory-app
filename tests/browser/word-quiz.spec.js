@@ -486,3 +486,131 @@ test('word list can sort by its own attempts and mask each displayed field indep
   await expect(caption.locator('[lang=en]')).toHaveText(card.en);
   await expect(caption.locator('[lang=ko]')).toHaveCount(0);
 });
+
+test('word grades combine filters and keep regular, review and selected sessions separate',async({page})=>{
+  const source={id:'id:number:902',en:'Check the output voltage and follow up.',ko:'출력 전압을 확인하고 후속 조치를 하세요.'};
+  await fixture(page,true,undefined,source);
+  const technical=await importRange(page,'output voltage','출력 전압',source);
+  const general=await importRange(page,'follow up','후속 조치를 하세요',source);
+  await importRange(page,'identified','파악하고');
+  await page.evaluate(({technical,general})=>{
+    const key='srs_settings_v1',at=Date.now()-3600000;
+    const changes=[technical,general].map(({id})=>['attempt',crypto.randomUUID(),{target:id,at,verdict:'wrong',retest:0}]);
+    changes.push(['manage',crypto.randomUUID(),{target:general.id,at,field:'priority',value:'essential'}]);
+    localStorage.setItem(key,JSON.stringify(MemoryWordQuiz.append(JSON.parse(localStorage.getItem(key)),changes)));
+  },{technical,general});
+  await page.locator('#quizPriorityMode').selectOption('essential');
+  for(const start of ['#startWordBtn','#startWordReviewBtn']){
+    await page.locator(start).click();
+    await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the output voltage and ________.');
+    await page.locator('#wordQuizClose').click();
+  }
+  await page.locator('#tabAllWords').click();
+  const pane=page.locator('#allWordsPane'),rows=pane.locator('.fc-row');
+  await expect(rows).toHaveCount(3);
+  const tech=rows.filter({has:page.locator('.fc-en',{hasText:'output voltage'})});
+  await expect(tech.getByLabel('중요도')).toHaveValue('work');
+  await expect(tech.locator('.due-tag:not(.ng-badge)')).toHaveText(/Lv0 · .*지금 복습/);
+  await page.locator('#wordGroupFilter').selectOption('general');
+  await page.locator('#wordGradeFilter').selectOption('work');
+  await expect(rows).toHaveCount(0);
+  await page.locator('#wordGradeFilter').selectOption('essential');
+  await expect(rows.locator('.fc-en')).toHaveText(['follow up']);
+  await page.locator('#selectAllWords').click();
+  await expect(rows.getByRole('checkbox')).toBeChecked();
+  await page.locator('#deselectAllWords').click();
+  await expect(rows.getByRole('checkbox')).not.toBeChecked();
+  await page.locator('#selectAllWords').click();
+  await page.locator('#wordGroupFilter').selectOption('work');
+  await page.locator('#wordGradeFilter').selectOption('work');
+  await expect(rows.locator('.fc-en')).toHaveText(['output voltage']);
+  await rows.getByRole('checkbox').check();
+  await page.locator('#selectedWordQuiz').click();
+  await expect(page.locator('#wordQuizTitle')).toHaveText('단어시험 · 비업무');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the output voltage and ________.');
+  await enterAnswer(page,'follow up');
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizDoneCount')).toHaveText('1');
+  await page.locator('#wordQuizNextGroup').click();
+  await expect(page.locator('#wordQuizTitle')).toHaveText('단어시험 · 업무');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the ________ and follow up.');
+  await expect(page.locator('#wordQuizProgress')).toHaveText('0/1');
+  await page.locator('#wordQuizClose').click();
+
+  await page.locator('#tabQuiz').click();
+  await page.locator('#quizPriorityMode').selectOption('essential');
+  for(const start of ['#startWordBtn','#startWordReviewBtn']){
+    await page.locator('#wordQuizGroup').selectOption('general');
+    await page.locator(start).click();
+    if(start==='#startWordReviewBtn'){
+      await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
+    }else{
+      // The selected session already scheduled the only essential general card.
+      await expect(page.locator('#wordQuizStatus')).toContainText('출제할 단어 범위가 없습니다');
+    }
+    await page.locator('#wordQuizClose').click();
+    await page.locator('#wordQuizGroup').selectOption('work');
+    await page.locator(start).click();
+    await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the ________ and follow up.');
+    await page.locator('#wordQuizClose').click();
+  }
+});
+
+test('mobile dark word exam keeps a pending verdict when viewing solved questions',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({colorScheme:'dark'});
+  await fixture(page);
+  await importRange(page,'identified','파악하고');
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  const header=page.locator('#wordQuizTitle'),close=page.locator('#wordQuizClose');
+  for(const control of [header,close]){
+    expect((await control.boundingBox()).y).toBeGreaterThanOrEqual(24);
+    const colors=await control.evaluate(node=>{
+      const style=getComputedStyle(node);
+      return [style.color,style.backgroundColor].map(value=>value.match(/\d+/g).slice(0,3).map(Number));
+    });
+    const luminance=rgb=>rgb.map(x=>x/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4)
+      .reduce((sum,x,i)=>sum+x*[0.2126,0.7152,0.0722][i],0);
+    expect((luminance(colors[0])+0.05)/(luminance(colors[1])+0.05)).toBeGreaterThanOrEqual(4.5);
+  }
+  const favorite=page.locator('#wordQuizQuestions').getByRole('button',{name:'즐겨찾기'});
+  await favorite.click();
+  await expect(favorite).toHaveAttribute('aria-pressed','true');
+  await favorite.click();
+  await expect(favorite).toHaveAttribute('aria-pressed','false');
+  await page.locator('#wordQuizSolved').click();
+  await expect(page.locator('#testStatusContent')).toContainText('아직 답안을 제출한 문제가 없어요');
+  await page.locator('#testStatusClose').click();
+  await enterAnswer(page,'identify');
+  await page.locator('#wordQuizCheck').click();
+  await page.locator('#wordQuizSolved').click();
+  await expect(page.locator('#testStatusContent')).toContainText('채점 확인 중');
+  await expect(page.locator('#testStatusFailAll')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wordQuizInput')).toHaveValue('identify');
+  await expect(page.locator('#wordQuizManual')).toBeVisible();
+  expect(attempts(await stored(page))).toHaveLength(0);
+});
+
+test('the existing private import applies word grades without changing study or sentence data',async({page})=>{
+  await fixture(page);
+  const entry=await importRange(page,'identified','파악하고');
+  const before=await stored(page);
+  const file={name:'grades.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+    kind:'memory-app-word-quiz-grades',version:1,entries:[{
+      id:entry.id,sourceSha256:entry.sourceSha256,priority:null,work:null,grade:'supplementary'
+    }]
+  }))};
+  await page.locator('#manageWordBtn').click();
+  await page.locator('#wordQuizImport').setInputFiles(file);
+  await expect(page.locator('#wordQuizStatus')).toHaveText('검증된 단어 등급을 저장했습니다.');
+  await page.locator('#wordQuizImport').setInputFiles(file);
+  await expect(page.locator('#wordQuizStatus')).toHaveText('이미 적용된 단어 등급입니다.');
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#tabAllWords').click();
+  await expect(page.locator('#allWordsList').getByLabel('중요도')).toHaveValue('supplementary');
+  const after=await stored(page);
+  expect(after.cards).toBe(before.cards);
+  expect(attempts(after)).toEqual(attempts(before));
+});
