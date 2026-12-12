@@ -2662,8 +2662,8 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
         return Object.assign({},card,{id:window.CardOverrides.key(card),sequence:card.id});
       });
     },
-    scope:function(card){var ids=Object.keys(selectedChapterIds).map(Number);
-      return (!ids.length||ids.includes(card.chapterId))&&matchesPriority(card,quizPriorityMode())&&(!quizBmOnly||card.bookmarked);
+    scope:function(card,work){var ids=Object.keys(selectedChapterIds).map(Number);
+      return (!ids.length||ids.includes(card.chapterId))&&(work||matchesPriority(card,quizPriorityMode()))&&(!quizBmOnly||card.bookmarked);
     },
     hasNotes:function(card){return !!notes[card.sequence]?.length;},
     questionButtons:function(prompt,source){
@@ -2678,8 +2678,13 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
     priorityOptions:priorityOptions,
     reviewStatus:reviewStatus,
     openSchedule:openScheduleModal,
+    showSolved:function(rows){
+      $('testStatusContent').replaceChildren(...rows);
+      $('testStatusFailAll').hidden=true;
+      showQuestionOverlay('testStatusModal');
+    },
     reviewDue:function(state){return !!state?.everAnswered&&state.dueAt<=now();},
-    select:function(pool){
+    select:function(pool,work){
       var n=Math.max(1,chosenCount);
       var minimum=$('ngFilterCheck').checked?parseInt($('ngFilterCount').value,10)||1:0;
       if(minimum)pool=pool.filter(function(card){return card.ngCount>=minimum&&card.dueAt<=now();});
@@ -2690,7 +2695,7 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
         if(quizOrder==='random')shuffleArray(items);
         return items;
       }
-      var taken=[], plan=quizPriorityMode()==='auto'?window.BusinessPriority.plan(pool,chapters,now()):null;
+      var taken=[], plan=!work&&quizPriorityMode()==='auto'?window.BusinessPriority.plan(pool,chapters,now()):null;
       if(plan){
         plan.tiers.forEach(function(tier){taken=taken.concat(tier.review?tier.cards:order(tier.cards));});
         pool=plan.legacy;
@@ -2722,7 +2727,11 @@ on('failAllBtn','click',function(){
   renderTestStatusModal();
   $('testStatusModal').classList.add('show');
 });
-on('testStatusClose','click',function(){$('testStatusModal').classList.remove('show');});
+function closeTestStatusModal(){
+  closeQuestionOverlay('testStatusModal');
+  $('testStatusFailAll').hidden=false;
+}
+on('testStatusClose','click',closeTestStatusModal);
 
 function renderTestStatusModal(){
   var cont=$('testStatusContent');cont.innerHTML='';
@@ -3072,7 +3081,7 @@ function showQuestionOverlay(id){
   var overlay=$(id),host=$('wordQuestionOverlay');
   // A modal dialog makes the rest of the document inert, including body overlays.
   if($('wordQuizDialog').open&&!host.open){
-    host.setAttribute('aria-label',id==='askModal'?'질문하기':'질문 이력');
+    host.setAttribute('aria-label',id==='askModal'?'질문하기':id==='notesModal'?'질문 이력':'푼 문제 보기');
     host.appendChild(overlay);
     overlay.classList.add('show');
     host.showModal();
@@ -3089,7 +3098,8 @@ function closeQuestionOverlay(id){
 on('wordQuestionOverlay','cancel',function(event){
   event.preventDefault();
   if($('askModal').parentElement===event.currentTarget)closeAskModal();
-  else closeQuestionOverlay('notesModal');
+  else if($('notesModal').parentElement===event.currentTarget)closeQuestionOverlay('notesModal');
+  else closeTestStatusModal();
 });
 
 function openAskModal(cardId,sentenceOverride){

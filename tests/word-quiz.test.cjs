@@ -152,3 +152,45 @@ test('word management merges offline with old preferences and replays scheduling
   assert.throws(()=>api.records({...base,[key]:{target,at:2,field:'schedule',value:{stage:10,dueAt:3}}}),/Invalid/);
   assert.equal(api.records(api.append(journal,[['retire',target,true]])).management.length,3);
 });
+
+test('word grades use the selected range and preserve the strict legacy journal',async()=>{
+  const api=require('../word-quiz');
+  const source={id:'id:number:25',en:'Check the output voltage and follow up.',ko:'출력 전압을 확인하고 후속 조치를 하세요.'};
+  const tech=await api.define(source,ranges(source,'output voltage','출력 전압'));
+  const general=await api.define(source,ranges(source,'follow up','후속 조치를 하세요'));
+  const base=api.append({},[['definition',tech.id,tech],['definition',general.id,general],
+    ['manage',crypto.randomUUID(),{target:general.id,at:1,field:'priority',value:'essential'}]]);
+  const gradeEvent=crypto.randomUUID();
+  const work=api.append(base,[['grade',gradeEvent,{target:general.id,at:2,work:true}]]);
+  const legacyKeys=Object.keys(work).filter(key=>key.startsWith('wordQuiz.v1:')||key.startsWith('wordQuizPrefs.v1:'));
+  assert.deepEqual(Object.fromEntries(legacyKeys.map(key=>[key,work[key]])),base);
+  const techRange=await api.resolve(source,tech),generalRange=await api.resolve(source,general);
+  const grades=settings=>api.preferences(api.records(settings).management);
+  assert.equal(api.gradeFor(techRange,{priority:'supplementary'}),'work');
+  assert.equal(api.gradeFor(generalRange,grades(base).get(general.id)),'essential');
+  assert.equal(api.gradeFor(generalRange,grades(work).get(general.id)),'work');
+  const restored=api.append(work,[['grade',crypto.randomUUID(),{target:general.id,at:3,work:false}]]);
+  assert.equal(api.gradeFor(generalRange,grades(restored).get(general.id)),'essential');
+  const {verifyWordJournal}=require('../sync-merge');
+  assert.throws(()=>verifyWordJournal(work,{...work,['wordQuizGrade.v1:'+gradeEvent]:{
+    target:general.id,at:2,work:false}}),/Conflicting/);
+  assert.throws(()=>api.append(base,[['grade',crypto.randomUUID(),{target:crypto.randomUUID(),at:2,work:true}]]),/Incomplete/);
+});
+
+test('private grade batches apply atomically against source and preference baselines',async()=>{
+  const api=require('../word-quiz');
+  const entry=await define(card,ranges(card,'identified','파악하고'));
+  const settings=api.append({volume:4},[['definition',entry.id,entry],
+    ['manage',crypto.randomUUID(),{target:entry.id,at:1,field:'favorite',value:true}]]);
+  const cards=new Map([[card.id,card]]);
+  const row={id:entry.id,sourceSha256:entry.sourceSha256,grade:'supplementary',work:null,priority:null};
+  const file={kind:api.gradeProposalKind,version:1,entries:[row]};
+  const changes=await api.reviewGrades(settings,cards,file);
+  const updated=api.append(settings,changes);
+  assert.deepEqual(api.preferences(api.records(updated).management).get(entry.id),
+    {favorite:true,priority:'supplementary'});
+  assert.deepEqual(await api.reviewGrades(updated,cards,file),[]);
+  await assert.rejects(api.reviewGrades(updated,cards,{...file,entries:[{...row,grade:'essential'}]}),/Stale/);
+  await assert.rejects(api.reviewGrades(settings,new Map([[card.id,{...card,en:card.en+' Today.'}]]),file),/Stale/);
+  await assert.rejects(api.reviewGrades(settings,cards,{...file,entries:[row,row]}),/Invalid/);
+});

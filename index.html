@@ -102,7 +102,9 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 .word-quiz-highlight{color:#70e0d4;font-weight:800;}
 #wordQuizDialog textarea{box-sizing:border-box;width:100%;padding:8px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;}
 #wordQuizDialog:not([data-mode="exam"]) button{margin:3px;}
-#wordQuizDialog[data-mode="exam"]{box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--bg);padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));}
+#wordQuizDialog[data-mode="exam"]{box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 24px) 16px max(24px,env(safe-area-inset-bottom));}
+#wordQuizDialog[data-mode="exam"] :is(#wordQuizClose,#wordQuizTitle){color:var(--text);background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--r-full);padding:6px 10px;}
+#wordQuizSolved{margin-bottom:8px;}
 #wordQuizDialog[data-mode="exam"]::backdrop{background:var(--bg);}
 #wordQuizLayout{max-width:480px;margin:auto;}
 #wordQuizLayout .quiz-top[hidden]{display:none;}
@@ -305,6 +307,8 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
         <div id="priorityProgress" class="hint-box" role="status" style="display:none;white-space:pre-line;"></div>
         <!-- 2. 시작 버튼 크게 -->
         <button id="startBtn" style="width:100%;font-weight:800;font-size:18px;padding:16px;margin-bottom:8px;">▶ 시작하기</button>
+        <label id="wordQuizGroupLabel" for="wordQuizGroup" hidden>단어시험 대상</label>
+        <select id="wordQuizGroup" hidden><option value="general">비업무단어 · 학습 등급 적용</option><option value="work">업무단어</option></select>
         <button type="button" id="startWordBtn" hidden>시작하기 (단어시험)</button>
         <button type="button" id="startWordReviewBtn" class="secondary" hidden>복습 시작 (단어시험)</button>
         <button type="button" id="manageWordBtn" hidden>단어시험 출제 범위 관리</button>
@@ -371,6 +375,17 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
           <button type="button" class="toggle-btn active" data-field="en" aria-pressed="true">영어 표현</button>
           <button type="button" class="toggle-btn active" data-field="sourceEn" aria-pressed="true">영어 원문</button>
           <button type="button" class="toggle-btn active" data-field="sourceKo" aria-pressed="true">원문 한국어 해석</button>
+        </div>
+        <div class="word-toolbar">
+          <label for="wordGroupFilter">챕터</label>
+          <select id="wordGroupFilter"><option value="all">전체</option><option value="general">비업무단어</option><option value="work">업무단어</option></select>
+          <label for="wordGradeFilter">등급</label>
+          <select id="wordGradeFilter"><option value="all">전체</option><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option><option value="work">업무</option></select>
+        </div>
+        <div class="word-toolbar">
+          <button type="button" id="selectAllWords">전체선택</button>
+          <button type="button" id="deselectAllWords">선택 해제</button>
+          <button type="button" id="selectedWordQuiz" disabled>선택 카드 시험</button>
         </div>
         <input type="search" id="allWordsSearch" aria-label="단어 검색" placeholder="한국어 또는 영어로 검색">
         <p id="allWordsStatus" class="muted" role="status"></p>
@@ -961,6 +976,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <h2 class="badge" id="wordQuizTitle"></h2>
   </div>
   <section id="wordQuizExam" hidden>
+    <button type="button" id="wordQuizSolved">📋 푼 문제 보기</button>
     <div class="stats-bar">
       <div class="stat"><div class="lbl">정답 처리</div><div class="val" id="wordQuizProgress">0/0</div></div>
       <div class="stat"><div class="lbl">연속 정답</div><div class="val word-quiz-count-accent" id="wordQuizStreak">0</div></div>
@@ -994,6 +1010,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
       <button type="button" id="wordQuizDoneCopy">📋 선택 복사</button>
       <div class="quiz-done-list" id="wordQuizDoneList"></div>
     </div>
+    <button type="button" id="wordQuizNextGroup" hidden>업무단어 시험 시작</button>
     <button type="button" id="wordQuizDoneBack" class="quiz-done-return">설정으로 돌아가기</button>
   </section>
   <section id="wordQuizEditor" hidden>
@@ -1005,7 +1022,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <textarea id="wordQuizSourceKo" rows="2" readonly></textarea>
     <button type="button" id="wordQuizSave">선택한 범위 추가</button>
     <ul id="wordQuizRanges"></ul>
-    <label for="wordQuizImport">비공개 출제 범위 가져오기</label>
+    <label for="wordQuizImport">비공개 출제 범위·단어 등급 가져오기</label>
     <input id="wordQuizImport" type="file" accept=".json,application/json">
   </section>
   <p id="wordQuizStatus" role="status"></p>
@@ -1025,10 +1042,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="word-quiz.js?v=7"></script>
-<script src="word-quiz-ui.js?v=9"></script>
+<script src="word-quiz.js?v=8"></script>
+<script src="word-quiz-ui.js?v=10"></script>
 <script src="sync-merge.js?v=3"></script>
 <script src="voice-answer.js?v=10"></script>
-<script src="sync-bootstrap.js?v=105"></script>
+<script src="sync-bootstrap.js?v=106"></script>
 </body>
 </html>
