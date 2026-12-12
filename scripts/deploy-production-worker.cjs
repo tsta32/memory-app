@@ -110,6 +110,17 @@ function sorts(value) {
   if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,sorts(value[k])]));
   return value;
 }
+function settingsConfiguration(settings) {
+  assert.ok(Array.isArray(settings.bindings),'Cloudflare settings bindings are unavailable');
+  return sorts({...settings,bindings:[...settings.bindings].sort((a,b)=>a.name.localeCompare(b.name))});
+}
+function verifySettings(expected, current) {
+  const actual=settingsConfiguration(current);
+  const fields=new Set([...Object.keys(expected),...Object.keys(actual)]);
+  const changed=[...fields].filter(field=>JSON.stringify(expected[field])!==JSON.stringify(actual[field]));
+  if(changed.length)throw Error('Worker settings changed in fields: '+changed.filter(field=>/^[a-z_]+$/.test(field)).join(', '));
+}
+
 function versionConfiguration(version) {
   const bindings=version.resources?.bindings;
   assert.ok(Array.isArray(bindings),'Cloudflare version bindings are unavailable');
@@ -142,6 +153,7 @@ async function deploy() {
   assert.equal(active.id,previous,'Unexpected Worker version');
   const bindings=bindingConfig(settings.bindings,env.PRODUCTION_KV_NAMESPACE_ID);
   const before=JSON.stringify(versionConfiguration(active));
+  const settingsBefore=settingsConfiguration(settings);
   const code=bundle();
   const digest=createHash('sha256').update(code).digest('hex');
   const annotation='memory-app worker sha256 '+digest;
@@ -153,7 +165,7 @@ async function deploy() {
   const stillCurrent=async()=>{
     const latest=await current();
     assert.ok(latest.id===live.id&&singleVersion(latest)===previous,'Active deployment changed externally');
-    assert.ok(JSON.stringify(sorts(await cf('/settings')))===JSON.stringify(sorts(settings)),'Worker settings changed externally');
+    verifySettings(settingsBefore,await cf('/settings'));
   };
   let id;
   if(restore){
@@ -200,7 +212,7 @@ async function deploy() {
         assert.equal(result.ok,true,'Production public health failed');
         const probe=await fetch(endpoint+'proposals/list?word-grades=1',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000)});
         assert.equal(probe.status,401,'Production mailbox availability check failed');
-        assert.ok(JSON.stringify(sorts(await cf('/settings')))===JSON.stringify(sorts(settings)),'Worker settings changed');
+        verifySettings(settingsBefore,await cf('/settings'));
         console.log('Production version, settings, public health and mailbox verified.');
         return;
       }catch(error){last=error;if(i<5)await delay(8000);}
@@ -223,4 +235,4 @@ if(require.main===module){
   if(!step)throw Error('Expected preflight or deploy');
   step().catch(error=>{console.error(error.message);process.exitCode=1;});
 }
-module.exports={deploy,requireRelease,bundle,singleVersion,bindingConfig,runtimeConfig,versionConfiguration};
+module.exports={deploy,requireRelease,bundle,singleVersion,bindingConfig,runtimeConfig,versionConfiguration,settingsConfiguration,verifySettings};

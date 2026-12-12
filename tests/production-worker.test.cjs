@@ -28,6 +28,10 @@ for(const fail of [false,true])test('version-only deployment '+(fail?'restores t
   const bindings=[{type:'kv_namespace',name:'TOEIC_SYNC_KV',namespace_id:namespace},
     {type:'plain_text',name:'SENTENCE_PROPOSALS_ENABLED',text:'true'},{type:'secret_text',name:'FIXTURE_SECRET'}];
   const settings={bindings,observability:{enabled:false}};
+  const baseline=production.settingsConfiguration(settings);
+  const [binding,...others]=bindings;
+  assert.throws(()=>production.verifySettings(baseline,{...settings,
+    bindings:[{...binding,namespace_id:'d'.repeat(32)},...others]}),/fields: bindings/);
   const runtime={compatibility_date:'2025-03-01',compatibility_flags:[],usage_model:'standard'};
   assert.throws(()=>production.bindingConfig(bindings,'d'.repeat(32)));
   assert.throws(()=>production.singleVersion({versions:[{version_id:previous,percentage:50}]}));
@@ -35,7 +39,7 @@ for(const fail of [false,true])test('version-only deployment '+(fail?'restores t
   try{
     process.env={...context,CLOUDFLARE_ACCOUNT_ID:'e'.repeat(32),PRODUCTION_KV_NAMESPACE_ID:namespace,
       CLOUDFLARE_API_TOKEN:'synthetic-test-token'};
-    let active=previous,uploaded=false;
+    let active=previous,uploaded=false,settingsReads=0;
     const promoted=[];
     global.fetch=async(url,options={})=>{
       const path=new URL(url).pathname.split('/workers/scripts/toeic-cloud-sync')[1];
@@ -51,7 +55,7 @@ for(const fail of [false,true])test('version-only deployment '+(fail?'restores t
         return response({});
       }
       if(path==='/deployments')return response({deployments:[{id:active,versions:[{version_id:active,percentage:100}]}]});
-      if(path==='/settings')return response(settings);
+      if(path==='/settings')return response({...settings,bindings:settingsReads++%2?[...bindings].reverse():bindings});
       if(path==='/versions'&&options.method==='POST'){
         assert.equal(new URL(url).searchParams.get('bindings_inherit'),'strict');
         const metadata=JSON.parse(await options.body.get('metadata').text());
