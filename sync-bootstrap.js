@@ -137,6 +137,8 @@ async function writeCompact(current,local,changedKeys,shouldContinue){
     throw Error('Reload to complete compact migration');
   }
   if(!changedKeys.size)return;
+  window.MemorySyncMerge.verifyWordJournal(JSON.parse(local.srs_settings_v1||'{}'),
+    JSON.parse(current.data.srs_settings_v1||'{}'));
   if(info.deltaSources&&state.sequence===own.sequence&&
     window.SyncIntegrity.inspect(own.data).canonical===window.SyncIntegrity.inspect(local).canonical){
     var confirmed=info.slots.map(function(slot){return slot.sequence;});
@@ -268,7 +270,7 @@ function installStorageHooks(){
   };
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=97';
+  var s=document.createElement('script');s.src='app.js?v=100';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }
@@ -325,6 +327,7 @@ function canRefresh(){
   return document.visibilityState!=='hidden'&&!localDirty&&!studyProtected()&&
     !document.querySelector('.modal.show, .modal-overlay.show');
 }
+var proposalContinuationKey='memory-proposal-continuation';
 var proposalCheckAt=0, proposalCache=new Map(), proposalScope='', proposalInspection=null;
 async function proposalRequest(path, generation){
   var response=await fetch(new URL('proposals/'+path,API),{method:'POST',redirect:'error',
@@ -336,15 +339,15 @@ async function proposalRequest(path, generation){
 async function checkProposals(received, expected){
   var info=received.compact;
   if(!info?.proposalInbox||!info.deltaSources||!navigator.locks||Date.now()<proposalCheckAt)return;
-  proposalCheckAt=Date.now()+5*60*1000;
   await navigator.locks.request('memory-app-sync-write',{ifAvailable:true},async function(lock){
     function settled(){
       return canRefresh()&&!readLocal(DIRTY_KEY,[]).length&&signature(snapshot())===expected;
     }
     if(!lock||!settled())return;
+    proposalCheckAt=Date.now()+5*60*1000;
     var generation=info.state.generation, scope=syncCode+':'+generation;
     if(proposalScope!==scope){proposalScope=scope;proposalCache.clear();proposalInspection=null;}
-    var listing=await proposalRequest('list?word-ranges=1',generation);
+    var listing=await proposalRequest('list?word-ranges=1&word-grades=1',generation);
     if(!Array.isArray(listing.batches)||listing.batches.length>8||
       listing.batches.some(function(id){return !/^[a-f0-9]{64}$/.test(id);}))throw Error('Invalid proposal inbox');
     proposalCache.forEach(function(value,key){if(!listing.batches.includes(key))proposalCache.delete(key);});
@@ -359,7 +362,7 @@ async function checkProposals(received, expected){
       if(!settled())return;
       var batch=proposalCache.get(id);
       if(!batch){
-        batch=await proposalRequest('read/'+id,generation);
+        batch=await proposalRequest('read/'+id+'?word-grades=1',generation);
         var hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
           new TextEncoder().encode(JSON.stringify(batch)))),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
         if(hash!==id)throw Error('Proposal digest mismatch');
@@ -368,14 +371,18 @@ async function checkProposals(received, expected){
       if(!settled())return;
       var candidate=snapshotData(current.data);
       var cards=JSON.parse(candidate.srs_cards_v2), changedKey, updated;
-      if(batch.proposal.kind===window.MemoryWordQuiz?.rangeProposalKind){
+      var wordQuiz=window.MemoryWordQuiz;
+      if(batch.proposal.kind===wordQuiz?.rangeProposalKind||batch.proposal.kind===wordQuiz?.gradeProposalKind){
         var sources=new Map(cards.cards.map(function(card){
           var cardId=window.CardOverrides.key(card);
           return [cardId,{id:cardId,en:card.en,ko:card.ko}];
         }));
-        var ranges=await window.MemoryWordQuiz.applyRanges(JSON.parse(candidate.srs_settings_v1),sources,batch.proposal);
-        if(!ranges.added)continue;
-        changedKey='srs_settings_v1';updated=ranges.settings;
+        var settings=JSON.parse(candidate.srs_settings_v1);
+        var wordResult=batch.proposal.kind===wordQuiz.gradeProposalKind
+          ?await wordQuiz.applyGrades(settings,sources,batch.proposal)
+          :await wordQuiz.applyRanges(settings,sources,batch.proposal);
+        if(!wordResult.changed&&!wordResult.added)continue;
+        changedKey='srs_settings_v1';updated=wordResult.settings;
       }else{
         var chapterState=JSON.parse(candidate.srs_chapters_v1);
         var applied=window.MemorySentenceProposal.applyToReplica(cards,chapterState.chapters,batch.proposal,Date.now(),chapterState.nextId);
@@ -392,6 +399,7 @@ async function checkProposals(received, expected){
         var confirmed=await request('get');
         if(settled()&&confirmed.compact&&signature(confirmed.data)!==expected){
           applyRemote(confirmed.data,confirmed.compact);
+          try{sessionStorage.setItem(proposalContinuationKey,String(Date.now()+60000));}catch(e){}
           window.location.reload();
         }
       }
@@ -451,12 +459,22 @@ function showCodeEntry(){
   input.addEventListener('keydown',function(e){if(e.key==='Enter')overlay.querySelector('#memory-sync-start').click();});
 }
 function connectAndLoad(){
+  var continueProposals=false;
+  try{continueProposals=Number(sessionStorage.getItem(proposalContinuationKey))>Date.now();sessionStorage.removeItem(proposalContinuationKey);}catch(e){}
   installStorageHooks();
   // Restore local session/card journal before any remote snapshot can replace it.
   if(studyProtected()){loadApp();startPolling();return;}
   request('get').then(function(r){
     if(r.compact&&compactState&&dirtyKeys.size){loadApp();startPolling();scheduleSyncRetry(0);return;}
-    if(hasData(r.data)||completeSnapshot(r.data)){applyRemote(r.data,r.compact);loadApp();startPolling();}
+    if(hasData(r.data)||completeSnapshot(r.data)){
+      applyRemote(r.data,r.compact);loadApp();startPolling();
+      // Reuse the initial pull to continue queued batches after a confirmed reload.
+      if(continueProposals&&canRefresh()&&syncLimits.until('read')<=Date.now()&&signature(snapshot())===signature(r.data)){
+        pulling=true;
+        checkProposals(r,signature(snapshot())).catch(function(error){syncLimits.remember(error);})
+          .finally(function(){pulling=false;});
+      }
+    }
     else{return enqueueSyncWrite().then(function(){loadApp();startPolling();});}
   }).catch(function(){setSyncStatus('error');loadApp();startPolling();if(localDirty)scheduleSyncRetry(2000);});
 }

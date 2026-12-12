@@ -24,18 +24,26 @@ const snapshot = {
   srs_error_history_v1:'{"version":1,"records":[]}'
 };
 
+const source={...card,id:'id:number:1'};
+const sources=new Map([[source.id,source]]);
+
 async function createRun(host) {
   const code = 'canary_'+randomBytes(24).toString('hex');
   const generation = randomUUID();
   const devices = [randomUUID(),randomUUID()];
-  const {config,manifests,blocks} = await prepareDelta(snapshot,generation,devices);
+  const target=await word.define(source,{en:[10,14],ko:[3,5]});
+  const edited=await word.define(source,{en:[0,9],ko:[0,2]});
+  const settings=word.append({},[['definition',target.id,target],['definition',edited.id,edited],
+    ['manage',randomUUID(),{target:edited.id,at:1,field:'priority',value:'essential'}]]);
+  const data={...snapshot,srs_settings_v1:JSON.stringify(settings)};
+  const {config,manifests,blocks} = await prepareDelta(data,generation,devices);
   const prefix = 'delta:'+code+':'+generation+':';
   const seed = Object.fromEntries([
     ['compact:'+code,JSON.stringify(config)],
     ...manifests.map(m=>[prefix+'slot:'+m.slot,JSON.stringify(m)]),
     ...Array.from(blocks,([hash,bytes])=>[prefix+'block:'+hash,Buffer.from(bytes).toString('utf8')])
   ]);
-  return {host,code,generation,devices,seed,expiresAt:Date.now()+15*60*1000,revision:randomUUID()};
+  return {host,code,generation,devices,seed,expiresAt:Date.now()+15*60*1000,revision:randomUUID(),target,edited};
 }
 
 async function smoke(run, send=fetch, attempts=6) {
@@ -61,32 +69,43 @@ async function smoke(run, send=fetch, attempts=6) {
     assert.equal(response.status,200);
     assert.equal((await response.json()).revision,revision);
   });
-  const original=await word.define({...card,id:'id:number:1'},{en:[10,14],ko:[3,5]});
-  const proposal={kind:word.rangeProposalKind,version:1,entries:[original]};
+  const row=(entry,grade)=>({id:entry.id,sourceSha256:entry.sourceSha256,priority:null,work:null,grade});
+  const proposal={kind:word.gradeProposalKind,version:1,at:Date.now(),entries:[
+    row(run.target,'work'),row(run.edited,'supplementary')
+  ]};
   const batch={revision:'0'.repeat(40),proposal};
   const {id}=await post('proposals/publish',batch,auth,201);
   await retry(async()=>{
-    const {batches}=await post('proposals/list?word-ranges=1',{},device(0));
-    assert.ok(batches.includes(id),'Batch visible on enrolled client');
+    const current=await post('proposals/list?word-ranges=1&word-grades=1',{},device(0));
+    assert.ok(current.batches.includes(id));
   });
+  const legacy=await post('proposals/list?word-ranges=1',{},device(0));
+  assert.ok(!legacy.batches.includes(id));
+  await post('proposals/read/'+id,{},device(0),404);
   assert.equal((await post('proposals/publish',batch,auth)).id,id);
-  const loaded=(await post('proposals/read/'+id,{},device(0))).proposal;
+  const loaded=(await post('proposals/read/'+id+'?word-grades=1',{},device(0))).proposal;
+  assert.deepEqual(loaded,proposal);
   const reader = index=>transport(base,code,devices[index],keys,send);
   const compact = index=>post('compact',{action:'get',code,device:devices[index]});
-  const first = reader(0);
-  const before = (await first.resolve(await compact(0))).result.slots[0];
-  const sources = new Map([['id:number:1',{...card,id:'id:number:1'}]]);
-  const applied=await word.applyRanges(JSON.parse(before.data.srs_settings_v1),sources,loaded);
-  assert.equal(applied.added,1);
-  const current=await compact(0);
+  const first=reader(0), second=reader(1), current=await compact(0);
+  const before=(await first.resolve(await compact(0))).result.slots[0];
+  const other=(await second.resolve(await compact(1))).result.slots[1];
+  const apply=slot=>word.applyGrades(JSON.parse(slot.data.srs_settings_v1),sources,loaded);
+  const applied=await apply(before);
+  assert.equal(applied.changed,true);
+  assert.equal(applied.blocked,1);
+  assert.deepEqual(await apply(other),applied);
   await first.write({slot:0,sequence:1,revisions:{...before.revisions,srs_settings_v1:[1,0]},
     data:{...before.data,srs_settings_v1:JSON.stringify(applied.settings)}},generation,current.slots[0].refs);
   await retry(async()=>{
-    const second = (await reader(1).resolve(await compact(1))).result.slots[0];
-    assert.equal(second.data.srs_cards_v2,before.data.srs_cards_v2);
-    assert.deepEqual(word.records(JSON.parse(second.data.srs_settings_v1)).definitions,[original]);
+    const observed=(await second.resolve(await compact(1))).result.slots[0];
+    assert.equal(observed.data.srs_cards_v2,before.data.srs_cards_v2);
+    assert.deepEqual(JSON.parse(observed.data.srs_settings_v1),applied.settings);
+    const prefs=word.preferences(word.records(applied.settings).management);
+    assert.deepEqual(prefs.get(run.target.id),{work:true});
+    assert.deepEqual(prefs.get(run.edited.id),{priority:'essential'});
+    assert.equal((await apply(observed)).changed,false);
   });
-  assert.equal((await word.applyRanges(applied.settings,sources,loaded)).skipped,1);
 }
 
 async function build(dir,run,namespace) {

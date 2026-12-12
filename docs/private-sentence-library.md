@@ -96,6 +96,29 @@ Do not assume direct access to another agent's conversation or execution
 environment. This collaboration policy does not authorize new permissions,
 automatic merges, deployments or changes to existing operating paths.
 
+
+### Risk-based release validation
+
+Choose verification by actual changed behavior, blast radius and remaining
+uncertainty, not by feature name. Record the rationale and evidence in the PR.
+- Documentation and presentation-only changes: review and applicable required CI.
+- Existing application behavior changes: targeted regression tests and required CI.
+- Sync, persistence and recovery changes: additionally test affected integrity,
+  concurrency, retry and compatibility invariants. Require a hosted canary if
+  material risks depend on real infrastructure or remain untested.
+- New activation or material changes to Worker API, storage protocol, credentials,
+  security boundaries, deployment bindings or remote execution behavior: require
+  isolated hosted validation of affected paths before production cutover.
+
+Reuse prior hosted evidence only when the relevant infrastructure, contracts,
+configuration and tested assumptions remain valid. A PWA-only follow-up does
+not automatically require another hosted canary; justify omission against
+its actual risks, including request budgets and failure recovery. If evidence
+is insufficient, require the missing test rather than assuming safety.
+Preserve mandatory CI, explicit activation gates, approval requirements,
+private-data freshness checks and post-deployment verification. Never treat
+synthetic CI as proof of actual production deployment or device parity.
+
 ### Exporter compatibility and release checks
 
 When changing the Worker storage format, API, or sentence exporter, inspect
@@ -123,6 +146,30 @@ pending device changes, so it is a normal operational action rather than a
 read-only diagnostic. The PWA can receive proposals via the approved authenticated Worker mailbox
 when enabled. It uses no private GitHub token. Manual import remains available. Pending offline edits remain
 unverified. See the delta protocol notes for KV consistency limitations.
+
+
+### ChatGPT-first development and agent budget
+
+Prefer ordinary ChatGPT with the existing GitHub connector for repository
+inspection, design, scoped code and test changes, development branches, PRs,
+and CI result/log analysis whenever its available capabilities suffice.
+Use existing GitHub Actions for mandatory automated tests. Verify the exact
+PR head and required successful checks before release. Do not treat a queued
+or running check as success. Retrieve results directly on the next user
+request; do not require the user to relay accessible CI results or assume
+continuous background monitoring.
+
+Reserve Work and Codex execution for tasks that actually require their
+runtime, authenticated operational access, complex implementation, or
+verification unavailable through ordinary ChatGPT and existing CI. Delegate
+only the unresolved scope, reuse valid evidence, and avoid duplicate agent
+work. Keep implementation and validation records in the relevant PR and
+unresolved follow-ups in existing GitHub issues when needed. Preserve all
+existing approval, security, data integrity, release and cost constraints.
+Do not add credentials, paid services, scheduled jobs or permissions merely
+to avoid agent usage. If required access or verification is unavailable,
+report the precise blocker and request only unavoidable user action.
+
 
 ## Optional quiz voice answer
 

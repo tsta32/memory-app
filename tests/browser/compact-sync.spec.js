@@ -21,6 +21,10 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
     srs_error_history_v1: '{"version":1,"records":[]}',
     __memorySyncSnapshotV1: { version: 1, keys: keys.slice().sort() },
   };
+  const source={...JSON.parse(legacy.srs_cards_v2).cards[0],id:'id:number:23'};
+  const target=await wordQuiz.define(source,{en:[5,10],ko:[0,6]});
+  const base=wordQuiz.append(JSON.parse(legacy.srs_settings_v1),[['definition',target.id,target]]);
+  legacy.srs_settings_v1=JSON.stringify(base);
   const { slots, config } = prepare(legacy, generation, devices);
   const { default: worker } = await import('../../workers/toeic-cloud-sync/worker.mjs');
   const stored = new Map([
@@ -60,6 +64,7 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
   const reach = [true, true];
   const blockReads=[0,0];
   let rejectCommit=false,quotaHits=0,dropAck=false,acceptedCommits=0;
+  let rejectProposalCommit=false, proposalFailures=0;
   try {
     for (const [index, device] of devices.entries()) {
       const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
@@ -82,6 +87,10 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
         if (!reach[index]) return route.fulfill({ status: 503, json: { error: 'Offline fixture' }, headers: cors });
         if(url.pathname.startsWith('/delta/read/'))blockReads[index]++;
+        if(index===1&&url.pathname==='/delta/commit'&&rejectProposalCommit){
+          proposalFailures++;
+          return route.fulfill({status:503,json:{error:'Proposal commit fixture failure'},headers:cors});
+        }
         if(index===0&&url.pathname==='/delta/commit'&&rejectCommit){
           quotaHits++;
           return route.fulfill({status:429,json:{error:'daily quota'},headers:{...cors,'x-memory-kv-limit':'write-daily'}});
@@ -123,13 +132,22 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       const tracked = window.CardOverrides.track(previous, next, localStorage.getItem('memory_edit_device_v1'));
       localStorage.setItem('srs_cards_v2', JSON.stringify(tracked));
     }, changes);
+    const offlinePreference=(page,field,value)=>page.evaluate(({target,field,value})=>{
+      const key='srs_settings_v1',settings=JSON.parse(localStorage.getItem(key));
+      const updated=MemoryWordQuiz.append(settings,[['manage',crypto.randomUUID(),{target,at:Date.now(),field,value}]]);
+      localStorage.setItem(key,JSON.stringify(updated));
+    },{target:target.id,field,value});
+    const preferences=page=>page.evaluate(target=>MemoryWordQuiz.preferences(
+      MemoryWordQuiz.records(JSON.parse(localStorage.getItem('srs_settings_v1'))).management).get(target),target.id);
     reach.fill(false);
-    await Promise.all([offlineEdit(phone, { ko: '휴대전화 번역' }), offlineEdit(chromebook, { ko: '크롬북 번역' })]);
+    await Promise.all([offlineEdit(phone, { ko: '휴대전화 번역' }), offlineEdit(chromebook, { ko: '크롬북 번역' }),
+      offlinePreference(phone,'favorite',true),offlinePreference(chromebook,'priority','important')]);
     reach.fill(true);
     await Promise.all([phone, chromebook].map(async page => expect(await page.evaluate(async () =>
       (await window.memorySyncFlush()).ok)).toBe(true)));
     await phone.reload();
     await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
+    expect(await preferences(phone)).toEqual({favorite:true,priority:'important'});
     await phone.locator('#tabSettings').click();
     await expect(phone.locator('#cardEditConflicts')).toContainText('수정 충돌');
     await phone.locator('#cardEditConflicts').getByRole('button', { name: /크롬북 번역/ }).click();
@@ -141,12 +159,14 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
     if(mode==='delta'){
       rejectCommit=true;
       await offlineEdit(phone,{en:'Pending during KV quota'});
+      await offlinePreference(phone,'favorite',false);
       await expect.poll(()=>quotaHits).toBe(1);
       await expect.poll(()=>phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_limits_v1')||'{}').write))
         .toBeGreaterThan(Date.now());
       await phone.reload();
       await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
       expect((await state(phone)).cards[0].en).toBe('Pending during KV quota');
+      expect(await preferences(phone)).toEqual({favorite:false,priority:'important'});
       expect(quotaHits).toBe(1);
       // Reset the test clock to the persisted retry deadline and deliver a normal online event.
       const retryAt=await phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_limits_v1')).write);
@@ -166,6 +186,7 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await chromebook.reload();
       await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
       expect((await state(chromebook)).cards[0].en).toBe('Pending during KV quota');
+      expect(await preferences(chromebook)).toEqual({favorite:false,priority:'important'});
     }
     if(mode==='delta'){
       env.SENTENCE_PROPOSALS_ENABLED='true';
@@ -176,11 +197,21 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
         method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify({revision:'1'.repeat(40),proposal})
       }),env);
       expect(queued.status).toBe(201);
+      rejectProposalCommit=true;
       await chromebook.bringToFront();
       await chromebook.evaluate(()=>{
         Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});
         dispatchEvent(new Event('online'));
       });
+      await expect.poll(()=>proposalFailures,{timeout:15000}).toBeGreaterThan(0);
+      expect(await chromebook.evaluate(()=>sessionStorage.getItem('memory-proposal-continuation'))).toBeNull();
+      expect((await state(chromebook)).cards[0].en).toBe('Pending during KV quota');
+      expect(await preferences(chromebook)).toEqual({favorite:false,priority:'important'});
+      rejectProposalCommit=false;
+      await chromebook.reload();
+      await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
+      await chromebook.bringToFront();
+      await chromebook.evaluate(()=>dispatchEvent(new Event('online')));
       await expect.poll(async()=>{
         try{return (await state(chromebook)).cards[0].en;}
         catch(error){if(error.message.includes('Execution context was destroyed'))return null;throw error;}
@@ -198,7 +229,13 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
         method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify(wordBatch)
       }),env);
       expect(published.status).toBe(201);
-      // A fresh foreground session checks the inbox without waiting out its polling interval.
+      const secondTarget=await wordQuiz.define(source,{en:[4,12],ko:[4,6]});
+      const secondBatch={revision:'3'.repeat(40),proposal:{kind:wordQuiz.rangeProposalKind,version:1,entries:[secondTarget]}};
+      const secondPublished=await worker.fetch(new Request('https://toeic-cloud-sync.tsta32.workers.dev/proposals/publish',{
+        method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify(secondBatch)
+      }),env);
+      expect(secondPublished.status).toBe(201);
+      // A fresh foreground session drains both batches without waiting out its polling interval.
       await chromebook.reload();
       await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
       await chromebook.bringToFront();
@@ -209,18 +246,55 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       const savedRange=page=>page.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],target.id)
         .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;});
       await expect.poll(()=>savedRange(chromebook),{timeout:15000}).toEqual(target);
+      await expect.poll(()=>chromebook.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],secondTarget.id)
+        .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;}),{timeout:15000}).toEqual(secondTarget);
       await phone.reload();
       await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
       await expect.poll(()=>savedRange(phone)).toEqual(target);
       expect((await state(phone)).cards[0]).toMatchObject({en:source.en,ko:source.ko,ngCount:1,stage:2,dueAt:123});
+      expect(await phone.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],secondTarget.id)).toEqual(secondTarget);
+      const grades={kind:wordQuiz.gradeProposalKind,version:1,at:Date.now(),entries:[
+        {id:target.id,sourceSha256:target.sourceSha256,priority:null,work:null,grade:'work'},
+        {id:secondTarget.id,sourceSha256:secondTarget.sourceSha256,priority:'essential',work:null,grade:'supplementary'}
+      ]};
+      const gradePublished=await worker.fetch(new Request('https://toeic-cloud-sync.tsta32.workers.dev/proposals/publish',{
+        method:'POST',headers:{Authorization:'Bearer '+code},body:JSON.stringify({revision:'4'.repeat(40),proposal:grades})
+      }),env);
+      expect(gradePublished.status).toBe(201);
+      const wordGrades=page=>page.evaluate(({id,blocked})=>{
+        const state=MemoryWordQuiz.records(JSON.parse(localStorage.getItem('srs_settings_v1')));
+        const prefs=MemoryWordQuiz.preferences(state.management);
+        return {grade:prefs.get(id),blocked:prefs.get(blocked),attempts:state.attempts.length,
+          records:state.management.filter(event=>event.target===id).length};
+      },{id:target.id,blocked:secondTarget.id})
+        .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;});
+      await chromebook.reload();
+      await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
+      await chromebook.bringToFront();
+      await chromebook.evaluate(()=>{
+        Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});
+        dispatchEvent(new Event('online'));
+      });
+      const expectedGrade={grade:{work:true},blocked:undefined,attempts:0,records:1};
+      await expect.poll(()=>wordGrades(chromebook),{timeout:15000}).toEqual(expectedGrade);
+      await phone.reload();
+      await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
+      await expect.poll(()=>wordGrades(phone)).toEqual(expectedGrade);
+      expect(await chromebook.evaluate(()=>sessionStorage.getItem('memory-proposal-continuation'))).toBeNull();
     }
     await chromebook.locator('#restoreFile').setInputFiles({ name: 'legacy.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ cards: legacy.srs_cards_v2 })) });
     await expect(chromebook.locator('#backupStatus')).toContainText('다른 동기화 세대');
     expect((await state(chromebook)).cards[0].ko).toBe('크롬북 번역');
+    const archived=wordQuiz.append(base,[['manage',crypto.randomUUID(),{
+      target:target.id,at:1,field:'schedule',value:{stage:2,dueAt:2}
+    }]]);
     chromebook.once('dialog', dialog => dialog.accept());
     await chromebook.locator('#restoreFile').setInputFiles({ name: 'same-generation.json', mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({ cards: slots[0].data.srs_cards_v2 })) });
+      buffer: Buffer.from(JSON.stringify({ cards: slots[0].data.srs_cards_v2,settings:JSON.stringify(archived) })) });
+    await expect.poll(()=>chromebook.evaluate(id=>MemoryWordQuiz.records(
+      JSON.parse(localStorage.getItem('srs_settings_v1'))).management.some(event=>event.target===id&&event.field==='schedule'),target.id)
+      .catch(error=>{if(error.message.includes('Execution context was destroyed'))return false;throw error;})).toBe(true);
     await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
     await expect.poll(async () => {
       try{return (await state(chromebook)).cards[0].ko;}catch(error){

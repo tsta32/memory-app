@@ -35,6 +35,19 @@ devices can independently allocate the same numeric chapter ID. Later offline ed
 conflict handling. The default remote verification cannot identify local edits
 that have not been sent.
 
+## Word grade delivery
+
+Save approved grades as `memory-library/word-quiz-grades-YYYYMMDD-N.json`
+on the private repository's approved publication branch before dispatch.
+Each delivery uses the existing word grade document with an immutable
+`at` timestamp in Unix milliseconds, up to 100 entries, and the 32 KiB
+request limit. Keep the original timestamp when retrying. The publisher
+validates the current Worker snapshot against the fresh catalog receipt.
+The PWA applies entries with matching source hashes and grade baselines,
+skips newer or conflicting edits, and uses the same immutable event IDs
+on both devices. Use a fresh Worker read to verify every requested grade.
+Older clients do not receive these batches. Manual grade import is still available.
+
 ## API and budget
 
 The existing sync credential authenticates the mailbox. The private publisher
@@ -74,6 +87,10 @@ If activation must be rolled back, turn off the mailbox flag and stop
 publishing. Retain approved proposal files privately and allow normal device
 sync to continue. The existing manual importer can still be used.
 
-The release candidate is exercised with synthetic Worker and browser fixtures.
-It requires deployment access and an isolated hosted canary before operating
-against the existing profile.
+Initial activation requires synthetic Worker and browser fixtures, deployment
+access and an isolated hosted canary before operating against the existing
+profile. For subsequent changes, apply the risk-based release validation
+rules in [AGENTS.md](../AGENTS.md). Reuse valid hosted evidence for unchanged
+remote contracts and infrastructure; repeat hosted validation when the change
+invalidates that evidence or introduces material remote-only risks. Preserve
+required CI, integrity checks and post-deployment verification.
