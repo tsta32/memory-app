@@ -194,3 +194,22 @@ test('private grade batches apply atomically against source and preference basel
   await assert.rejects(api.reviewGrades(settings,new Map([[card.id,{...card,en:card.en+' Today.'}]]),file),/Stale/);
   await assert.rejects(api.reviewGrades(settings,cards,{...file,entries:[row,row]}),/Invalid/);
 });
+
+test('automatic grades produce identical records across replicas and preserve later edits',async()=>{
+  const words=require('../word-quiz');
+  const target=await define(card,ranges(card,'identified','파악하고'));
+  const base=words.append({},[['definition',target.id,target]]);
+  const sources=new Map([[card.id,card]]);
+  const row={id:target.id,sourceSha256:target.sourceSha256,priority:null,work:null,grade:'work'};
+  const doc={kind:words.gradeProposalKind,version:1,at:10,entries:[row]};
+  const first=await words.applyGrades(base,sources,doc);
+  const second=await words.applyGrades(base,sources,doc);
+  assert.deepEqual(first,second);
+  assert.equal((await words.applyGrades(first.settings,sources,doc)).changed,false);
+  const override=words.append(first.settings,[['grade',crypto.randomUUID(),{target:target.id,at:11,work:false}]]);
+  assert.equal((await words.applyGrades(override,sources,doc)).blocked,1);
+  const conflict=words.append(base,[['manage',crypto.randomUUID(),{target:target.id,at:9,field:'priority',value:'essential'}]]);
+  assert.equal((await words.applyGrades(conflict,sources,doc)).blocked,1);
+  assert.equal((await words.applyGrades(base,new Map(),doc)).blocked,1);
+  assert.throws(()=>words.gradeProposal({...doc,entries:[row,row]},true),/Invalid/);
+});

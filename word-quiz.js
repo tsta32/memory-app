@@ -247,31 +247,69 @@ function gradeChanges(target,grade,prefs,technical=false,at=Date.now()){
   }
   return changes;
 }
-async function reviewGrades(settings,cards,document){
+function gradeProposal(document,automatic=false){
   if(document?.kind!==gradeProposalKind||document.version!==1||!Array.isArray(document.entries)||
-      !document.entries.length||document.entries.length>1000)throw Error('Invalid word grade proposal');
+      !document.entries.length||document.entries.length>(automatic?100:1000)||
+      (automatic&&(!Number.isSafeInteger(document.at)||document.at<=0))){
+    throw Error('Invalid word grade proposal');
+  }
+  const seen=new Set();
+  const entries=document.entries.map(row=>{
+    const {id,sourceSha256,priority,work,grade}=row??{};
+    if(!goodId(id)||seen.has(id.toLowerCase())||!/^[a-f0-9]{64}$/.test(sourceSha256??'')||
+        !['essential','important','supplementary','work'].includes(grade)||
+        (typeof work!=='boolean'&&work!==null)||
+        ![null,'essential','important','supplementary'].includes(priority))throw Error('Invalid word grade entry');
+    seen.add(id.toLowerCase());
+    return {id,sourceSha256,priority,work,grade};
+  });
+  return {kind:gradeProposalKind,version:1,...(automatic?{at:document.at}:{}),entries};
+}
+async function gradeEventId(row,at,field){
+  const bytes=new TextEncoder().encode(JSON.stringify([gradeProposalKind,row,at,field]));
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+  return hash.slice(0,8)+'-'+hash.slice(8,12)+'-8'+hash.slice(13,16)+'-a'+hash.slice(17,20)+'-'+hash.slice(20,32);
+}
+async function planGrades(settings,cards,document,automatic){
+  const proposal=gradeProposal(document,automatic);
   const {definitions,retired,management}=records(settings);
   const entries=new Map(definitions.map(entry=>[entry.id,entry])), prefs=preferences(management);
-  const seen=new Set();
-  const changes=[];
-  for(const row of document.entries){
-    const {id,sourceSha256,priority,work,grade}=row??{};
+  const latest=new Map();
+  if(automatic)for(const event of management){
+    if(event.field==='priority'||event.field==='work')latest.set(event.target,event.at);
+  }
+  const changes=[],blocked=[];
+  for(const row of proposal.entries){
+    const {id,sourceSha256,priority,work,grade}=row;
     const definition=entries.get(id),previous=prefs.get(id);
-    if(!definition||seen.has(id)||retired.has(id)||definition.sourceSha256!==sourceSha256||
-        !['essential','important','supplementary','work'].includes(grade)||
-        typeof work!=='boolean'&&work!==null||
-        ![null,'essential','important','supplementary'].includes(priority))throw Error('Invalid word grade entry');
-    const prompt=await resolve(cards.get(definition.cardId),definition);
-    if(!prompt)throw Error('Stale word grade source');
-    seen.add(id);
-    const additions=gradeChanges(id,grade,previous,technicalRange(prompt));
+    const prompt=definition&&!retired.has(id)&&definition.sourceSha256===sourceSha256&&
+      await resolve(cards.get(definition.cardId),definition);
+    if(!prompt){
+      if(!automatic)throw Error('Stale word grade source');
+      blocked.push(id);continue;
+    }
+    const additions=gradeChanges(id,grade,previous,technicalRange(prompt),proposal.at);
     if(!additions.length)continue;
-    if((previous?.priority??null)!==priority||(previous?.work??null)!==work)throw Error('Stale word grade entry');
+    if((previous?.priority??null)!==priority||(previous?.work??null)!==work||
+        (automatic&&(latest.get(id)||0)>=proposal.at)){
+      if(!automatic)throw Error('Stale word grade entry');
+      blocked.push(id);continue;
+    }
+    if(automatic)for(const addition of additions){
+      addition[1]=await gradeEventId(row,proposal.at,addition[0]);
+    }
     changes.push(...additions);
   }
-  return changes;
+  return {changes,blocked};
 }
-const api={isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,reviewGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
+async function reviewGrades(settings,cards,document){
+  return (await planGrades(settings,cards,document,false)).changes;
+}
+async function applyGrades(settings,cards,document){
+  const {changes,blocked}=await planGrades(settings,cards,document,true);
+  return {settings:changes.length?append(settings,changes):settings,changed:changes.length>0,blocked:blocked.length};
+}
+const api={isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);
