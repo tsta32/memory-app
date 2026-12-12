@@ -615,8 +615,24 @@ function mount(hooks){
     const file=event.target.files[0];event.target.value='';importRanges(file);
   });
   check.addEventListener('click',submit);
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Enter'&&(event.repeat||event.isComposing||event.keyCode===229)&&event.target instanceof HTMLButtonElement){
+      event.preventDefault();
+      return;
+    }
+    if(event.key!=='Tab'||event.altKey||event.ctrlKey||event.metaKey||event.defaultPrevented||
+        dialog.dataset.mode!=='exam'||event.target instanceof HTMLAudioElement)return;
+    const controls=Array.from(dialog.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled, audio[controls]'))
+      .filter(control=>control.tabIndex>=0&&control.getClientRects().length&&getComputedStyle(control).visibility==='visible');
+    if(!controls.length)return;
+    const index=controls.indexOf(document.activeElement);
+    const next=index<0?(event.shiftKey?controls.length-1:0):
+      (index+(event.shiftKey?-1:1)+controls.length)%controls.length;
+    event.preventDefault();
+    controls[next].focus();
+  });
   input.addEventListener('keydown',event=>{
-    if(event.key==='Enter'&&!event.isComposing&&!event.repeat){event.preventDefault();submit();}
+    if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229&&!event.repeat){event.preventDefault();submit();}
   });
   manual.addEventListener('click',()=>{if(!review.hidden&&!manual.hidden)finish('manual');});
   wrong.addEventListener('click',()=>{if(!review.hidden)finish('wrong');});
