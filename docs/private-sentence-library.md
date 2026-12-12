@@ -119,6 +119,18 @@ Preserve mandatory CI, explicit activation gates, approval requirements,
 private-data freshness checks and post-deployment verification. Never treat
 synthetic CI as proof of actual production deployment or device parity.
 
+### Production Worker deployment
+
+The approved [GitHub Actions release](../workers/toeic-cloud-sync/README.md)
+deploys the existing sync Worker from tested main. Its protected production
+environment uses a Worker-scoped account token, separate from the canary.
+After setup, the agent handles dispatch, verification and recovery. User
+action is reserved for release approval, credential expiry and administrator
+tasks. The workflow preserves the active binding and compatibility settings
+and uses the existing Free plan. PWA-only releases need no Worker deployment.
+Reuse current evidence for unchanged contracts and verify new authorization
+and deployment behavior before relying on it.
+
 ### Exporter compatibility and release checks
 
 When changing the Worker storage format, API, or sentence exporter, inspect

@@ -76,7 +76,8 @@ check, so don't bypass the private workflow.
 
 Test the Worker and PWA on an isolated endpoint and KV binding. Confirm the
 approved account, quota and existing Worker/KV bindings before cutover.
-Roll out the compatible PWA and Worker with the mailbox flag off. Install
+For initial activation, roll out the compatible PWA and Worker with the mailbox flag off.
+For updates to the active Worker, use the [production release workflow](../workers/toeic-cloud-sync/README.md). Install
 `docs/examples/private-sentence-publish.yml` as
 `.github/workflows/private-sentence-publish.yml` in the private repository,
 pinning its public checkout to the reviewed full commit. Set the existing

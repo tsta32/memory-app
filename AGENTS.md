@@ -33,6 +33,18 @@
     unresolved conflicts. If verification is blocked, report it and stop
     sentence work; do not use a stale catalog.
 
+## Production sync Worker releases
+
+Use the approved [Production sync Worker workflow](workers/toeic-cloud-sync/README.md)
+for releases of the existing production Worker. Keep production and canary
+environments and tokens separate. After setup, agents dispatch approved main
+releases, verify them and recover the previous version through the workflow.
+Request user action for environment approval, expiring credentials or required
+administrator work. Shared browser sign-in and a local Wrangler installation
+are outside the routine release path. Deploy the Worker when its source
+changes. Reuse applicable CI and canary results and verify any changed release
+or authorization contract. Preserve the existing Free plan and data safeguards.
+
 ## User time and operational efficiency
 
 The primary purpose of these workflow rules is to minimize the user's total time, effort and ongoing maintenance burden, not to maximize verification. Use the shortest safe supported path. Match verification to the actual risk and changed scope; reuse valid evidence and avoid redundant checks, reviews, and approvals. A read-only discussion must not be blocked by prerequisites needed only for a later write or deployment. Preserve mandatory safety gates for actual operations.
