@@ -467,7 +467,7 @@ function mount(hooks){
     const prefs=api.preferences(api.records(read()).management).get(current.prompt.id);
     get('wordQuizQuestions').replaceChildren(favoriteButton(current.prompt,prefs,announce),
       ...hooks.questionButtons(current.prompt),wrongBadge(wrongCounts.get(current.prompt.id)));
-    api.render(current.prompt,output,false,current.retest===1?hooks.silhouette(current.prompt.en.target):'');
+    api.render(current.prompt,output,false,hooks.silhouette(current.prompt.en.target,true));
     announce(current.retest?'오답 재출제 · '+current.retest+'단계':'');
     input.focus();
   }

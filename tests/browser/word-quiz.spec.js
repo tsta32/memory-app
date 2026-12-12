@@ -82,7 +82,7 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await importRange(page,'followed up','후속 조치를 했다');
     const before=await stored(page);
     await page.locator('#startWordBtn').click();
-    await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
+    await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________ __.');
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('후속 조치를 했다');
     await expect(page.locator('.word-quiz-highlight')).toHaveCSS('color','rgb(112, 224, 212)');
     await enterAnswer(page,'follow up');
@@ -122,20 +122,21 @@ test('manual range edit retires the original and delete stops future questions',
 
 test('confirmed misses produce a word-only two-stage retest',async({page})=>{
   await fixture(page);
-  await importRange(page,'identified','파악하고');
+  await importRange(page,'followed up','후속 조치를 했다');
   await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('________ __');
   await enterAnswer(page,'find');
   await page.locator('#wordQuizCheck').click();
   await page.locator('#wordQuizWrong').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('1단계');
-  await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('i_________');
+  await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('________ __');
   await expect(page.locator('#wordQuizClue')).toHaveCount(0);
-  await enterAnswer(page,'identified');
+  await enterAnswer(page,'followed up');
   await page.locator('#wordQuizCheck').click();
   await page.locator('#wordQuizNext').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('2단계');
-  await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('________');
-  await enterAnswer(page,'identified');
+  await expect(page.locator('#wordQuizEnglish .word-quiz-blank')).toHaveText('________ __');
+  await enterAnswer(page,'followed up');
   await page.locator('#wordQuizCheck').click();
   await page.locator('#wordQuizNext').click();
   await expect(page.locator('#wordQuizStatus')).toHaveText('단어시험을 마쳤습니다.');
@@ -253,10 +254,10 @@ test('word quiz uses a full-screen card and advances typed answers automatically
   await importRange(page,'followed up','후속 조치를 했다');
   await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizDialog')).toHaveCSS('width','390px');
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We __________ the cause and followed up.');
   await page.locator('#wordQuizInput').evaluate(input=>{input.value='identified';});
   await page.locator('#wordQuizCheck').click();
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________ __.');
   await expect(page.locator('#wordQuizProgress')).toHaveText('1/2');
   await expect(page.locator('#wordQuizInput')).toHaveValue('');
 });
@@ -274,7 +275,7 @@ test('due-only review skips fresh and future targets and accepts punctuation in 
     localStorage.setItem('srs_settings_v1',JSON.stringify(settings));
   },target);
   await page.locator('#startWordReviewBtn').click();
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________ __.');
   await enterAnswer(page,'“Ｆｏｌｌｏｗｅｄ up!”');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizDone')).toBeVisible();
@@ -307,7 +308,7 @@ test('word management drives quiz scope and review without altering its source c
   await page.locator('summary').filter({hasText:'추가 옵션'}).click();
   await page.locator('#bmFilterCheck').check();
   await page.locator('#startWordBtn').click();
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________ __.');
   await page.locator('#wordQuizClose').click();
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#bmFilterCheck').uncheck();
@@ -324,14 +325,14 @@ test('word management drives quiz scope and review without altering its source c
   await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
   await page.locator('#wordQuizClose').click();
   await page.locator('#startWordBtn').click();
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We __________ the cause and followed up.');
 });
 
 test('blank answer follows manual verdict and a missed word can be favorited',async({page})=>{
   await fixture(page);
   await importRange(page,'identified','파악하고');
   await page.locator('#startWordBtn').click();
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We __________ the cause and followed up.');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('입력 없음');
   await expect(page.locator('#wordQuizManual')).toBeVisible();
@@ -379,7 +380,7 @@ test('question overlays preserve the word exam and share saved history by source
   await page.locator('#customCountInput').fill('1');
   await page.locator('#customCountBtn').click();
   await page.locator('#startWordBtn').click();
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We __________ the cause and followed up.');
   await enterAnswer(page,'identify');
   await page.locator('#wordQuizCheck').click();
   await page.locator('#wordQuizQuestions').getByTitle('질문하기').click();
@@ -502,7 +503,7 @@ test('word grades combine filters and keep regular, review and selected sessions
   await page.locator('#quizPriorityMode').selectOption('essential');
   for(const start of ['#startWordBtn','#startWordReviewBtn']){
     await page.locator(start).click();
-    await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the output voltage and ________.');
+    await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the output voltage and ______ __.');
     await page.locator('#wordQuizClose').click();
   }
   await page.locator('#tabAllWords').click();
@@ -527,13 +528,13 @@ test('word grades combine filters and keep regular, review and selected sessions
   await rows.getByRole('checkbox').check();
   await page.locator('#selectedWordQuiz').click();
   await expect(page.locator('#wordQuizTitle')).toHaveText('단어시험 · 비업무');
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the output voltage and ________.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the output voltage and ______ __.');
   await enterAnswer(page,'follow up');
   await page.locator('#wordQuizCheck').click();
   await expect(page.locator('#wordQuizDoneCount')).toHaveText('1');
   await page.locator('#wordQuizNextGroup').click();
   await expect(page.locator('#wordQuizTitle')).toHaveText('단어시험 · 업무');
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the ________ and follow up.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the ______ _______ and follow up.');
   await expect(page.locator('#wordQuizProgress')).toHaveText('0/1');
   await page.locator('#wordQuizClose').click();
 
@@ -551,7 +552,7 @@ test('word grades combine filters and keep regular, review and selected sessions
     await page.locator('#wordQuizClose').click();
     await page.locator('#wordQuizGroup').selectOption('work');
     await page.locator(start).click();
-    await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the ________ and follow up.');
+    await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the ______ _______ and follow up.');
     await page.locator('#wordQuizClose').click();
   }
 });
@@ -562,7 +563,7 @@ test('mobile dark word exam keeps a pending verdict when viewing solved question
   await fixture(page);
   await importRange(page,'identified','파악하고');
   await page.locator('#startWordBtn').click();
-  await expect(page.locator('#wordQuizEnglish')).toHaveText('We ________ the cause and followed up.');
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We __________ the cause and followed up.');
   const header=page.locator('#wordQuizTitle'),close=page.locator('#wordQuizClose');
   for(const control of [header,close]){
     expect((await control.boundingBox()).y).toBeGreaterThanOrEqual(24);

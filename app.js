@@ -202,8 +202,10 @@ function answerTokens(s){
 function answerTokensWithoutContractionExpansion(s){
   return String(s||'').toLowerCase().replace(/[’‘`']/g,'').replace(/[.,!?;:"()[\]{}\-—–…]/g,' ').replace(/[^a-z0-9\s]/g,' ').trim().split(/\s+/).filter(Boolean);
 }
-function buildAnswerSilhouette(answer){
-  return String(answer||'').replace(/\p{P}/gu,'').replace(/\p{L}+/gu,function(word){
+function buildAnswerSilhouette(answer,maskAll=false){
+  var text=String(answer||'').replace(/\p{P}/gu,'');
+  if(maskAll)return text.normalize('NFC').replace(/\S/gu,'_');
+  return text.replace(/\p{L}+/gu,function(word){
     return word.length<2?word:word.charAt(0)+new Array(word.length).join('_');
   });
 }
