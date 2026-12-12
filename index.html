@@ -30,6 +30,7 @@ body{padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inse
 #app{max-width:480px;margin:0 auto;}
 h1,h2{font-weight:800;margin:0;}
 button{font-family:'Nunito',sans-serif;background:var(--surface);border:1.5px solid var(--border-strong);border-radius:var(--r-full);color:var(--text);font-size:14px;font-weight:700;padding:10px 16px;cursor:pointer;transition:all 0.15s;}
+button:focus-visible{outline:3px solid var(--text);outline-offset:3px;box-shadow:0 0 0 3px var(--surface);}
 button:active{transform:scale(0.96);}
 button:disabled{opacity:0.38;cursor:default;}
 button:disabled:active{transform:none;}
@@ -1043,9 +1044,9 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
 <script src="word-quiz.js?v=9"></script>
-<script src="word-quiz-ui.js?v=10"></script>
+<script src="word-quiz-ui.js?v=11"></script>
 <script src="sync-merge.js?v=3"></script>
 <script src="voice-answer.js?v=10"></script>
-<script src="sync-bootstrap.js?v=107"></script>
+<script src="sync-bootstrap.js?v=108"></script>
 </body>
 </html>

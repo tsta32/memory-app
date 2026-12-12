@@ -2493,7 +2493,9 @@ function finalizeCorrect(manual,voice){
     $('skipRetestBtn').style.display='none';
     $('nextBtn').textContent='다음 문제';$('nextBtn').style.display='block';$('diffPanel').style.display='block';
     $('footerHint').textContent='결과 확인 후 Enter 또는 다음 문제를 누르세요.';
-    retestCorrectWaiting=true;updateStats();setTimeout(function(){if(quizIsActive()&&!quizModalOpen()&&(pendingDiff||retestCorrectWaiting)&&document.activeElement!==$('skipRetestBtn')&&document.activeElement!==$('markCorrectBtn'))$('nextBtn').focus();},50);return;
+    retestCorrectWaiting=true;updateStats();
+    if(!quizModalOpen())$('nextBtn').focus();
+    return;
   }
   var firstPass=!currentIsRetry&&window.BusinessPriority&&window.BusinessPriority.business(current,chapters)&&!window.BusinessPriority.passed(current);
   if(firstPass)current.firstCorrectAt=now();
@@ -2542,7 +2544,7 @@ function showDiff(y,a){
     :'오답입니다. 답을 확인한 뒤 다음 문제로 이동하거나 정답으로 변경하세요.';
   $('markCorrectBtn').style.display=currentIsRetest?'none':'block';$('skipRetestBtn').style.display=currentIsRetest?'block':'none';$('nextBtn').textContent='다음 문제';
   $('diffPanel').style.display='block';$('checkBtn').style.display='none';$('nextBtn').style.display='block';$('answerInput').disabled=true;
-  setTimeout(function(){if(quizIsActive()&&!quizModalOpen()&&(pendingDiff||retestCorrectWaiting)&&document.activeElement!==$('skipRetestBtn')&&document.activeElement!==$('markCorrectBtn'))$('nextBtn').focus();},50);
+  if(!quizModalOpen())$('nextBtn').focus();
 }
 function advanceAfterRetestCorrect(){
   if(!currentIsRetest||!retestCorrectWaiting||!answerSettled)return;
@@ -3535,11 +3537,16 @@ on('cancelModalConfirm','click',function(){if(!quizIsActive()||cancelStudyId!==s
 
 document.addEventListener('keydown',function(e){
   if(e.key!=='Enter')return;
-  if(e.repeat||e.isComposing||e.keyCode===229||e.defaultPrevented||quizModalOpen())return;
-  if(['answerInput','checkBtn','nextBtn','markCorrectBtn','skipRetestBtn'].indexOf(e.target&&e.target.id)===-1&&!(e.target===document.body&&(pendingDiff||retestCorrectWaiting)))return;
-  if($('quizScreen').style.display!=='block')return;
-  if(Date.now()<advanceInputLockUntil){e.preventDefault();return;}
-  if(e.target===$('skipRetestBtn')){e.preventDefault();if($('skipRetestBtn').style.display==='block')skipRetestCard();return;}
+  if(e.defaultPrevented||quizModalOpen()||!quizIsActive())return;
+  const target=e.target;
+  const button=target instanceof HTMLButtonElement&&$('quizScreen').contains(target);
+  if(!button&&target!==$('answerInput')&&!(target===document.body&&(pendingDiff||retestCorrectWaiting)))return;
+  if(e.repeat||e.isComposing||e.keyCode===229||(Date.now()<advanceInputLockUntil&&
+      (!button||['checkBtn','nextBtn','markCorrectBtn','skipRetestBtn'].includes(target.id)))){
+    e.preventDefault();return;
+  }
+  // Buttons already activate on Enter. Only answer-entry shortcuts need routing.
+  if(button)return;
   if($('nextBtn').style.display==='block'){e.preventDefault();handleResultNext();return;}
   if($('checkBtn').style.display==='block'){e.preventDefault();checkAnswer();return;}
 });

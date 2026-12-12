@@ -614,3 +614,49 @@ test('the existing private import applies word grades without changing study or 
   expect(after.cards).toBe(before.cards);
   expect(attempts(after)).toEqual(attempts(before));
 });
+
+for(const theme of ['light','dark']){
+  test('word exam keyboard focus and verdict buttons work in '+theme,async({page})=>{
+    await page.emulateMedia({colorScheme:theme});
+    await fixture(page);
+    await importRange(page,'identified','파악하고');
+    await page.locator('#startWordBtn').click();
+    const k=page.keyboard, input=page.locator('#wordQuizInput'), actions=page.locator('#wordQuizQuestions');
+    const favorite=actions.getByRole('button',{name:'즐겨찾기'});
+    await expect(input).toBeFocused();
+    for(const control of [actions.getByTitle('질문 이력'),actions.getByTitle('질문하기'),favorite,page.locator('#wordQuizSolved'),page.locator('#wordQuizClose')]){
+      await k.press('Shift+Tab');
+      await expect(control).toBeFocused();
+    }
+    await k.press('Tab');
+    await expect(page.locator('#wordQuizSolved')).toBeFocused();
+    await k.press('Enter');
+    await expect(page.locator('#testStatusContent')).toContainText('아직 답안을 제출한 문제가 없어요');
+    await k.press('Escape');
+    await expect(page.locator('#wordQuizSolved')).toBeFocused();
+    await k.press('Tab');
+    await expect(favorite).toBeFocused();
+    await k.press('Enter');
+    await expect(favorite).toHaveAttribute('aria-pressed','true');
+    await enterAnswer(page,'identify');
+    await input.focus();
+    await k.press('Enter');
+    const manual=page.locator('#wordQuizManual'), wrong=page.locator('#wordQuizWrong');
+    await expect(manual).toBeFocused();
+    await k.press('Tab');
+    await expect(wrong).toBeFocused();
+    await expect(wrong).toHaveCSS('outline-style','solid');
+    await expect(wrong).toHaveCSS('outline-width','3px');
+    await k.press('Shift+Tab');
+    await expect(manual).toBeFocused();
+    await k.press('Tab');
+    await k.press('Enter');
+    await expect(page.locator('#wordQuizStatus')).toContainText('오답 재출제 · 1단계');
+    expect(attempts(await stored(page)).map(record=>record.verdict)).toEqual(['wrong']);
+    await enterAnswer(page,'identified');
+    await k.press('Enter');
+    await expect(page.locator('#wordQuizNext')).toBeFocused();
+    await k.press('Enter');
+    await expect(page.locator('#wordQuizStatus')).toContainText('오답 재출제 · 2단계');
+  });
+}
