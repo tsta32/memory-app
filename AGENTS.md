@@ -112,6 +112,21 @@ Do not add credentials, paid services, scheduled jobs or permissions merely
 to avoid agent usage. If required access or verification is unavailable,
 report the precise blocker and request only unavoidable user action.
 
+#### Execution and handoff
+
+Before committing code, choose an environment that can finish the approved
+work and required checks using available tools and existing CI. If a missing
+capability prevents completion, promptly hand off the remaining work to Work
+or Codex when it can fill that gap. Do not repeat analysis or partial fixes
+to save agent usage. Queued or running CI alone does not justify a handoff.
+
+Explain the gap and distinguish completed, unverified and unfinished work.
+Reuse the existing branch, PR and valid evidence. Include the approved scope,
+exact head SHA, known defects, remaining steps and required checks.
+If you cannot start the handoff directly, give the user one ready-to-run
+instruction with those details and explain how to start it. Report a handoff
+as started only after confirming execution.
+
 
 ### Risk-based release validation
 

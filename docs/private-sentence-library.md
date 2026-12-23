@@ -182,6 +182,9 @@ Do not add credentials, paid services, scheduled jobs or permissions merely
 to avoid agent usage. If required access or verification is unavailable,
 report the precise blocker and request only unavoidable user action.
 
+Follow the [execution and handoff rules](../AGENTS.md#execution-and-handoff)
+when selecting tools or transferring unfinished work.
+
 
 ## Optional quiz voice answer
 
