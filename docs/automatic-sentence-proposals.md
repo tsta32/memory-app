@@ -35,6 +35,19 @@ devices can independently allocate the same numeric chapter ID. Later offline ed
 conflict handling. The default remote verification cannot identify local edits
 that have not been sent.
 
+## Word grade delivery
+
+Save approved grades as `memory-library/word-quiz-grades-YYYYMMDD-N.json`
+on the private repository's approved publication branch before dispatch.
+Each delivery uses the existing word grade document with an immutable
+`at` timestamp in Unix milliseconds, up to 100 entries, and the 32 KiB
+request limit. Keep the original timestamp when retrying. The publisher
+validates the current Worker snapshot against the fresh catalog receipt.
+The PWA applies entries with matching source hashes and grade baselines,
+skips newer or conflicting edits, and uses the same immutable event IDs
+on both devices. Use a fresh Worker read to verify every requested grade.
+Older clients do not receive these batches. Manual grade import is still available.
+
 ## API and budget
 
 The existing sync credential authenticates the mailbox. The private publisher
@@ -63,7 +76,8 @@ check, so don't bypass the private workflow.
 
 Test the Worker and PWA on an isolated endpoint and KV binding. Confirm the
 approved account, quota and existing Worker/KV bindings before cutover.
-Roll out the compatible PWA and Worker with the mailbox flag off. Install
+For initial activation, roll out the compatible PWA and Worker with the mailbox flag off.
+For updates to the active Worker, use the [production release workflow](../workers/toeic-cloud-sync/README.md). Install
 `docs/examples/private-sentence-publish.yml` as
 `.github/workflows/private-sentence-publish.yml` in the private repository,
 pinning its public checkout to the reviewed full commit. Set the existing

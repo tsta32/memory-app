@@ -119,6 +119,18 @@ Preserve mandatory CI, explicit activation gates, approval requirements,
 private-data freshness checks and post-deployment verification. Never treat
 synthetic CI as proof of actual production deployment or device parity.
 
+### Production Worker deployment
+
+The approved [GitHub Actions release](../workers/toeic-cloud-sync/README.md)
+deploys the existing sync Worker from tested main. Its protected production
+environment uses a Worker-scoped account token, separate from the canary.
+After setup, the agent handles dispatch, verification and recovery. User
+action is reserved for release approval, credential expiry and administrator
+tasks. The workflow preserves the active binding and compatibility settings
+and uses the existing Free plan. PWA-only releases need no Worker deployment.
+Reuse current evidence for unchanged contracts and verify new authorization
+and deployment behavior before relying on it.
+
 ### Exporter compatibility and release checks
 
 When changing the Worker storage format, API, or sentence exporter, inspect
@@ -170,39 +182,8 @@ Do not add credentials, paid services, scheduled jobs or permissions merely
 to avoid agent usage. If required access or verification is unavailable,
 report the precise blocker and request only unavoidable user action.
 
-
-#### Mandatory Codex handoff for complex or blocked implementation
-
-Choose the execution environment before making implementation commits.
-Ordinary ChatGPT is for bounded changes whose complete implementation and
-required verification can be performed with its available tools and existing
-CI. Route complex feature implementation to Codex from the outset when it
-requires coordinated UI, application state, persistence, SRS, sync or
-mixed-version compatibility changes and iterative execution/testing beyond
-the chat environment's practical capabilities. This includes the word-card
-management feature (list, independent preferences, review management and
-result actions). Do not use agent-budget savings as a reason to repeatedly
-attempt an unsuitable execution path.
-
-If ordinary ChatGPT cannot complete the approved scope or required tests
-in its current execution environment, stop fragmented implementation and
-prepare a Codex handoff immediately. Do not respond to repeated continuation
-requests with further analysis-only turns, partial commits without a
-completion path, or promises of future work. Explicitly tell the user that
-the repository instructions require Codex for this unresolved scope, identify
-the concrete capability gap, and distinguish completed code from unverified
-or missing work. A queued CI run alone is not a capability gap.
-
-Use the existing branch/PR and record the approved requirements, exact head,
-partial changes, known defects, remaining implementation and mandatory
-verification. Reuse sound work; review or repair incomplete changes before
-release. If direct authorized Codex invocation is unavailable, provide one
-complete ready-to-run handoff instruction and state that the user must start
-Codex; never claim a handoff was executed when it was not. Codex owns the
-remaining implementation and test-fix loop; ordinary ChatGPT retrieves
-GitHub evidence and handles proportionate release review. No additional
-permissions, paid services, approval bypasses or production changes are
-authorized by this rule.
+Follow the [execution and handoff rules](../AGENTS.md#execution-and-handoff)
+when selecting tools or transferring unfinished work.
 
 
 ## Optional quiz voice answer

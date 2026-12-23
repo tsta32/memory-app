@@ -1,0 +1,65 @@
+name: Production sync Worker
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact tested main commit
+        required: true
+        type: string
+      change_base_sha:
+        description: Reviewed baseline commit before the Worker source change (deploy only)
+        required: false
+        type: string
+      restore_version:
+        description: Previous Cloudflare version ID to restore (leave empty to deploy)
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: memory-app-production-sync-worker
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'tsta32/memory-app' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/deploy-production-worker.cjs preflight
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          CHANGE_BASE_SHA: ${{ inputs.change_base_sha }}
+          RESTORE_VERSION: ${{ inputs.restore_version }}
+          GH_TOKEN: ${{ github.token }}
+  deploy:
+    needs: preflight
+    if: github.repository == 'tsta32/memory-app' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production-sync-worker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/deploy-production-worker.cjs preflight
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          CHANGE_BASE_SHA: ${{ inputs.change_base_sha }}
+          RESTORE_VERSION: ${{ inputs.restore_version }}
+          GH_TOKEN: ${{ github.token }}
+      - run: node scripts/deploy-production-worker.cjs deploy
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          RESTORE_VERSION: ${{ inputs.restore_version }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PRODUCTION_KV_NAMESPACE_ID: ${{ vars.PRODUCTION_KV_NAMESPACE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

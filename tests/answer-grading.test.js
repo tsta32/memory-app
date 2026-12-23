@@ -62,6 +62,8 @@ assert.deepEqual(Object.keys(context.normalizeGrammarOptions({tense:false, numbe
 assert.equal(context.buildAnswerSilhouette('Could you speak a little more slowly?'), 'C____ y__ s____ a l_____ m___ s_____');
 assert.equal(context.buildAnswerSilhouette('I went to the office yesterday.'), 'I w___ t_ t__ o_____ y________');
 assert.equal(context.buildAnswerSilhouette("She's already finished her work."), 'S___ a______ f_______ h__ w___');
+assert.equal(context.buildAnswerSilhouette('A  TWO!',true), '_  ___');
+assert.equal(context.buildAnswerSilhouette("don't 2",true), '____ _');
 assert.equal(context.buildAnswerSilhouette('A I!'), 'A I');
 assert.equal(context.buildAnswerSilhouette('We could consider another option.'), 'W_ c____ c_______ a______ o_____');
 const resetCards = [{ ngCount: 4, stage: 2, dueAt: 123, lastTestedAt: 456 }, { ngCount: 0, stage: 1, dueAt: 789 }, { stage: 3, dueAt: 999 }];

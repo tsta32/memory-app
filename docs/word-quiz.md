@@ -10,7 +10,9 @@ sentence grading normalization, including punctuation handling. The main-screen 
 **시작하기 (단어시험)** below the original start button, using the existing quiz
 full-screen card layout and a teal highlight in both themes. Correct answers
 advance automatically on the first pass. Correct retest answers wait for
-confirmation, and the first retest shows its silhouette inside the blank.
+confirmation. First attempts, both retest stages, and due reviews show the
+selected expression's fully masked silhouette inside the English blank.
+The silhouette preserves spaces so learners can see each word's length.
 **복습 시작 (단어시험)** selects only due word targets. An exact speech match keeps the pronunciation results
 visible for five seconds, as in the sentence quiz.
 

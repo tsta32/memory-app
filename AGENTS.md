@@ -33,6 +33,18 @@
     unresolved conflicts. If verification is blocked, report it and stop
     sentence work; do not use a stale catalog.
 
+## Production sync Worker releases
+
+Use the approved [Production sync Worker workflow](workers/toeic-cloud-sync/README.md)
+for releases of the existing production Worker. Keep production and canary
+environments and tokens separate. After setup, agents dispatch approved main
+releases, verify them and recover the previous version through the workflow.
+Request user action for environment approval, expiring credentials or required
+administrator work. Shared browser sign-in and a local Wrangler installation
+are outside the routine release path. Deploy the Worker when its source
+changes. Reuse applicable CI and canary results and verify any changed release
+or authorization contract. Preserve the existing Free plan and data safeguards.
+
 ## User time and operational efficiency
 
 The primary purpose of these workflow rules is to minimize the user's total time, effort and ongoing maintenance burden, not to maximize verification. Use the shortest safe supported path. Match verification to the actual risk and changed scope; reuse valid evidence and avoid redundant checks, reviews, and approvals. A read-only discussion must not be blocked by prerequisites needed only for a later write or deployment. Preserve mandatory safety gates for actual operations.
@@ -100,39 +112,20 @@ Do not add credentials, paid services, scheduled jobs or permissions merely
 to avoid agent usage. If required access or verification is unavailable,
 report the precise blocker and request only unavoidable user action.
 
+#### Execution and handoff
 
-#### Mandatory Codex handoff for complex or blocked implementation
+Before committing code, choose an environment that can finish the approved
+work and required checks using available tools and existing CI. If a missing
+capability prevents completion, promptly hand off the remaining work to Work
+or Codex when it can fill that gap. Do not repeat analysis or partial fixes
+to save agent usage. Queued or running CI alone does not justify a handoff.
 
-Choose the execution environment before making implementation commits.
-Ordinary ChatGPT is for bounded changes whose complete implementation and
-required verification can be performed with its available tools and existing
-CI. Route complex feature implementation to Codex from the outset when it
-requires coordinated UI, application state, persistence, SRS, sync or
-mixed-version compatibility changes and iterative execution/testing beyond
-the chat environment's practical capabilities. This includes the word-card
-management feature (list, independent preferences, review management and
-result actions). Do not use agent-budget savings as a reason to repeatedly
-attempt an unsuitable execution path.
-
-If ordinary ChatGPT cannot complete the approved scope or required tests
-in its current execution environment, stop fragmented implementation and
-prepare a Codex handoff immediately. Do not respond to repeated continuation
-requests with further analysis-only turns, partial commits without a
-completion path, or promises of future work. Explicitly tell the user that
-the repository instructions require Codex for this unresolved scope, identify
-the concrete capability gap, and distinguish completed code from unverified
-or missing work. A queued CI run alone is not a capability gap.
-
-Use the existing branch/PR and record the approved requirements, exact head,
-partial changes, known defects, remaining implementation and mandatory
-verification. Reuse sound work; review or repair incomplete changes before
-release. If direct authorized Codex invocation is unavailable, provide one
-complete ready-to-run handoff instruction and state that the user must start
-Codex; never claim a handoff was executed when it was not. Codex owns the
-remaining implementation and test-fix loop; ordinary ChatGPT retrieves
-GitHub evidence and handles proportionate release review. No additional
-permissions, paid services, approval bypasses or production changes are
-authorized by this rule.
+Explain the gap and distinguish completed, unverified and unfinished work.
+Reuse the existing branch, PR and valid evidence. Include the approved scope,
+exact head SHA, known defects, remaining steps and required checks.
+If you cannot start the handoff directly, give the user one ready-to-run
+instruction with those details and explain how to start it. Report a handoff
+as started only after confirming execution.
 
 
 ### Risk-based release validation
