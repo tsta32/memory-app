@@ -5,7 +5,7 @@ views. Japanese mode hides the full-sentence tab and English-only controls.
 English mode and its original records remain unchanged. The existing word
 quiz renders a Japanese sentence with one contiguous blank and highlights the
 matching Korean range using its original renderer and CSS (including in dark
-mode). Japanese pronunciation remains out of scope. Japanese practice uses deterministic blank review only. Explicit
+mode). Japanese practice uses deterministic blank review with typed or spoken answers. Explicit
 equivalent answers plus NFKC and trimming handle ordinary written variants;
 there is no automatic reading conversion. The learner may use the existing
 manual verdict and two-stage retest. The revealed answer and explanation
@@ -106,3 +106,16 @@ review history, English cards, and deletion records. Complete existing device
 sync and take a backup first. An undelivered legacy mailbox batch may still
 arrive; do not mark the reset verified until it is received/expired and both
 devices match. Do not publish or import the original templates again.
+
+## Japanese voice answers
+
+Reuse the English microphone, replay and manual verdict UI for the Japanese
+blank. Send the existing voice Worker a strictly permitted ja-JP locale;
+use independent recognition for deterministic matching against the canonical
+blank and declared variants, ignoring recognition-inserted whitespace and
+ordinary punctuation only. Do not send answers to the AI evaluation endpoint.
+Pronunciation accuracy and fluency are separate feedback, not correctness;
+no pitch-accent or naturalness score is promised. The existing voice token,
+shared four-hour budget, timeout and fallback apply to both languages.
+Typed grading, review scheduling, and the sync schema remain unchanged.
+Activate only after the voice Worker is verified and approved for deployment.

@@ -4,6 +4,8 @@ const settingsKey='srs_settings_v1';
 const englishApi=root.MemoryWordQuiz;
 const get=id=>document.getElementById(id);
 const full=part=>part.before+part.target+part.after;
+// Speech recognition inserts spacing and punctuation. Keep typed grading unchanged.
+const spokenJapanese=value=>String(value??'').normalize('NFKC').replace(/[\s、。,.!?！？]/gu,'');
 function mount(hooks){
   let japanese=false,api=englishApi;
   const jp=englishApi.japanese;
@@ -34,12 +36,13 @@ function mount(hooks){
     voiceHost.append(voiceControls);
   }
   const voice=voiceControls&&root.MemoryVoiceAnswer?.mount({
-    canAnswer:reference=>!japanese&&dialog.open&&!exam.hidden&&current&&!current.saved&&!checking&&
+    canAnswer:reference=>dialog.open&&!exam.hidden&&current&&!current.saved&&!checking&&
       !check.hidden&&(reference===undefined||reference===current.prompt.en.target),
     reference:()=>current.prompt.en.target,
-    compare:(answer,reference)=>({pass:hooks.grade(answer,reference)}),
+    compare:(answer,reference)=>({pass:japanese?!!spokenJapanese(answer)&&
+      [reference,...current.prompt.answers].some(value=>spokenJapanese(value)===spokenJapanese(answer)):hooks.grade(answer,reference)}),
     commit:(_,verdict)=>finish(verdict==='match'?'correct':verdict==='correct'?'manual':'wrong',verdict==='match')
-  },{idPrefix:'word-',plainComparison:true,allowManualCorrect:()=>!current?.retest});
+  },{idPrefix:'word-',plainComparison:true,language:()=>japanese?'ja-JP':'en-US',allowManualCorrect:()=>!current?.retest});
   function read(){return JSON.parse(localStorage.getItem(settingsKey)||'{}');}
   function write(changes){
     const before=read(), updated=api.append(before,changes);
@@ -509,7 +512,7 @@ function mount(hooks){
       retest=true;queue=missed.map(item=>({...item,retest:1}));missed=[];
     }
     voice?.reset();
-    voiceHost.hidden=japanese;
+    voiceHost.hidden=!voice;
     get('japaneseExplanation').hidden=true;get('japanesePromptContext').hidden=true;
     current=queue.shift()||null;
     promptBox.hidden=!current;review.hidden=true;

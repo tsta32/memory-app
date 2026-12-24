@@ -68,7 +68,7 @@ export function createHandler(fetcher = fetch) {
     if (!origin || origin !== env.PWA_ORIGIN) return new Response(null,{status:403});
     const headers = {
       'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS',
-      'Access-Control-Allow-Headers':'Authorization, Content-Type, X-Pronunciation-Reference',
+      'Access-Control-Allow-Headers':'Authorization, Content-Type, X-Pronunciation-Reference, X-Pronunciation-Language',
       'Access-Control-Expose-Headers':'Retry-After','Cache-Control':'no-store','Vary':'Origin'
     };
     const reply = (status,body,extra) => Response.json(body,{status,headers:{...headers,...extra}});
@@ -84,6 +84,8 @@ export function createHandler(fetcher = fetch) {
         return reply(503,{error:'speech-config'});
       }
       if (!env.VOICE_QUOTA) return reply(503,{error:'quota-unavailable'});
+      const language = request.headers.get('X-Pronunciation-Language') ?? 'en-US';
+      if (language !== 'en-US' && language !== 'ja-JP') return reply(400,{error:'language'});
       let reference;
       try { reference = decodeURIComponent(request.headers.get('X-Pronunciation-Reference') ?? '').trim(); }
       catch { return reply(400,{error:'reference'}); }
@@ -106,7 +108,7 @@ export function createHandler(fetcher = fetch) {
       if (!reservation.ok) return reply(503,{error:'quota-unavailable'});
       phase = 'speech-connection';
       const endpoint = 'https://' + env.AZURE_SPEECH_REGION.trim() +
-        '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed';
+        '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=' + language + '&format=detailed';
       const azureHeaders = {'Ocp-Apim-Subscription-Key':env.AZURE_SPEECH_KEY.trim(),'Content-Type':'audio/wav; codecs=audio/pcm; samplerate=16000'};
       const recognize = async extra => {
         releaseSafe = false;
@@ -149,7 +151,7 @@ export function createHandler(fetcher = fetch) {
       const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(settings))));
       const graded = await recognize({'Pronunciation-Assessment':encoded}).catch(() => ({error:'unavailable'}));
       return reply(200,{transcript:transcript.slice(0,2000),assessment:graded.recognized ? assessment(graded.candidate) : null,
-        assessmentError:graded.error ?? null});
+        assessmentError:graded.error ?? null,...(language==='ja-JP'?{language}:{})});
     } catch {
       return reply(503,{error:phase});
     } finally {
