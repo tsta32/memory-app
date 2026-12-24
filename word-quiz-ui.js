@@ -9,6 +9,9 @@ function mount(hooks){
   const jp=englishApi.japanese;
   const dialog=get('wordQuizDialog'), start=get('startWordBtn'), dueStart=get('startWordReviewBtn'), manage=get('manageWordBtn');
   const exam=get('wordQuizExam'), editor=get('wordQuizEditor'), status=get('wordQuizStatus');
+  const practice=get('japanesePracticePane'), pc=get('japanesePracticeCategory'), pa=get('japanesePracticeAnswer');
+  const bank=root.MemoryJapanesePracticeBank, coach=root.MemoryJapanesePractice;
+  let practiceQuestion=null, practiceController=null, practiceAdded=null, practiceSeen=new Set(), practicePending=false;
   const input=get('wordQuizInput'), check=get('wordQuizCheck'), manual=get('wordQuizManual');
   const wrong=get('wordQuizWrong'), next=get('wordQuizNext'), skip=get('wordQuizSkip');
   const review=get('wordQuizReview'), promptBox=get('wordQuizPrompt');
@@ -67,8 +70,8 @@ function mount(hooks){
     done.hidden=true;
     get('wordQuizClose').parentElement.hidden=false;
     get('wordQuizClose').textContent=mode==='exam'?'← 취소하고 홈으로':'닫기';
-    exam.hidden=mode!=='exam';editor.hidden=mode!=='editor';
-    get('wordQuizTitle').textContent=japanese?(mode==='exam'?'표현시험':'일본어 표현 관리'):(mode==='exam'?'단어시험':'단어시험 출제 범위 관리');
+    exam.hidden=mode!=='exam';editor.hidden=mode!=='editor';practice.hidden=mode!=='practice';
+    get('wordQuizTitle').textContent=japanese?(mode==='practice'?'AI 실전 연습':mode==='exam'?'표현시험':'일본어 표현 관리'):(mode==='exam'?'단어시험':'단어시험 출제 범위 관리');
     announce('');if(!continuing)dialog.showModal();return true;
   }
   function currentSources(){
@@ -726,6 +729,80 @@ function mount(hooks){
     get('overdueCount').textContent=active.filter(s=>s.dueAt<=now).length;
     get('dueSoonCount').textContent=active.filter(s=>s.dueAt>now&&s.dueAt<=now+86400000).length;
   }
+  function choosePractice(){
+    const pool=bank.questions.filter(q=>pc.value==='all'||q.category===pc.value);
+    let remaining=pool.filter(q=>!practiceSeen.has(q.id));
+    if(!remaining.length){pool.forEach(q=>practiceSeen.delete(q.id));remaining=pool;}
+    practiceQuestion=remaining[Math.floor(Math.random()*remaining.length)];
+    practiceSeen.add(practiceQuestion.id);practiceAdded=null;
+    get('japanesePracticeContext').textContent=practiceQuestion.context;
+    get('japanesePracticePrompt').textContent=practiceQuestion.ko;
+    pa.value='';pa.disabled=false;pc.disabled=false;
+    get('japanesePracticeCheck').hidden=false;get('japanesePracticeCheck').disabled=false;
+    get('japanesePracticeSkip').hidden=false;get('japanesePracticeSkip').disabled=false;
+    get('japanesePracticeFeedback').hidden=true;get('japanesePracticeUndo').hidden=true;
+    announce('');pa.focus();
+  }
+  async function evaluatePractice(){
+    const answer=pa.value.trim();
+    if(!answer||practicePending||!practiceQuestion||!dialog.open||practice.hidden||get('japanesePracticeCheck').hidden)return;
+    const token=epoch, question=practiceQuestion;
+    const controller=new AbortController();practiceController=controller;practicePending=true;
+    pa.disabled=true;pc.disabled=true;get('japanesePracticeCheck').disabled=true;get('japanesePracticeSkip').disabled=true;
+    announce('AI가 실제 회화의 자연스러움을 평가하는 중…');
+    const timeout=setTimeout(()=>controller.abort(),30000);
+    try{
+      const text=await hooks.practiceAI(coach.request(question,answer),coach.systemPrompt,controller.signal);
+      if(epoch!==token||!dialog.open||practice.hidden)return;
+      if(controller.signal.aborted)throw Error('Timed out');
+      const result=coach.parse(text,question);
+      const labels={natural:'자연스러움 · 정답',style:'표현 차이 · 정답 인정',typo:'단순 오타 · 등록하지 않음',unnatural:'개선 필요'};
+      get('japanesePracticeVerdict').textContent=labels[result.verdict];
+      get('japanesePracticeCorrection').textContent=result.corrected;
+      get('japanesePracticeReason').textContent=result.reason;
+      get('japanesePracticeFeedback').hidden=false;
+      let notice='복습에 추가하지 않았습니다.';
+      if(result.definition){
+        try{
+          const changes=coach.additions(read(),result.definition);
+          if(changes.length){write(changes);practiceAdded=result.definition.id;get('japanesePracticeUndo').hidden=false;notice='오답 표현을 복습에 추가했습니다.';}
+          else notice='이미 등록된 복습 표현입니다.';
+        }catch{notice='복습 저장 실패 · 답변은 평가되었지만 기록되지 않았습니다.';}
+      }
+      announce(notice);get('japanesePracticeCheck').hidden=true;get('japanesePracticeSkip').hidden=true;
+      get('japanesePracticeNext').focus();
+    }catch(error){
+      if(epoch!==token||!dialog.open)return;
+      announce(controller.signal.aborted?'평가 시간이 초과되었습니다. 다시 시도할 수 있습니다.':'평가에 실패했습니다. 입력 내용은 보존되며 복습에는 추가하지 않았습니다.');
+      pa.disabled=false;pc.disabled=false;get('japanesePracticeCheck').disabled=false;get('japanesePracticeSkip').disabled=false;
+    }finally{
+      clearTimeout(timeout);
+      if(epoch===token){practicePending=false;practiceController=null;}
+    }
+  }
+  function resetJapanese(){
+    try{
+      const data=jp.records(read()), active=data.definitions.filter(d=>!data.retired.has(d.id));
+      if(!active.length){announce('삭제할 표현이 없습니다.');return;}
+      if(!root.confirm('현재 일본어 표현 '+active.length+'개를 출제에서 제외할까요? 학습 기록과 영어 문제는 보존됩니다.'))return;
+      write(active.map(d=>['retire',d.id,true]));loadEditor();
+      announce('표현 '+active.length+'개를 삭제했습니다. 동기화하면 다른 기기에서도 제외됩니다.');
+    }catch(error){announce(message(error));}
+  }
+  if(bank&&coach){
+    for(const category of bank.categories)pc.append(new Option(category,category));
+    get('startJapanesePractice').addEventListener('click',()=>{if(open('practice'))choosePractice();});
+    pc.addEventListener('change',()=>{if(!practicePending)choosePractice();});
+    get('japanesePracticeCheck').addEventListener('click',evaluatePractice);
+    get('japanesePracticeSkip').addEventListener('click',choosePractice);
+    get('japanesePracticeNext').addEventListener('click',choosePractice);
+    get('japanesePracticeUndo').addEventListener('click',()=>{
+      if(!practiceAdded)return;
+      try{write([['retire',practiceAdded,true]]);practiceAdded=null;get('japanesePracticeUndo').hidden=true;announce('이번 복습 등록을 취소했습니다.');}
+      catch(error){announce(message(error));}
+    });
+    get('japaneseReset').addEventListener('click',resetJapanese);
+  }
   function setLanguage(value){
     if(dialog.open||hooks.blocked())return;
     ++listEpoch;japanese=value==='ja';api=japanese?jp:englishApi;
@@ -767,6 +844,7 @@ function mount(hooks){
     if(localStorage.getItem('memory-study-language')==='ja')setLanguage('ja');
   }
   dialog.addEventListener('close',()=>{
+    practiceController?.abort();practiceController=null;practicePending=false;practiceQuestion=null;practiceAdded=null;pa.value='';
     clearTimeout(advanceTimer);advancePending=false;
     results.length=0;
     get('wordQuizDoneList').replaceChildren();

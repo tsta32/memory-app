@@ -102,23 +102,26 @@ html[data-study-language="ja"] #wordGradeFilter option[value="work"]{display:non
 .action-row{display:flex;gap:8px;}
 .action-row button{flex:1;font-weight:800;font-size:16px;}
 .footer-hint{margin-top:10px;font-size:12px;color:var(--text-3);text-align:center;font-weight:700;}
-#checkBtn,#wordQuizCheck{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;font-size:16px;box-shadow:0 3px 12px rgba(42,157,143,0.28);}
-#startWordBtn{width:100%;margin-bottom:8px;padding:14px;border-color:var(--accent);background:var(--accent-light);color:#70e0d4;font-weight:800;}
+#checkBtn,#wordQuizCheck,#japanesePracticeCheck{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;font-size:16px;box-shadow:0 3px 12px rgba(42,157,143,0.28);}
+#startWordBtn,#startJapanesePractice{width:100%;margin-bottom:8px;padding:14px;border-color:var(--accent);background:var(--accent-light);color:#70e0d4;font-weight:800;}
 #wordQuizDialog{width:min(92vw,540px);max-height:88dvh;overflow:auto;color:var(--text);padding:18px;}
 #wordQuizDialog::backdrop{background:rgba(0,0,0,.48);}
 .word-quiz-highlight{color:#70e0d4;font-weight:800;}
 #wordQuizDialog textarea{box-sizing:border-box;width:100%;padding:8px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;}
 #wordQuizDialog:not([data-mode="exam"]) button{margin:3px;}
-#wordQuizDialog[data-mode="exam"]{box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 24px) 16px max(24px,env(safe-area-inset-bottom));}
-#wordQuizDialog[data-mode="exam"] :is(#wordQuizClose,#wordQuizTitle){color:var(--text);background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--r-full);padding:6px 10px;}
+#wordQuizDialog:is([data-mode="exam"],[data-mode="practice"]){box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 24px) 16px max(24px,env(safe-area-inset-bottom));}
+#wordQuizDialog:is([data-mode="exam"],[data-mode="practice"]) :is(#wordQuizClose,#wordQuizTitle){color:var(--text);background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--r-full);padding:6px 10px;}
 #wordQuizSolved{margin-bottom:8px;}
-#wordQuizDialog[data-mode="exam"]::backdrop{background:var(--bg);}
+#wordQuizDialog:is([data-mode="exam"],[data-mode="practice"])::backdrop{background:var(--bg);}
 #wordQuizLayout{max-width:480px;margin:auto;}
+#japanesePracticePrompt{font-size:18px;line-height:1.65;font-weight:700;}
+#japanesePracticeCorrection{font-size:18px;line-height:1.65;overflow-wrap:anywhere;}
+#japanesePracticeReason{white-space:pre-wrap;overflow-wrap:anywhere;}
 #wordQuizLayout .quiz-top[hidden]{display:none;}
 #wordQuizEnglish{margin:0 0 12px;font-size:16px;overflow-wrap:anywhere;}
 .word-quiz-blank{white-space:pre-wrap;}
 #wordQuizKorean{min-height:0;margin:0 0 10px;overflow-wrap:anywhere;}
-#wordQuizCheck,#wordQuizNext{width:100%;padding:12px;}
+#wordQuizCheck,#wordQuizNext,#japanesePracticeCheck,#japanesePracticeNext{width:100%;padding:12px;}
 #wordQuizReview{margin-top:10px;flex-wrap:wrap;}
 #wordQuizReview[hidden]{display:none;}
 .quiz-done-title{font-size:18px;margin-bottom:4px;text-align:center;}
@@ -295,14 +298,16 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <!-- QUIZ PANE -->
     <div class="pane active" id="quizPane">
       <div id="japaneseQuizHome" class="card" hidden>
+        <button type="button" id="startJapanesePractice">AI 실전 연습</button>
+        <p class="muted">한국어 상황을 일본어로 답하고, 어색했던 표현만 복습에 추가합니다.</p>
         <label for="japanesePriority">학습 등급</label>
         <select id="japanesePriority"><option value="auto">자동 · 필수 → 중요 (보조 제외)</option><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option><option value="all">전체 등급</option></select>
         <label for="japaneseOrder">출제 순서</label>
         <select id="japaneseOrder"><option value="added">추가순</option><option value="reverse">역순</option><option value="alpha">표현순</option><option value="random">랜덤</option></select>
         <label for="japaneseCount">문제 수</label>
         <input id="japaneseCount" type="number" min="1" max="200" value="20" inputmode="numeric">
-        <button type="button" id="startJapanese">시작하기 (표현시험)</button>
-        <button type="button" id="reviewJapanese" class="secondary">복습 시작 (표현시험)</button>
+        <button type="button" id="startJapanese">오답 표현시험 시작</button>
+        <button type="button" id="reviewJapanese" class="secondary">오답 복습 시작</button>
       </div>
       <div class="card" style="margin-bottom:12px;">
 
@@ -1000,6 +1005,26 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <button type="button" class="cancel-link" id="wordQuizClose">닫기</button>
     <h2 class="badge" id="wordQuizTitle"></h2>
   </div>
+  <section id="japanesePracticePane" hidden>
+    <label for="japanesePracticeCategory">상황</label>
+    <select id="japanesePracticeCategory"><option value="all">전체 상황</option></select>
+    <div class="card">
+      <p class="muted" id="japanesePracticeContext"></p>
+      <p id="japanesePracticePrompt"></p>
+      <label for="japanesePracticeAnswer">일본어로 자유롭게 답변</label>
+      <textarea lang="ja" id="japanesePracticeAnswer" rows="4" maxlength="600" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
+      <button type="button" id="japanesePracticeCheck">자연스러움 평가</button>
+      <button type="button" id="japanesePracticeSkip" class="secondary">다른 문제</button>
+    </div>
+    <div id="japanesePracticeFeedback" class="card" hidden>
+      <strong id="japanesePracticeVerdict"></strong>
+      <p lang="ja" id="japanesePracticeCorrection"></p>
+      <p id="japanesePracticeReason"></p>
+      <button type="button" id="japanesePracticeUndo" class="secondary" hidden>등록 취소</button>
+      <button type="button" id="japanesePracticeNext">다음 문제</button>
+    </div>
+    <p class="muted">AI 평가는 참고용이며 실제 답변은 복습 기록에 따로 저장하지 않습니다. 평가할 때만 API가 호출됩니다.</p>
+  </section>
   <section id="wordQuizExam" hidden>
     <button type="button" id="wordQuizSolved">📋 푼 문제 보기</button>
     <div class="stats-bar">
@@ -1054,6 +1079,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
       <label for="japaneseEditorPriority">학습 등급</label>
       <select id="japaneseEditorPriority"><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option></select>
       <button type="button" id="japaneseDelete" hidden>삭제</button>
+      <button type="button" id="japaneseReset" class="secondary">현재 일본어 표현 전체 삭제</button>
     </div>
     <button type="button" id="wordQuizSave">선택한 범위 추가</button>
     <ul id="wordQuizRanges"></ul>
@@ -1078,9 +1104,11 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
 <script src="word-quiz.js?v=10"></script>
-<script src="word-quiz-ui.js?v=13"></script>
+<script src="japanese-practice-bank.js?v=1"></script>
+<script src="japanese-practice.js?v=1"></script>
+<script src="word-quiz-ui.js?v=14"></script>
 <script src="sync-merge.js?v=4"></script>
 <script src="voice-answer.js?v=10"></script>
-<script src="sync-bootstrap.js?v=110"></script>
+<script src="sync-bootstrap.js?v=111"></script>
 </body>
 </html>
