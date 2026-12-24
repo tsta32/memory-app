@@ -129,3 +129,68 @@ test('Japanese backup restores an offline Japanese attempt while retaining an in
     expect(state.attempts.map(a=>[a.target,a.verdict])).toEqual([[item.id,'correct']]);
   }finally{await context.close();}
 });
+
+test('AI practice accepts natural variants, saves actionable blanks once, and can undo',async({page})=>{
+  await fixture(page);
+  const rawAnswer='私は独自の答えを使います。';
+  let verdict='natural',calls=0;
+  await page.route('https://lively-wave-a149.tsta32.workers.dev/',async route=>{
+    calls++;
+    const body=route.request().postDataJSON();
+    const request=JSON.parse(body.messages.at(-1).content);
+    expect(request.answer).toBe(rawAnswer);
+    const feedback={verdict,corrected:'もう少し考えてから決めたいです。',reason:'柔らかい表現の例',jaTarget:'もう少し考えてから決めたい',koTarget:request.korean.slice(0,8).trim(),alternatives:[]};
+    await route.fulfill({json:{choices:[{message:{content:JSON.stringify(feedback)}}]}});
+  });
+  const before=await page.evaluate(()=>localStorage.getItem('srs_cards_v2'));
+  await page.locator('#studyJapanese').click();
+  await page.locator('#startJapanesePractice').click();
+  await expect(page.locator('#japanesePracticePane')).toBeVisible();
+  await expect(page.locator('#wordQuizExam')).toBeHidden();
+  const q=await page.locator('#japanesePracticePrompt').textContent();
+  await page.locator('#japanesePracticeAnswer').fill(rawAnswer);
+  await page.locator('#japanesePracticeCheck').click();
+  await expect(page.locator('#japanesePracticeVerdict')).toHaveText('자연스러움 · 정답');
+  await expect(page.locator('#wordQuizStatus')).toContainText('추가하지 않았습니다');
+  expect(calls).toBe(1);
+  await page.locator('#japanesePracticeNext').click();
+  await expect(page.locator('#japanesePracticePrompt')).not.toHaveText(q);
+  verdict='unnatural';
+  await page.locator('#japanesePracticeAnswer').fill(rawAnswer);
+  await page.locator('#japanesePracticeCheck').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('복습에 추가했습니다');
+  const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')));
+  const data=jp.records(state);
+  assertNoRaw(state,rawAnswer);
+  expect(data.definitions).toHaveLength(2);
+  expect(data.attempts).toHaveLength(1);expect(data.attempts[0].verdict).toBe('wrong');
+  await page.locator('#japanesePracticeUndo').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('취소했습니다');
+  const after=jp.records(await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1'))));
+  expect(after.retired.size).toBe(1);expect(after.attempts).toHaveLength(1);
+  await page.locator('#wordQuizClose').click();
+  expect(await page.evaluate(()=>localStorage.getItem('srs_cards_v2'))).toBe(before);
+  function assertNoRaw(s,answer){expect(JSON.stringify(s)).not.toContain(answer);}
+});
+
+test('failed AI assessment keeps answer; bulk Japanese retirement preserves English cards',async({page})=>{
+  await fixture(page);
+  await page.route('https://lively-wave-a149.tsta32.workers.dev/',route=>route.fulfill({status:503,json:{error:'synthetic service outage'}}));
+  await page.locator('#studyJapanese').click();
+  await page.locator('#startJapanesePractice').click();
+  await page.locator('#japanesePracticeAnswer').fill('今日は忙しかったです。');
+  await page.locator('#japanesePracticeCheck').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('평가에 실패했습니다');
+  await expect(page.locator('#japanesePracticeAnswer')).toHaveValue('今日は忙しかったです。');
+  await expect(page.locator('#japanesePracticeAnswer')).toBeEditable();
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#tabAdd').click();await page.locator('#manageJapanese').click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#japaneseReset').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('표현 1개를 삭제했습니다');
+  const data=jp.records(await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1'))));
+  expect(data.definitions).toHaveLength(1);expect(data.retired.has(item.id)).toBe(true);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_cards_v2')).cards.some(c=>c.id===901))).toBe(true);
+  await page.locator('#wordQuizClose').click();await page.locator('#tabAllWords').click();
+  await expect(page.locator('#allWordsCount')).toHaveText('0');
+});

@@ -1,10 +1,10 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v124';
+var CACHE_NAME = 'srs-app-v125';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=103',
+  './app.js?v=104',
   './voice-answer.js?v=10',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
@@ -14,8 +14,10 @@ var ASSETS = [
   './sync-delta.js?v=3',
   './sync-merge.js?v=4',
   './word-quiz.js?v=10',
-  './word-quiz-ui.js?v=13',
-  './sync-bootstrap.js?v=110',
+  './word-quiz-ui.js?v=14',
+  './japanese-practice-bank.js?v=1',
+  './japanese-practice.js?v=1',
+  './sync-bootstrap.js?v=111',
   './storage-capacity.js?v=1',
   './error-library.js?v=2',
   './card-overrides.js?v=94',
@@ -61,6 +63,7 @@ self.addEventListener('fetch', function(event) {
     url.pathname.endsWith('/app.js') ||
     url.pathname.endsWith('/voice-answer.js') ||
     url.pathname.endsWith('/word-quiz.js') || url.pathname.endsWith('/word-quiz-ui.js') ||
+    url.pathname.endsWith('/japanese-practice-bank.js') || url.pathname.endsWith('/japanese-practice.js') ||
     url.pathname.endsWith('/business-contexts.js') ||
     url.pathname.endsWith('/business-priorities.js') ||
     url.pathname.endsWith('/sync-integrity.js') ||

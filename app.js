@@ -46,12 +46,13 @@ var trends=[];  // [{date,result}]
 var apiKey='worker'; // AI는 Cloudflare Worker 경유
 
 // Cloudflare Worker를 통해 OpenAI를 호출합니다. API 키는 브라우저에 저장하지 않습니다.
-function openAICompatRequest(maxTokens, messages, systemPrompt){
+function openAICompatRequest(maxTokens, messages, systemPrompt, signal){
   var allMessages=[];
   if(systemPrompt) allMessages.push({role:'system',content:systemPrompt});
   allMessages=allMessages.concat(messages||[]);
   return fetch('https://lively-wave-a149.tsta32.workers.dev/',{
     method:'POST',
+    signal:signal,
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({messages:allMessages,max_tokens:maxTokens,model:'gpt-4o-mini'})
   }).then(function(response){
@@ -2661,6 +2662,7 @@ var voiceAnswer=window.MemoryVoiceAnswer?.mount({
 });
 if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizUI){
   window.MemoryWordQuizUI.mount({
+    practiceAI:function(messages,system,signal){return openAICompatRequest(900,messages,system,signal).then(function(r){return r.json();}).then(function(data){return data.content[0].text;});},
     getCards:function(){
       var raw=localStorage.getItem(CARDS_KEY), snapshot=raw?JSON.parse(raw).cards:cards;
       return snapshot.map(function(card){

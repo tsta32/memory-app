@@ -5,7 +5,7 @@ views. Japanese mode hides the full-sentence tab and English-only controls.
 English mode and its original records remain unchanged. The existing word
 quiz renders a Japanese sentence with one contiguous blank and highlights the
 matching Korean range using its original renderer and CSS (including in dark
-mode). Japanese pronunciation and AI scoring are out of scope. Explicit
+mode). Japanese pronunciation remains out of scope. The AI practice mode is separate from deterministic blank review. Explicit
 equivalent answers plus NFKC and trimming handle ordinary written variants;
 there is no automatic reading conversion. The learner may use the existing
 manual verdict and two-stage retest. The revealed answer and explanation
@@ -66,3 +66,39 @@ clients are compatible and a fresh private snapshot has been verified.
 Update the private publisher's reviewed checkout pin using the existing
 workflow only; do not change its credentials or permissions. Verify actual
 delivery with a fresh receipt. No new recurring automation is needed.
+
+
+## AI situation practice
+
+The Japanese study home offers a separate AI practice dialog. The built-in
+bank contains 500 generic Korean prompts, categorized by relationship and
+situation; it ships no fixed Japanese answers or private conversations.
+A session samples without replacement before recycling a category. Prompt
+selection is local and offline. Free-text answers are sent only when the
+learner requests assessment, using the existing AI Worker route, model and
+request format. The request has a bounded response and a 30-second timeout;
+no background calls or automatic API retries are added. Network or malformed
+feedback failures leave the answer available to retry.
+
+The coach accepts natural variants and treats style-only choices and isolated
+typos as non-registration outcomes. Only actionable unnatural usage can produce
+a blank-review definition. Validate the corrected full sentence, unique Korean
+and Japanese target substrings, acceptable answers, and the existing immutable
+journal schema before writing. Save a new definition and wrong attempt together
+using the existing capacity guard and identity/duplicate check. Do not store
+the learner's raw answer or entire dialogue; the ordinary journal contains the
+corrected Japanese, original Korean prompt, explanation and targets. The user
+can undo an erroneous AI registration (retirement); a duplicate active
+expression is not added or rescheduled. AI judgments are advisory; review uses
+the existing deterministic grader and manual verdict. No schema, sync, Worker,
+mailbox or credential changes are required. This does not imply the configured
+AI API key is live; deployment verification includes a real user-authorized
+assessment if it is available.
+
+The owner requested retirement of the existing template expressions.
+Management offers a deliberate bulk retirement of currently active Japanese
+expressions with the count shown before confirmation, preserving definitions,
+review history, English cards, and deletion records. Complete existing device
+sync and take a backup first. An undelivered legacy mailbox batch may still
+arrive; do not mark the reset verified until it is received/expired and both
+devices match. Do not publish or import the original templates again.
