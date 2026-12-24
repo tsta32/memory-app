@@ -18,7 +18,7 @@ async function fixture(page){
   await expect(page.locator('#studyLanguage')).toBeVisible();
   // The toolbar can be visible before app initialization normalizes the seeded cards.
   // Wait for hydration before taking the byte-for-byte isolation baseline.
-  await expect.poll(()=>page.evaluate(()=>Array.isArray(JSON.parse(localStorage.getItem('srs_cards_v2')).cards[0].editHistory))).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>{const data=JSON.parse(localStorage.getItem('srs_cards_v2'));return Array.isArray(data.editHistory)&&data.cards[0].ngCount===0;})).toBe(true);
 }
 for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
   test('reuses exact Korean word highlight and isolates Japanese quiz at '+viewport.width,async({page})=>{
