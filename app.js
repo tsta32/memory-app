@@ -2662,7 +2662,6 @@ var voiceAnswer=window.MemoryVoiceAnswer?.mount({
 });
 if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizUI){
   window.MemoryWordQuizUI.mount({
-    practiceAI:function(messages,system,signal){return openAICompatRequest(900,messages,system,signal).then(function(r){return r.json();}).then(function(data){return data.content[0].text;});},
     getCards:function(){
       var raw=localStorage.getItem(CARDS_KEY), snapshot=raw?JSON.parse(raw).cards:cards;
       return snapshot.map(function(card){

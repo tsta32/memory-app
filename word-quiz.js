@@ -375,7 +375,32 @@ function applyJapanese(settings,doc){
   }
   return {settings:blocked?settings:append(settings,changes,true),added:blocked?0:changes.length,skipped,blocked};
 }
+// Register and situation are encoded in the existing explanation field so the
+// immutable journal schema, Worker validation and private mailbox stay unchanged.
+const japaneseSituations=["일상","데이트·인간관계","감정·뉘앙스","직장","친구·농담","돌발 상황"];
+const japaneseRegisterLabels={polite:'존댓말',casual:'반말'};
+function japaneseClassification(explanation){
+  const text=String(explanation??'');
+  const match=text.match(/^\[(존댓말|반말)\]\[([^\]\r\n]+)\](?: )?/);
+  if(!match||!(japaneseSituations.includes(match[2])||match[2]==='미분류'))return {register:'unclassified',situation:'unclassified',text};
+  return {register:match[1]==='존댓말'?'polite':'casual',situation:match[2]==='미분류'?'unclassified':match[2],text:text.slice(match[0].length)};
+}
+function classifiedJapaneseExplanation(text,register,situation){
+  text=String(text??'').trim();
+  if(register==='unclassified'&&situation==='unclassified')return text;
+  if(!Object.hasOwn(japaneseRegisterLabels,register)||!(japaneseSituations.includes(situation)||situation==='unclassified'))throw Error('Invalid Japanese classification');
+  return '['+japaneseRegisterLabels[register]+']['+(situation==='unclassified'?'미분류':situation)+']'+(text?' '+text:'');
+}
+function japaneseMatches(explanation,register='all',situation='all'){
+  const group=japaneseClassification(explanation);
+  return (register==='all'||group.register===register)&&(situation==='all'||group.situation===situation);
+}
+function japaneseClassificationLabel(explanation){
+  const group=japaneseClassification(explanation);
+  return group.register==='unclassified'?'':japaneseRegisterLabels[group.register]+(group.situation==='unclassified'?'':' · '+group.situation);
+}
 const japanese={
+  classification:japaneseClassification,classifiedExplanation:classifiedJapaneseExplanation,matches:japaneseMatches,classificationLabel:japaneseClassificationLabel,
   records:settings=>records(settings,true),append:(settings,changes)=>append(settings,changes,true),
   define:defineJapanese,resolve:resolveJapanese,source:japaneseSource,grade:gradeJapanese,
   gradeFor:(prompt,prefs)=>prefs?.priority??prompt.priority,technicalRange:()=>false,gradeChanges,

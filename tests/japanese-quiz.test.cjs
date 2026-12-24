@@ -43,3 +43,20 @@ test('private Japanese batches are idempotent and reject duplicates or deleted I
   assert.equal(jp.apply(retired,doc).blocked,1);
   assert.equal(jp.records(retired).retired.has(entry.id),true);
 });
+
+test('register and situation are optional tags in the unchanged explanation field',()=>{
+ const legacy=example(),tagged=jp.classifiedExplanation('회화 표현','polite','직장');
+ const casual=jp.classifiedExplanation('','casual','일상');
+ assert.deepEqual(jp.classification(legacy.explanation),{register:'unclassified',situation:'unclassified',text:legacy.explanation});
+ assert.deepEqual(jp.classification(tagged),{register:'polite',situation:'직장',text:'회화 표현'});
+ assert.ok(jp.matches(tagged,'polite','직장'));assert.ok(!jp.matches(tagged,'casual','all'));assert.ok(!jp.matches(tagged,'polite','일상'));
+ assert.ok(jp.matches(casual,'casual','일상'));assert.ok(jp.matches(legacy.explanation,'all','all'));assert.ok(!jp.matches(legacy.explanation,'polite','all'));
+ const partial=jp.classifiedExplanation('','polite','unclassified');assert.equal(jp.classification(partial).situation,'unclassified');
+ assert.equal(jp.classificationLabel(tagged),'존댓말 · 직장');
+ const entry=jp.define({...legacy,explanation:tagged});
+ assert.deepEqual(Object.keys(entry).sort(),Object.keys(legacy).sort());assert.equal(jp.apply({},proposal([entry])).added,1);
+});
+test('explicit mixed-script readings do not erase meaningful register distinctions',()=>{
+ const entry=example(),prompt=jp.resolve(jp.source(entry),entry);
+ assert.ok(jp.grade('はなしています',prompt));assert.ok(!jp.grade('はなしてる',prompt));
+});

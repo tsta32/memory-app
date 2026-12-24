@@ -130,62 +130,41 @@ test('Japanese backup restores an offline Japanese attempt while retaining an in
   }finally{await context.close();}
 });
 
-test('AI practice accepts natural variants, saves actionable blanks once, and can undo',async({page})=>{
+test('Japanese practice is deterministic, filtered by register and situation, with no AI requests',async({page})=>{
   await fixture(page);
-  const rawAnswer='私は独自の答えを使います。';
-  let verdict='natural',calls=0;
-  await page.route('https://lively-wave-a149.tsta32.workers.dev/',async route=>{
-    calls++;
-    const body=route.request().postDataJSON();
-    const request=JSON.parse(body.messages.at(-1).content);
-    expect(request.answer).toBe(rawAnswer);
-    const feedback={verdict,corrected:'もう少し考えてから決めたいです。',reason:'柔らかい表現の例',jaTarget:'もう少し考えてから決めたい',koTarget:request.korean.slice(0,8).trim(),alternatives:[]};
-    if(verdict==='natural'){feedback.corrected='';feedback.reason='';feedback.jaTarget='';feedback.koTarget='';}
-    await route.fulfill({json:{content:[{text:JSON.stringify(feedback)}]}});
-  });
-  const before=await page.evaluate(()=>localStorage.getItem('srs_cards_v2'));
+  let calls=0;
+  await page.route('https://lively-wave-a149.tsta32.workers.dev/',route=>{calls++;return route.abort();});
+  const polite=jp.define({ja:'少し休ませてください。',ko:'잠시 쉬게 해 주세요.',jaRange:span('少し休ませてください。','休ませてください'),koRange:span('잠시 쉬게 해 주세요.','쉬게 해 주세요'),answers:['やすませてください'],explanation:jp.classifiedExplanation('허락 요청','polite','직장'),createdAt:2});
+  const casual=jp.define({ja:'先に帰るね。',ko:'먼저 갈게.',jaRange:span('先に帰るね。','帰るね'),koRange:span('먼저 갈게.','갈게'),answers:['かえるね'],explanation:jp.classifiedExplanation('가벼운 알림','casual','일상'),createdAt:3});
+  await page.evaluate(entries=>{
+    const key='srs_settings_v1',data=JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key,JSON.stringify(MemoryWordQuiz.japanese.append(data,entries.map(entry=>['definition',entry.id,entry]))));
+  },[polite,casual]);
   await page.locator('#studyJapanese').click();
-  await page.locator('#startJapanesePractice').click();
-  await expect(page.locator('#japanesePracticePane')).toBeVisible();
-  await expect(page.locator('#wordQuizExam')).toBeHidden();
-  const q=await page.locator('#japanesePracticePrompt').textContent();
-  await page.locator('#japanesePracticeAnswer').fill(rawAnswer);
-  await page.locator('#japanesePracticeCheck').click();
-  await expect(page.locator('#japanesePracticeVerdict')).toHaveText('자연스러움 · 정답');
-  await expect(page.locator('#japanesePracticeCorrection')).toHaveText(rawAnswer);
-  await expect(page.locator('#wordQuizStatus')).toContainText('추가하지 않았습니다');
-  expect(calls).toBe(1);
-  await page.locator('#japanesePracticeNext').click();
-  await expect(page.locator('#japanesePracticePrompt')).not.toHaveText(q);
-  verdict='unnatural';
-  await page.locator('#japanesePracticeAnswer').fill(rawAnswer);
-  await page.locator('#japanesePracticeCheck').click();
-  await expect(page.locator('#wordQuizStatus')).toContainText('복습에 추가했습니다');
-  const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')));
-  const data=jp.records(state);
-  assertNoRaw(state,rawAnswer);
-  expect(data.definitions).toHaveLength(2);
-  expect(data.attempts).toHaveLength(1);expect(data.attempts[0].verdict).toBe('wrong');
-  await page.locator('#japanesePracticeUndo').click();
-  await expect(page.locator('#wordQuizStatus')).toContainText('취소했습니다');
-  const after=jp.records(await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1'))));
-  expect(after.retired.size).toBe(1);expect(after.attempts).toHaveLength(1);
-  await page.locator('#wordQuizClose').click();
-  expect(await page.evaluate(()=>localStorage.getItem('srs_cards_v2'))).toBe(before);
-  function assertNoRaw(s,answer){expect(JSON.stringify(s)).not.toContain(answer);}
+  await expect(page.locator('#startJapanesePractice')).toHaveCount(0);
+  await expect(page.locator('#japanesePracticePane')).toHaveCount(0);
+  await page.locator('#tabAllWords').click();
+  await page.locator('#japaneseWordRegister').selectOption('casual');
+  await expect(page.locator('#allWordsList')).toContainText('帰るね');
+  await expect(page.locator('#allWordsList')).not.toContainText('休ませてください');
+  await page.locator('#tabQuiz').click();
+  await page.locator('#japaneseRegister').selectOption('polite');
+  await page.locator('#japaneseSituation').selectOption('직장');
+  await page.locator('#startJapanese').click();
+  await expect(page.locator('#japanesePromptContext')).toHaveText('존댓말 · 직장');
+  await page.locator('#wordQuizInput').evaluate(el=>{el.value='やすませてください';});
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('정답입니다');
+  await page.locator('#wordQuizNext').click();
+  await page.locator('#wordQuizDoneBack').click();
+  expect(calls).toBe(0);
+  const data=jp.records(await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1'))));
+  expect(data.definitions).toHaveLength(3);expect(data.attempts.map(a=>[a.target,a.verdict])).toEqual([[polite.id,'correct']]);
 });
 
-test('failed AI assessment keeps answer; bulk Japanese retirement preserves English cards',async({page})=>{
+test('bulk Japanese retirement preserves English cards without AI mode',async({page})=>{
   await fixture(page);
-  await page.route('https://lively-wave-a149.tsta32.workers.dev/',route=>route.fulfill({status:503,json:{error:'synthetic service outage'}}));
   await page.locator('#studyJapanese').click();
-  await page.locator('#startJapanesePractice').click();
-  await page.locator('#japanesePracticeAnswer').fill('今日は忙しかったです。');
-  await page.locator('#japanesePracticeCheck').click();
-  await expect(page.locator('#wordQuizStatus')).toContainText('평가에 실패했습니다');
-  await expect(page.locator('#japanesePracticeAnswer')).toHaveValue('今日は忙しかったです。');
-  await expect(page.locator('#japanesePracticeAnswer')).toBeEditable();
-  await page.locator('#wordQuizClose').click();
   await page.locator('#tabAdd').click();await page.locator('#manageJapanese').click();
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('#japaneseReset').click();
