@@ -1,4 +1,5 @@
 import sync from '../worker.mjs';
+import wordQuiz from '../../../word-quiz.js';
 
 export function createCanary({host, code, generation, seed, expiresAt, revision}) {
   const profileKey = 'compact:' + code;
@@ -33,6 +34,18 @@ export function createCanary({host, code, generation, seed, expiresAt, revision}
         if (body?.action !== 'get' || body.code !== code) return refuse(403);
       } else if (request.headers.get('Authorization') !== 'Bearer ' + code) return refuse(403);
     }
+    // Report only synthetic validation categories, never request content or credentials.
+    let proposalCheck='not-publish';
+    if(url.pathname==='/proposals/publish' && request.method==='POST'){
+      try{
+        const bytes=await request.clone().arrayBuffer();
+        if(bytes.byteLength>32768) return refuse(413);
+        const batch=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+        proposalCheck='parsed';
+        try{wordQuiz.japanese.proposal(batch.proposal);proposalCheck='valid';}
+        catch{proposalCheck='invalid';}
+      }catch{proposalCheck='decode-error';}
+    }
     const kv = env.TOEIC_SYNC_KV;
     const seeded = (key,type) => {
       if (!Object.hasOwn(seed,key)) return null;
@@ -63,6 +76,10 @@ export function createCanary({host, code, generation, seed, expiresAt, revision}
         return kv.list(options);
       }
     };
-    return sync.fetch(request,{TOEIC_SYNC_KV:binding,SENTENCE_PROPOSALS_ENABLED:'true'});
+    const response=await sync.fetch(request,{TOEIC_SYNC_KV:binding,SENTENCE_PROPOSALS_ENABLED:'true'});
+    const headers=new Headers(response.headers);
+    headers.set('X-Canary-Revision',revision);
+    headers.set('X-Canary-Proposal-Check',proposalCheck);
+    return new Response(response.body,{status:response.status,headers});
   }};
 }

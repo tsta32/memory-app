@@ -53,7 +53,12 @@ async function smoke(run, send=fetch, attempts=6) {
   const device = index=>({...auth,'X-Memory-Device':devices[index],'X-Memory-Generation':generation});
   async function post(endpoint,body,headers={},status=200) {
     const response = await send(base+endpoint,{method:'POST',headers,body:JSON.stringify(body)});
-    assert.equal(response.status,status,'Canary '+endpoint.split('/').slice(0,2).join('/')+' HTTP status');
+    assert.equal(response.headers.get('X-Canary-Revision'),revision,'Request did not reach the candidate version');
+    const diagnostic=response.headers.get('X-Canary-Proposal-Check');
+    if(endpoint==='proposals/publish'){
+      assert.equal(diagnostic,status===400?'invalid':'valid','Synthetic runtime proposal validation');
+    }
+    assert.equal(response.status,status,'Canary '+endpoint.split('/').slice(0,2).join('/')+' HTTP status ('+diagnostic+')');
     return response.json();
   }
   async function retry(check) {
