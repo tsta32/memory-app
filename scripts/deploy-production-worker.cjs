@@ -112,7 +112,18 @@ function sorts(value) {
 }
 function settingsConfiguration(settings) {
   assert.ok(Array.isArray(settings.bindings),'Cloudflare settings bindings are unavailable');
-  return sorts({...settings,bindings:[...settings.bindings].sort((a,b)=>a.name.localeCompare(b.name))});
+  const normalized={...settings,bindings:[...settings.bindings].sort((a,b)=>a.name.localeCompare(b.name))};
+  // /settings may describe the latest uploaded version, including its
+  // descriptive metadata before promotion. Compare all actual settings and
+  // unknown annotations; only ignore documented non-runtime version labels.
+  const descriptive=new Set(['workers/message','workers/tag','workers/triggered_by','workers/commit_sha']);
+  if(normalized.annotations&&typeof normalized.annotations==='object'&&!Array.isArray(normalized.annotations)){
+    const remaining=Object.fromEntries(Object.entries(normalized.annotations)
+      .filter(([key,value])=>!descriptive.has(key)||typeof value!=='string'));
+    if(Object.keys(remaining).length)normalized.annotations=remaining;
+    else delete normalized.annotations;
+  }
+  return sorts(normalized);
 }
 function verifySettings(expected, current) {
   const actual=settingsConfiguration(current);
