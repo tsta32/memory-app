@@ -6,7 +6,7 @@ function verifyWordJournal(left,right){
     if(words.isJournalKey(key)&&Object.hasOwn(right,key)&&
         JSON.stringify(left[key])!==JSON.stringify(right[key]))throw Error('Conflicting word quiz record');
   }
-  words.records({...left,...right});
+  words.validateJournals({...left,...right});
 }
 function create(DATA_KEYS,CardOverrides,templates=[],isDefault){
 function mergeSettings(localRaw,remoteRaw,preferLocal){
@@ -111,7 +111,7 @@ function mergeSnapshots(local,remote,preferLocal,unionRecords,localKeys){
     if(hasLocal&&hasRemote)out[k]=mergeDataValue(k,local[k],remote[k],preferLocal&&(!localKeys||localKeys.has(k)),unionRecords);
     else if(hasLocal||hasRemote){
       out[k]=hasLocal?local[k]:remote[k];
-      if(k==='srs_settings_v1')words.records(JSON.parse(out[k]));
+      if(k==='srs_settings_v1')words.validateJournals(JSON.parse(out[k]));
     }
   });
   var lh=(local||{}).srs_error_history_v1,rh=(remote||{}).srs_error_history_v1;
@@ -122,7 +122,7 @@ function compactSnapshots(slots){
   var valid=slots.filter(Boolean).sort(function(a,b){return a.slot-b.slot;});
   if(!valid.length)throw Error('Missing compact snapshots');
   if(valid.length===1){
-    words.records(JSON.parse(valid[0].data.srs_settings_v1||'{}'));
+    words.validateJournals(JSON.parse(valid[0].data.srs_settings_v1||'{}'));
     return valid[0].data;
   }
   var left=valid[0],right=valid[1],preferred=new Set();

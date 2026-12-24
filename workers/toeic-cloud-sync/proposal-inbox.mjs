@@ -20,6 +20,7 @@ export async function proposalInbox(request, env, pathname, reply, readRequest, 
   }
   const query=new URL(request.url).searchParams;
   const wordGrades=query.get('word-grades')==='1';
+  const japanese=query.get('japanese-expressions')==='1';
   const prefix = `proposal:${credential}:${profile.generation}:`;
   if (pathname === '/proposals/list') {
     if (!profile.devices.includes(request.headers.get('X-Memory-Device'))) return reply({ error: 'Device required' }, 403);
@@ -27,14 +28,15 @@ export async function proposalInbox(request, env, pathname, reply, readRequest, 
     if (!list.list_complete) return reply({ error: 'Proposal inbox needs maintenance' }, 503);
     const wordRanges=query.get('word-ranges')==='1';
     const visible=list.keys.filter(key=>(wordRanges||key.metadata?.kind!==wordQuiz.rangeProposalKind)&&
-      (wordGrades||key.metadata?.kind!==wordQuiz.gradeProposalKind));
+      (wordGrades||key.metadata?.kind!==wordQuiz.gradeProposalKind)&&
+      (japanese||key.metadata?.kind!==wordQuiz.japanese.proposalKind));
     return reply({ batches: visible.map(key => key.name.slice(prefix.length)).filter(key => digest.test(key)) });
   }
   const id = pathname.match(/^\/proposals\/read\/([a-f0-9]{64})$/)?.[1];
   if (id) {
     if (!profile.devices.includes(request.headers.get('X-Memory-Device'))) return reply({ error: 'Device required' }, 403);
     const batch = await kv.get(prefix + id, 'json');
-    return batch&&(wordGrades||batch.proposal?.kind!==wordQuiz.gradeProposalKind) ? reply(batch) : reply({ error: 'Proposal unavailable' }, 404);
+    return batch&&(wordGrades||batch.proposal?.kind!==wordQuiz.gradeProposalKind)&&(japanese||batch.proposal?.kind!==wordQuiz.japanese.proposalKind) ? reply(batch) : reply({ error: 'Proposal unavailable' }, 404);
   }
   if (pathname !== '/proposals/publish') return reply({ error: 'Unknown proposal route' }, 404);
   if (request.headers.has('Origin')) return reply({ error: 'Publisher required' }, 403);
@@ -45,7 +47,9 @@ export async function proposalInbox(request, env, pathname, reply, readRequest, 
     batch = JSON.parse(decoder.decode(bytes));
     if (Object.keys(batch).sort().join(',') !== 'proposal,revision' ||
         !revision.test(batch.revision)) throw Error();
-    if(batch.proposal?.kind===wordQuiz.rangeProposalKind){
+    if(batch.proposal?.kind===wordQuiz.japanese.proposalKind){
+      batch={revision:batch.revision,proposal:wordQuiz.japanese.proposal(batch.proposal)};
+    }else if(batch.proposal?.kind===wordQuiz.rangeProposalKind){
       batch={revision:batch.revision,proposal:wordQuiz.rangeProposal(batch.proposal)};
     }else if(batch.proposal?.kind===wordQuiz.gradeProposalKind){
       const proposal=wordQuiz.gradeProposal(batch.proposal,true);

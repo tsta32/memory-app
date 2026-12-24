@@ -48,6 +48,14 @@ skips newer or conflicting edits, and uses the same immutable event IDs
 on both devices. Use a fresh Worker read to verify every requested grade.
 Older clients do not receive these batches. Manual grade import is still available.
 
+## Japanese expression delivery
+
+The [Japanese expression quiz](japanese-expression-quiz.md) uses the same
+private publisher, authentication, queue, request limit and verification.
+Compatible clients advertise the Japanese capability; older clients never
+receive these batches. Update the reviewed publisher pin after the required
+isolated hosted validation and production release.
+
 ## API and budget
 
 The existing sync credential authenticates the mailbox. The private publisher
