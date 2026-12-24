@@ -755,7 +755,7 @@ function mount(hooks){
       const text=await hooks.practiceAI(coach.request(question,answer),coach.systemPrompt,controller.signal);
       if(epoch!==token||!dialog.open||practice.hidden)return;
       if(controller.signal.aborted)throw Error('Timed out');
-      const result=coach.parse(text,question);
+      const result=coach.parse(text,question,answer);
       const labels={natural:'자연스러움 · 정답',style:'표현 차이 · 정답 인정',typo:'단순 오타 · 등록하지 않음',unnatural:'개선 필요'};
       get('japanesePracticeVerdict').textContent=labels[result.verdict];
       get('japanesePracticeCorrection').textContent=result.corrected;

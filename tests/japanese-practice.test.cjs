@@ -32,3 +32,13 @@ test('reject invalid targets, ambiguous text, malformed feedback, invalid altern
  }
  assert.throws(()=>coach.parse('Not JSON',q));
 });
+
+test('live natural verdict with empty correction and explanation is accepted without persistence',()=>{
+ const answer='今日は少し遅れて着きそうです。';
+ const result=coach.parse(JSON.stringify({verdict:'natural',corrected:'',reason:'',jaTarget:'',koTarget:'',alternatives:[]}),q,answer);
+ assert.equal(result.verdict,'natural');
+ assert.equal(result.corrected,answer);
+ assert.ok(result.reason);
+ assert.equal(result.definition,null);
+ for(const verdict of ['style','typo','unnatural'])assert.throws(()=>coach.parse(JSON.stringify({...feedback,verdict,corrected:'',reason:''}),q,answer));
+});

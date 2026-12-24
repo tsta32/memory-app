@@ -140,7 +140,8 @@ test('AI practice accepts natural variants, saves actionable blanks once, and ca
     const request=JSON.parse(body.messages.at(-1).content);
     expect(request.answer).toBe(rawAnswer);
     const feedback={verdict,corrected:'もう少し考えてから決めたいです。',reason:'柔らかい表現の例',jaTarget:'もう少し考えてから決めたい',koTarget:request.korean.slice(0,8).trim(),alternatives:[]};
-    await route.fulfill({json:{choices:[{message:{content:JSON.stringify(feedback)}}]}});
+    if(verdict==='natural'){feedback.corrected='';feedback.reason='';feedback.jaTarget='';feedback.koTarget='';}
+    await route.fulfill({json:{content:[{text:JSON.stringify(feedback)}]}});
   });
   const before=await page.evaluate(()=>localStorage.getItem('srs_cards_v2'));
   await page.locator('#studyJapanese').click();
@@ -151,6 +152,7 @@ test('AI practice accepts natural variants, saves actionable blanks once, and ca
   await page.locator('#japanesePracticeAnswer').fill(rawAnswer);
   await page.locator('#japanesePracticeCheck').click();
   await expect(page.locator('#japanesePracticeVerdict')).toHaveText('자연스러움 · 정답');
+  await expect(page.locator('#japanesePracticeCorrection')).toHaveText(rawAnswer);
   await expect(page.locator('#wordQuizStatus')).toContainText('추가하지 않았습니다');
   expect(calls).toBe(1);
   await page.locator('#japanesePracticeNext').click();
