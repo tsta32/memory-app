@@ -5,7 +5,7 @@ views. Japanese mode hides the full-sentence tab and English-only controls.
 English mode and its original records remain unchanged. The existing word
 quiz renders a Japanese sentence with one contiguous blank and highlights the
 matching Korean range using its original renderer and CSS (including in dark
-mode). Japanese pronunciation remains out of scope. The AI practice mode is separate from deterministic blank review. Explicit
+mode). Japanese pronunciation remains out of scope. Japanese practice uses deterministic blank review only. Explicit
 equivalent answers plus NFKC and trimming handle ordinary written variants;
 there is no automatic reading conversion. The learner may use the existing
 manual verdict and two-stage retest. The revealed answer and explanation
@@ -68,51 +68,36 @@ workflow only; do not change its credentials or permissions. Verify actual
 delivery with a fresh receipt. No new recurring automation is needed.
 
 
-## AI situation practice
+## Curated situation practice (no AI assessment)
 
-The Japanese study home offers a separate AI practice dialog. The built-in
-bank contains 500 generic Korean prompts, categorized by relationship and
-situation; it ships no fixed Japanese answers or private conversations.
-Prompts are short, single Korean sentences, normally one clause and at most
-two main meaning-bearing clauses (30 UTF-16 code units as a length guard).
-Do not simplify away useful idioms, register or subtle pragmatic distinctions.
-A session samples without replacement before recycling a category. Prompt
-selection is local and offline. Free-text answers are sent only when the
-learner requests assessment, using the existing AI Worker route, model and
-request format. The request has a bounded response and a 30-second timeout;
-no background calls or automatic API retries are added. Network or malformed
-feedback failures leave the answer available to retry.
+The Japanese home and all-expressions list filter first by register (polite
+존댓말, casual 반말, or all), then by situation (일상, 데이트·인간관계,
+감정·뉘앙스, 직장, 친구·농담, 돌발 상황). Previously stored untagged
+definitions remain available under all or unclassified without guessing their
+register or editing them. The quiz shows register and situation before the
+answer. Selected-card exams and existing spaced repetition remain unchanged.
+No Japanese answer is sent to the AI endpoint, and no AI-generated entries or
+attempts are created. Existing English AI features are unaffected.
 
-The coach evaluates native conversational idiom, collocation, word choice,
-particles, endings, omission, register and intended nuance, not merely grammar
-or intelligibility. Clearly awkward translationese is actionable even if
-understandable. It accepts genuinely natural variants and treats style-only
-choices and isolated spelling typos as non-registration outcomes. Corrected
-examples are short, normally one clause and at most two main clauses in one
-sentence; explanations focus on the key issue in one Korean sentence. An
-already natural answer is retained without length-based rejection. The coach
-omits uncertain alternative answers and requests at most two only after
-checking the complete sentence formed by substituting each candidate into
-the original blank. Before storing, the parser discards candidates that
-repeat visible sentence context or introduce sentence-ending punctuation
-outside the target, retains at most two candidates, and preserves the valid
-primary correction. This guard cannot prove semantic equivalence; manual
-review verdicts remain available. Existing stored definitions and schema are unchanged. If an explicit natural verdict contains
-empty correction or explanation strings, display the original answer and a
-neutral verdict message as fallbacks, without persisting the answer. Other
-verdicts still require a nonempty correction and explanation. Only actionable unnatural usage can produce
-a blank-review definition. Validate the corrected full sentence, unique Korean
-and Japanese target substrings, acceptable answers, and the existing immutable
-journal schema before writing. Save a new definition and wrong attempt together
-using the existing capacity guard and identity/duplicate check. Do not store
-the learner's raw answer or entire dialogue; the ordinary journal contains the
-corrected Japanese, original Korean prompt, explanation and targets. The user
-can undo an erroneous AI registration (retirement); a duplicate active
-expression is not added or rescheduled. AI judgments are advisory; review uses
-the existing deterministic grader and manual verdict. No schema, sync, Worker,
-mailbox or credential changes are required. This does not imply the configured
-AI API key is live; deployment verification includes a real user-authorized
-assessment if it is available.
+New curated definitions use the existing immutable schema and private mailbox.
+For compatibility, prefix the existing explanation field with explicit
+`[존댓말][일상]` or `[반말][친구·농담]` tags and a space, then the
+short explanation. An optional unknown situation is `[미분류]`. The UI
+shows the labels and allows the owner to choose them in the editor.
+Editing a definition's tags follows the same existing retirement and new-ID
+policy as editing its explanation; history is retained. Old untagged
+definitions remain unchanged. No Worker, schema, credential, or sync change.
+
+Curate short, useful, native conversational sentences, normally one clause,
+at most two main meaning-bearing clauses. Use Korean source and Japanese
+reference with one focused blank. Include explicit genuinely equivalent
+native phrasings, kanji/kana readings and ordinary spelling variants in
+answers (up to 20 existing schema limit); never automatically accept
+different register, meaning or tense. NFKC and trim, existing deterministic
+grading and manual verdict remain in place. Before authoring and importing
+new cards, complete the required fresh private catalog refresh, compare
+existing and retired definitions, and use the approved private publisher.
+Do not put the user's real learning content in the public repository.
 
 The owner requested retirement of the existing template expressions.
 Management offers a deliberate bulk retirement of currently active Japanese
