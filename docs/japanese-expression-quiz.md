@@ -81,7 +81,10 @@ no background calls or automatic API retries are added. Network or malformed
 feedback failures leave the answer available to retry.
 
 The coach accepts natural variants and treats style-only choices and isolated
-typos as non-registration outcomes. Only actionable unnatural usage can produce
+typos as non-registration outcomes. If an explicit natural verdict contains
+empty correction or explanation strings, display the original answer and a
+neutral verdict message as fallbacks, without persisting the answer. Other
+verdicts still require a nonempty correction and explanation. Only actionable unnatural usage can produce
 a blank-review definition. Validate the corrected full sentence, unique Korean
 and Japanese target substrings, acceptable answers, and the existing immutable
 journal schema before writing. Save a new definition and wrong attempt together
