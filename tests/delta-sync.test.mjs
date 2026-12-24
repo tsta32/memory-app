@@ -217,6 +217,18 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
     ...gradeProposal,entries:[gradeRow,gradeRow]
   }}))).status,400);
 
+  const jp=WordQuiz.japanese;
+  const jpEntry=jp.define({ja:'話しています。',ko:'이야기하고 있어요.',jaRange:[0,6],koRange:[0,8],answers:['話してます'],createdAt:1});
+  const jpBatch={revision,proposal:{kind:jp.proposalKind,version:1,entries:[jpEntry]}};
+  const jpResponse=await post('proposals/publish',auth,JSON.stringify(jpBatch));
+  assert.equal(jpResponse.status,201);
+  const {id:jpDigest}=await jpResponse.json();
+  assert.ok(!(await (await post('proposals/list?word-ranges=1&word-grades=1',device)).json()).batches.includes(jpDigest));
+  assert.ok((await (await post('proposals/list?japanese-expressions=1',device)).json()).batches.includes(jpDigest));
+  assert.equal((await post('proposals/read/'+jpDigest,device)).status,404);
+  const loadedJapanese=await (await post('proposals/read/'+jpDigest+'?japanese-expressions=1',device)).json();
+  assert.deepEqual(loadedJapanese,jpBatch);
+  assert.equal((await post('proposals/publish',auth,JSON.stringify({revision,proposal:{...jpBatch.proposal,entries:[{...jpEntry,jaRange:[-1,2]}]}}))).status,400);
   const transport=Delta.transport(endpoint,code,devices[0],keys,send);
   const get=async()=> (await post('compact',{},JSON.stringify({code,action:'get',device:devices[0]}))).json();
   async function attempt(writeAllowed){
@@ -242,9 +254,10 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
   const words=await WordQuiz.applyRanges(JSON.parse(local.srs_settings_v1),sources,loadedWords.proposal);
   assert.equal(words.added,1);
   await other.write({slot:1,sequence:1,revisions:{srs_settings_v1:[2,1]},
-    data:{...local,srs_settings_v1:JSON.stringify(words.settings)}},generation,view.sources.get(1),()=>true);
+    data:{...local,srs_settings_v1:JSON.stringify(jp.apply(words.settings,loadedJapanese.proposal).settings)}},generation,view.sources.get(1),()=>true);
   const saved=await catalogExport.getSnapshot(code,send);
   assert.deepEqual(WordQuiz.records(JSON.parse(saved.srs_settings_v1)).definitions,[entry]);
+  assert.deepEqual(jp.records(JSON.parse(saved.srs_settings_v1)).definitions,[jpEntry]);
   assert.equal((await WordQuiz.applyRanges(JSON.parse(saved.srs_settings_v1),sources,loadedWords.proposal)).added,0);
   const cards=JSON.parse(saved.srs_cards_v2).cards;
   assert.equal(cards.length,5);

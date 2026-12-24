@@ -297,6 +297,8 @@ read to close a sentence task.
 The [word quiz design](word-quiz.md) describes the independent
 learning records, range metadata and compatibility gates. Actual word
 ranges remain private and are derived only after a verified catalog refresh.
+See [Japanese expression quiz](japanese-expression-quiz.md) for the separate
+Japanese journal and shared word-quiz presentation.
 
 ## Backup and remaining limits
 

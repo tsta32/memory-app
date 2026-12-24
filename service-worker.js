@@ -1,10 +1,10 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v123';
+var CACHE_NAME = 'srs-app-v124';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=102',
+  './app.js?v=103',
   './voice-answer.js?v=10',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
@@ -12,10 +12,10 @@ var ASSETS = [
   './chatgpt-refresh-config.js?v=89',
   './sync-retry.js?v=1',
   './sync-delta.js?v=3',
-  './sync-merge.js?v=3',
-  './word-quiz.js?v=9',
-  './word-quiz-ui.js?v=12',
-  './sync-bootstrap.js?v=109',
+  './sync-merge.js?v=4',
+  './word-quiz.js?v=10',
+  './word-quiz-ui.js?v=13',
+  './sync-bootstrap.js?v=110',
   './storage-capacity.js?v=1',
   './error-library.js?v=2',
   './card-overrides.js?v=94',

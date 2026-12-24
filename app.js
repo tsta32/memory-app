@@ -623,6 +623,7 @@ TABS.forEach(function(t){on(t.btn,'click',function(){setTab(t.btn);});});
 
 /* ---------- urgency ---------- */
 function refreshUrgency(){
+  if(document.documentElement.dataset.studyLanguage==='ja'&&window.MemoryJapaneseQuizUI){window.MemoryJapaneseQuizUI.refreshUrgency();return;}
   var t=now();
   $('overdueCount').textContent=cards.filter(function(c){return c.dueAt<=t;}).length;
   $('dueSoonCount').textContent=cards.filter(function(c){return c.dueAt>t&&c.dueAt<=t+ONE_DAY;}).length;
@@ -2688,24 +2689,30 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
       showQuestionOverlay('testStatusModal');
     },
     reviewDue:function(state){return !!state?.everAnswered&&state.dueAt<=now();},
-    select:function(pool,work){
-      var n=Math.max(1,chosenCount);
-      var minimum=$('ngFilterCheck').checked?parseInt($('ngFilterCount').value,10)||1:0;
+    select:function(pool,work,japanese){
+      var n=japanese?japanese.count:Math.max(1,chosenCount);
+      var minimum=!japanese&&$('ngFilterCheck').checked?parseInt($('ngFilterCount').value,10)||1:0;
       if(minimum)pool=pool.filter(function(card){return card.ngCount>=minimum&&card.dueAt<=now();});
       function order(items){
         items=items.slice();
-        if(quizOrder==='reverse')return items.sort(function(a,b){return b.sequence-a.sequence;});
-        if(quizOrder==='alpha')return items.sort(function(a,b){return a.en.localeCompare(b.en);});
-        if(quizOrder==='random')shuffleArray(items);
+        var orderMode=japanese?japanese.order:quizOrder;
+        if(orderMode==='reverse')return items.sort(function(a,b){return b.sequence-a.sequence;});
+        if(orderMode==='alpha')return items.sort(function(a,b){return a.en.localeCompare(b.en);});
+        if(orderMode==='random')shuffleArray(items);
         return items;
       }
-      var taken=[], plan=!work&&quizPriorityMode()==='auto'?window.BusinessPriority.plan(pool,chapters,now()):null;
+      var taken=[], plan=!japanese&&!work&&quizPriorityMode()==='auto'?window.BusinessPriority.plan(pool,chapters,now()):null;
       if(plan){
         plan.tiers.forEach(function(tier){taken=taken.concat(tier.review?tier.cards:order(tier.cards));});
         pool=plan.legacy;
       }
       var due=pool.filter(function(card){return card.everAnswered&&card.dueAt<=now();}).sort(function(a,b){return a.dueAt-b.dueAt;});
       var fresh=order(pool.filter(function(card){return !card.everAnswered;}));
+      if(japanese&&japanese.priority==='auto'){
+        var rank=function(card){return card.priority==='essential'?0:1;};
+        due.sort(function(a,b){return rank(a)-rank(b)||a.dueAt-b.dueAt;});
+        fresh.sort(function(a,b){return rank(a)-rank(b);});
+      }
       var ratio=Math.max(1,settings.newCardRatio||5);
       for(var slot=1;taken.length<n&&(due.length||fresh.length);slot++){
         taken.push(slot%ratio===0&&fresh.length?fresh.shift():due.shift()||fresh.shift());
@@ -2717,6 +2724,7 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
     silhouette:buildAnswerSilhouette,
     copy:copyQuizResults,
     blocked:function(){return quizIsActive()||quizModalOpen();},
+    languageChanged:function(ja){setTab('tabQuiz');if(!ja)refreshUrgency();},
     close:function(){if(window.memorySyncFlush)window.memorySyncFlush();}
   });
 }

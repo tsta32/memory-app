@@ -270,7 +270,7 @@ function installStorageHooks(){
   };
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=102';
+  var s=document.createElement('script');s.src='app.js?v=103';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }
@@ -347,7 +347,9 @@ async function checkProposals(received, expected){
     proposalCheckAt=Date.now()+5*60*1000;
     var generation=info.state.generation, scope=syncCode+':'+generation;
     if(proposalScope!==scope){proposalScope=scope;proposalCache.clear();proposalInspection=null;}
-    var listing=await proposalRequest('list?word-ranges=1&word-grades=1',generation);
+    var japaneseEnabled=document.documentElement.dataset.japaneseQuiz==='enabled';
+    var jpQuery=japaneseEnabled?'&japanese-expressions=1':'';
+    var listing=await proposalRequest('list?word-ranges=1&word-grades=1'+jpQuery,generation);
     if(!Array.isArray(listing.batches)||listing.batches.length>8||
       listing.batches.some(function(id){return !/^[a-f0-9]{64}$/.test(id);}))throw Error('Invalid proposal inbox');
     proposalCache.forEach(function(value,key){if(!listing.batches.includes(key))proposalCache.delete(key);});
@@ -362,7 +364,7 @@ async function checkProposals(received, expected){
       if(!settled())return;
       var batch=proposalCache.get(id);
       if(!batch){
-        batch=await proposalRequest('read/'+id+'?word-grades=1',generation);
+        batch=await proposalRequest('read/'+id+'?word-grades=1'+jpQuery,generation);
         var hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
           new TextEncoder().encode(JSON.stringify(batch)))),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
         if(hash!==id)throw Error('Proposal digest mismatch');
@@ -372,7 +374,11 @@ async function checkProposals(received, expected){
       var candidate=snapshotData(current.data);
       var cards=JSON.parse(candidate.srs_cards_v2), changedKey, updated;
       var wordQuiz=window.MemoryWordQuiz;
-      if(batch.proposal.kind===wordQuiz?.rangeProposalKind||batch.proposal.kind===wordQuiz?.gradeProposalKind){
+      if(japaneseEnabled&&batch.proposal.kind===wordQuiz?.japanese?.proposalKind){
+        var jpResult=wordQuiz.japanese.apply(JSON.parse(candidate.srs_settings_v1),batch.proposal);
+        if(jpResult.blocked||!jpResult.added)continue;
+        changedKey='srs_settings_v1';updated=jpResult.settings;
+      }else if(batch.proposal.kind===wordQuiz?.rangeProposalKind||batch.proposal.kind===wordQuiz?.gradeProposalKind){
         var sources=new Map(cards.cards.map(function(card){
           var cardId=window.CardOverrides.key(card);
           return [cardId,{id:cardId,en:card.en,ko:card.ko}];
