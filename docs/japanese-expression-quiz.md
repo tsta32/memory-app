@@ -73,6 +73,9 @@ delivery with a fresh receipt. No new recurring automation is needed.
 The Japanese study home offers a separate AI practice dialog. The built-in
 bank contains 500 generic Korean prompts, categorized by relationship and
 situation; it ships no fixed Japanese answers or private conversations.
+Prompts are short, single Korean sentences, normally one clause and at most
+two main meaning-bearing clauses (30 UTF-16 code units as a length guard).
+Do not simplify away useful idioms, register or subtle pragmatic distinctions.
 A session samples without replacement before recycling a category. Prompt
 selection is local and offline. Free-text answers are sent only when the
 learner requests assessment, using the existing AI Worker route, model and
@@ -80,8 +83,21 @@ request format. The request has a bounded response and a 30-second timeout;
 no background calls or automatic API retries are added. Network or malformed
 feedback failures leave the answer available to retry.
 
-The coach accepts natural variants and treats style-only choices and isolated
-typos as non-registration outcomes. If an explicit natural verdict contains
+The coach evaluates native conversational idiom, collocation, word choice,
+particles, endings, omission, register and intended nuance, not merely grammar
+or intelligibility. Clearly awkward translationese is actionable even if
+understandable. It accepts genuinely natural variants and treats style-only
+choices and isolated spelling typos as non-registration outcomes. Corrected
+examples are short, normally one clause and at most two main clauses in one
+sentence; explanations focus on the key issue in one Korean sentence. An
+already natural answer is retained without length-based rejection. The coach
+omits uncertain alternative answers and requests at most two only after
+checking the complete sentence formed by substituting each candidate into
+the original blank. Before storing, the parser discards candidates that
+repeat visible sentence context or introduce sentence-ending punctuation
+outside the target, retains at most two candidates, and preserves the valid
+primary correction. This guard cannot prove semantic equivalence; manual
+review verdicts remain available. Existing stored definitions and schema are unchanged. If an explicit natural verdict contains
 empty correction or explanation strings, display the original answer and a
 neutral verdict message as fallbacks, without persisting the answer. Other
 verdicts still require a nonempty correction and explanation. Only actionable unnatural usage can produce
