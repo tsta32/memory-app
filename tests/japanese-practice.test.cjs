@@ -45,5 +45,12 @@ test('live natural verdict with empty correction and explanation is accepted wit
 });
 
 test('native-level coaching distinguishes awkward translation from natural variants and asks for concise corrections',()=>{
- for(const criterion of ['문법적으로 맞거나 뜻이 통한다는 이유만으로 natural을 주지 마세요','부자연스러운 연어','원어민이 실제로 자연스럽게 쓸 다른 표현','조사·어휘·활용 오류는 단순 오타로 넘기지 마세요','두 절까지의 짧은 한 문장','natural이면 입력 답변을 그대로 유지'])assert.ok(coach.systemPrompt.includes(criterion),criterion);
+ for(const criterion of ['문법적으로 맞거나 뜻이 통한다는 이유만으로 natural을 주지 마세요','부자연스러운 연어','원어민이 실제로 자연스럽게 쓸 다른 표현','조사·어휘·활용 오류는 단순 오타로 넘기지 마세요','두 절까지의 짧은 한 문장','natural이면 입력 답변을 그대로 유지','확실히 동등한 정답만 최대 2개','완성 문장을 다시 읽고','후보 수를 채우려고 억지로 만들지 마세요'])assert.ok(coach.systemPrompt.includes(criterion),criterion);
+});
+
+test('whole-sentence alternatives are ignored while at most two blank-only variants are retained',()=>{
+ const question={context:'친구와 편한 존댓말',ko:'오늘은 기분 전환을 좀 하고 싶어요.'};
+ const result=coach.parse(JSON.stringify({verdict:'unnatural',corrected:'今日は気分転換をしたいです。',reason:'어휘 선택',jaTarget:'気分転換',koTarget:'기분 전환',alternatives:['今日は気分をリフレッシュしたいです。','気分を変えたいです。','今日は気分転換','気晴らし','リフレッシュ','息抜き']}),question);
+ assert.deepEqual(result.definition.answers,['気晴らし','リフレッシュ']);
+ assert.equal(result.definition.ja.slice(...result.definition.jaRange),'気分転換');
 });
