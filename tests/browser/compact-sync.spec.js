@@ -262,7 +262,12 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       }),env);
       expect(gradePublished.status).toBe(201);
       const wordGrades=page=>page.evaluate(({id,blocked})=>{
-        const state=MemoryWordQuiz.records(JSON.parse(localStorage.getItem('srs_settings_v1')));
+        // A foreground sync can reload the document between poll samples.
+        // Retry until the actual quiz script and journal have loaded; the
+        // unchanged deep equality assertion still requires the correct data.
+        const raw=localStorage.getItem('srs_settings_v1');
+        if(!window.MemoryWordQuiz||!raw)return null;
+        const state=MemoryWordQuiz.records(JSON.parse(raw));
         const prefs=MemoryWordQuiz.preferences(state.management);
         return {grade:prefs.get(id),blocked:prefs.get(blocked),attempts:state.attempts.length,
           records:state.management.filter(event=>event.target===id).length};
