@@ -69,42 +69,48 @@ async function smoke(run, send=fetch, attempts=6) {
     assert.equal(response.status,200);
     assert.equal((await response.json()).revision,revision);
   });
-  const row=(entry,grade)=>({id:entry.id,sourceSha256:entry.sourceSha256,priority:null,work:null,grade});
-  const proposal={kind:word.gradeProposalKind,version:1,at:Date.now(),entries:[
-    row(run.target,'work'),row(run.edited,'supplementary')
-  ]};
+  const japanese=word.japanese;
+  const example=japanese.define({
+    ja:'駅に着きました。',ko:'역에 도착했어요.',jaRange:[2,7],koRange:[3,8],
+    answers:['着いた'],explanation:'Synthetic fixture',createdAt:1
+  });
+  const proposal={kind:japanese.proposalKind,version:1,entries:[example]};
   const batch={revision:'0'.repeat(40),proposal};
+  await post('proposals/publish',{...batch,proposal:{...proposal,entries:[{...example,jaRange:[-1,7]}]}},auth,400);
   const {id}=await post('proposals/publish',batch,auth,201);
   await retry(async()=>{
-    const current=await post('proposals/list?word-ranges=1&word-grades=1',{},device(0));
+    const current=await post('proposals/list?word-ranges=1&word-grades=1&japanese-expressions=1',{},device(0));
     assert.ok(current.batches.includes(id));
   });
-  const legacy=await post('proposals/list?word-ranges=1',{},device(0));
+  const legacy=await post('proposals/list?word-ranges=1&word-grades=1',{},device(0));
   assert.ok(!legacy.batches.includes(id));
-  await post('proposals/read/'+id,{},device(0),404);
+  await post('proposals/read/'+id+'?word-grades=1',{},device(0),404);
   assert.equal((await post('proposals/publish',batch,auth)).id,id);
-  const loaded=(await post('proposals/read/'+id+'?word-grades=1',{},device(0))).proposal;
+  const loaded=(await post('proposals/read/'+id+'?word-grades=1&japanese-expressions=1',{},device(0))).proposal;
   assert.deepEqual(loaded,proposal);
   const reader = index=>transport(base,code,devices[index],keys,send);
   const compact = index=>post('compact',{action:'get',code,device:devices[index]});
   const first=reader(0), second=reader(1), current=await compact(0);
-  const before=(await first.resolve(await compact(0))).result.slots[0];
+  const before=(await first.resolve(current)).result.slots[0];
   const other=(await second.resolve(await compact(1))).result.slots[1];
-  const apply=slot=>word.applyGrades(JSON.parse(slot.data.srs_settings_v1),sources,loaded);
-  const applied=await apply(before);
-  assert.equal(applied.changed,true);
-  assert.equal(applied.blocked,1);
-  assert.deepEqual(await apply(other),applied);
+  const apply=slot=>japanese.apply(JSON.parse(slot.data.srs_settings_v1),loaded);
+  const applied=apply(before);
+  assert.equal(applied.added,1);
+  assert.equal(applied.blocked,0);
+  assert.deepEqual(apply(other),applied);
+  const priorEnglish=word.records(JSON.parse(before.data.srs_settings_v1));
+  assert.deepEqual(word.records(applied.settings),priorEnglish);
   await first.write({slot:0,sequence:1,revisions:{...before.revisions,srs_settings_v1:[1,0]},
     data:{...before.data,srs_settings_v1:JSON.stringify(applied.settings)}},generation,current.slots[0].refs);
   await retry(async()=>{
     const observed=(await second.resolve(await compact(1))).result.slots[0];
     assert.equal(observed.data.srs_cards_v2,before.data.srs_cards_v2);
     assert.deepEqual(JSON.parse(observed.data.srs_settings_v1),applied.settings);
-    const prefs=word.preferences(word.records(applied.settings).management);
-    assert.deepEqual(prefs.get(run.target.id),{work:true});
-    assert.deepEqual(prefs.get(run.edited.id),{priority:'essential'});
-    assert.equal((await apply(observed)).changed,false);
+    assert.deepEqual(word.records(JSON.parse(observed.data.srs_settings_v1)),priorEnglish);
+    const result=apply(observed);
+    assert.equal(result.added,0);
+    assert.equal(result.blocked,0);
+    assert.equal(result.skipped,1);
   });
 }
 

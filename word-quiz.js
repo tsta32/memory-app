@@ -87,7 +87,9 @@ function render(prompt,{english,korean},revealed=false,clue='') {
 const prefix='wordQuiz.v1:';
 const legacyPrefix='wordQuizPrefs.v1:';
 const gradePrefix='wordQuizGrade.v1:';
-const isJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix)||key.startsWith(gradePrefix);
+const japanesePrefix='japaneseQuiz.v1:';
+const isEnglishJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix)||key.startsWith(gradePrefix);
+const isJournalKey=key=>isEnglishJournalKey(key)||key.startsWith(japanesePrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
 const keyEntry=(type,id)=>type==='grade'?gradePrefix+id:prefix+type+':'+id;
 const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
@@ -101,19 +103,19 @@ function validManagement(entry,legacy){
     Number.isInteger(value.stage)&&value.stage>=0&&value.stage<=9&&
     Number.isSafeInteger(value.dueAt)&&value.dueAt>=entry.at&&value.dueAt<=entry.at+3650*86400000;
 }
-function records(settings) {
+function records(settings, japanese=false) {
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings');
   const definitions=[],retired=new Set(),attempts=[],management=[];
   const eventIds=new Set();
   for(const [key,value] of Object.entries(settings)){
-    if(!isJournalKey(key))continue;
+    if(!(japanese?key.startsWith(japanesePrefix):isEnglishJournalKey(key)))continue;
     const legacy=key.startsWith(legacyPrefix);
     const grade=key.startsWith(gradePrefix);
     const [type,id,...rest]=grade?['grade',key.slice(gradePrefix.length)]:
-      legacy?['manage',key.slice(legacyPrefix.length)]:key.slice(prefix.length).split(':');
+      legacy?['manage',key.slice(legacyPrefix.length)]:key.slice((japanese?japanesePrefix:prefix).length).split(':');
     if(rest.length||!goodId(id))throw Error('Invalid word record identity');
-    if(type==='definition'&&value?.id===id&&typeof value.cardId==='string'&&
-        /^[0-9a-f]{64}$/.test(value.sourceSha256??'')&&Array.isArray(value.en)&&Array.isArray(value.ko)){
+    if(type==='definition'&&value?.id===id&&(japanese?validJapaneseDefinition(value):
+        typeof value.cardId==='string'&&/^[0-9a-f]{64}$/.test(value.sourceSha256??'')&&Array.isArray(value.en)&&Array.isArray(value.ko))){
       definitions.push(value);
     }else if(type==='retire'&&value===true){
       retired.add(id);
@@ -135,17 +137,17 @@ function records(settings) {
   management.sort(eventOrder);
   return {definitions,retired,attempts,management};
 }
-function append(settings, additions){
+function append(settings, additions, japanese=false){
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings');
   const next={...settings};
   for(const [type,id,value] of additions){
-    const key=keyEntry(type,id);
+    const key=japanese?japanesePrefix+type+':'+id:keyEntry(type,id);
     if(Object.hasOwn(next,key)&&JSON.stringify(next[key])!==JSON.stringify(value)){
       throw Error('Conflicting word record');
     }
     next[key]=value;
   }
-  records(next);
+  records(next,japanese);
   return next;
 }
 function project(attempts,schedule,management=[]){
@@ -309,7 +311,79 @@ async function applyGrades(settings,cards,document){
   const {changes,blocked}=await planGrades(settings,cards,document,true);
   return {settings:changes.length?append(settings,changes):settings,changed:changes.length>0,blocked:blocked.length};
 }
-const api={isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
+// Japanese questions own one immutable source pair and one bilingual range.
+const normalizeJapanese=value=>String(value??'').normalize('NFKC').trim();
+function validJapaneseDefinition(entry){
+  if(!entry||!goodId(entry.id)||entry.cardId!==entry.id||
+      Object.keys(entry).sort().join(',')!=='answers,cardId,createdAt,explanation,id,ja,jaRange,ko,koRange,priority'||
+      typeof entry.ja!=='string'||typeof entry.ko!=='string'||entry.ja.length>1000||entry.ko.length>1000||
+      !validRange(entry.ja,entry.jaRange,false)||!validRange(entry.ko,entry.koRange,false)||
+      typeof entry.explanation!=='string'||entry.explanation.length>500||
+      !Number.isSafeInteger(entry.createdAt)||entry.createdAt<=0||
+      !['essential','important','supplementary'].includes(entry.priority)||
+      !Array.isArray(entry.answers)||entry.answers.length>20||entry.answers.some(answer=>
+        typeof answer!=='string'||!normalizeJapanese(answer)||answer.length>200||answer!==answer.trim())||
+      new Set(entry.answers.map(normalizeJapanese)).size!==entry.answers.length)return false;
+  return true;
+}
+function defineJapanese({ja,ko,jaRange,koRange,answers=[],explanation='',createdAt=Date.now(),priority='important'},id=crypto.randomUUID()){
+  const entry={id,cardId:id,ja,ko,jaRange,koRange,answers,explanation,createdAt,priority};
+  if(!validJapaneseDefinition(entry))throw Error('Invalid Japanese expression');
+  return entry;
+}
+function japaneseSource(entry){
+  return {id:entry.id,en:entry.ja,ko:entry.ko,sequence:entry.createdAt,priority:entry.priority};
+}
+function resolveJapanese(card,entry){
+  if(!card||!validJapaneseDefinition(entry)||card.id!==entry.id||card.en!==entry.ja||card.ko!==entry.ko)return null;
+  return {id:entry.id,cardId:entry.id,language:'ja',en:parts(entry.ja,entry.jaRange),
+    ko:parts(entry.ko,entry.koRange),answers:entry.answers,explanation:entry.explanation,priority:entry.priority};
+}
+function gradeJapanese(answer,prompt){
+  const normalized=normalizeJapanese(answer);
+  return !!normalized&&[prompt.en.target,...prompt.answers].some(value=>normalizeJapanese(value)===normalized);
+}
+const japaneseProposalKind='memory-app-japanese-expressions';
+function japaneseProposal(doc){
+  if(doc?.kind!==japaneseProposalKind||doc.version!==1||!Array.isArray(doc.entries)||
+      !doc.entries.length||doc.entries.length>100)throw Error('Invalid Japanese proposal');
+  const ids=new Set();
+  const entries=doc.entries.map(raw=>{
+    if(!validJapaneseDefinition(raw)||ids.has(raw.id))throw Error('Invalid Japanese proposal entry');
+    ids.add(raw.id);
+    return defineJapanese(raw,raw.id);
+  });
+  return {kind:japaneseProposalKind,version:1,entries};
+}
+function japaneseSignature(entry){
+  return JSON.stringify([normalizeJapanese(entry.ja.slice(...entry.jaRange)),entry.ko.slice(...entry.koRange).normalize('NFC').trim()]);
+}
+function applyJapanese(settings,doc){
+  const {definitions,retired}=records(settings,true);
+  const byId=new Map(definitions.map(entry=>[entry.id,entry]));
+  const known=new Set(definitions.map(japaneseSignature));
+  const changes=[];let skipped=0,blocked=0;
+  for(const entry of japaneseProposal(doc).entries){
+    const existing=byId.get(entry.id);
+    if(existing){
+      if(JSON.stringify(existing)!==JSON.stringify(entry)||retired.has(entry.id))blocked++;
+      else skipped++;
+      continue;
+    }
+    if(known.has(japaneseSignature(entry))){blocked++;continue;}
+    changes.push(['definition',entry.id,entry]);known.add(japaneseSignature(entry));
+  }
+  return {settings:blocked?settings:append(settings,changes,true),added:blocked?0:changes.length,skipped,blocked};
+}
+const japanese={
+  records:settings=>records(settings,true),append:(settings,changes)=>append(settings,changes,true),
+  define:defineJapanese,resolve:resolveJapanese,source:japaneseSource,grade:gradeJapanese,
+  gradeFor:(prompt,prefs)=>prefs?.priority??prompt.priority,technicalRange:()=>false,gradeChanges,
+  preferences,project,render,deduplicate:prompts=>deduplicate(prompts,normalizeJapanese),
+  proposalKind:japaneseProposalKind,proposal:japaneseProposal,apply:applyJapanese,signature:japaneseSignature
+};
+function validateJournals(settings){records(settings);records(settings,true);}
+const api={japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);
