@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const crypto=require('node:crypto');
-const {execFileSync}=require('node:child_process');
+const {gunzipSync}=require('node:zlib');
 const path=require('node:path');
 const {verifyInvocation,verifyCloudflare}=require('./prepare.cjs');
 const fixed={repository:'tsta32/memory-app',branch:'refs/heads/codex/voice-staging-deploy',
@@ -101,14 +101,12 @@ async function smoke(url,{ja,old=false}={}){
   safe((await req('POST',fixed.origin)).status===401,'Unauthenticated request not rejected');
   safe((await req('POST','https://fixture.invalid')).status===403,'Foreign origin not rejected');
 }
-function fixtureAudio(dir){
+function fixtureAudio(){
+  const data=JSON.parse(fs.readFileSync(path.join(__dirname,'release-audio.json'),'utf8'));
+  const expected={ja:'a124488d6e7b5e0eb5963d8da24eabf241c955fbfd470c808096e509cd7a9f26',en:'cd62318bba861b9e95e0a1f4fb4162fb01f0c3ee5d027d5209b6e9018c8edb2f'};
   for(const f of fixtures){
-    const input=path.join(dir,f.name+'.ogg');
-    safe(digest(fs.readFileSync(input))===f.sha,'Audio fixture hash mismatch');
-    const pcm=execFileSync('ffmpeg',['-v','error','-i',input,'-af','apad=pad_dur=0.6','-f','s16le','-ac','1','-ar','16000','pipe:1'],{maxBuffer:640000});
-    const h=Buffer.alloc(44);h.write('RIFF');h.writeUInt32LE(36+pcm.length,4);h.write('WAVEfmt ',8);h.writeUInt32LE(16,16);
-    h.writeUInt16LE(1,20);h.writeUInt16LE(1,22);h.writeUInt32LE(16000,24);h.writeUInt32LE(32000,28);h.writeUInt16LE(2,32);h.writeUInt16LE(16,34);
-    h.write('data',36);h.writeUInt32LE(pcm.length,40);f.wav=Buffer.concat([h,pcm]);safe(f.wav.length<128044,'Fixture too long');
+    f.wav=gunzipSync(Buffer.from(data[f.name].gzipBase64,'base64'),{maxOutputLength:128044});
+    safe(digest(f.wav)===expected[f.name]&&f.wav.length>=364&&f.wav.length<=128044,'Pinned fixture invalid');
   }
 }
 async function speechSmoke(url,token){

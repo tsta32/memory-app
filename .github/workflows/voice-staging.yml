@@ -45,12 +45,8 @@ jobs:
           done
           gh api repos/tsta32/memory-app/actions/runs/51685877750 | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .name=="Tests" and .status=="completed" and .conclusion=="success"' >/dev/null
           node --check workers/pronunciation/staging/release.cjs
-      - name: Download licensed pronunciation fixtures and verify hashes
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --max-time 20 --user-agent 'MemoryAppVoiceVerification/1.0' https://upload.wikimedia.org/wikipedia/commons/d/db/Ja-konnichiwa.ogg -o "$RUNNER_TEMP/ja.ogg"
-          curl --fail --silent --show-error --max-time 20 --user-agent 'MemoryAppVoiceVerification/1.0' https://upload.wikimedia.org/wikipedia/commons/5/52/En-us-hello.ogg -o "$RUNNER_TEMP/en.ogg"
-          node --test workers/pronunciation/staging/release.test.cjs
+      - name: Verify pinned pronunciation fixtures and release gates
+        run: node --test workers/pronunciation/staging/release.test.cjs
   deploy:
     if: github.repository == 'tsta32/memory-app' && github.event_name == 'push' && github.ref == 'refs/heads/codex/voice-staging-deploy'
     needs: verify
@@ -65,15 +61,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify exact protected revision and prepare short fixtures
+      - name: Verify exact protected revision and check pinned short fixtures
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/codex/voice-staging-deploy | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = e35217bc906619ee9b22a2637bd6248b61bc9acd
           test "$(git ls-remote origin refs/heads/feature/japanese-voice-answers | cut -f1)" = a86ebc3fd1c71671bc1fe4d48ead6981384d44d6
-          curl --fail --silent --show-error --max-time 20 --user-agent 'MemoryAppVoiceVerification/1.0' https://upload.wikimedia.org/wikipedia/commons/d/db/Ja-konnichiwa.ogg -o "$RUNNER_TEMP/ja.ogg"
-          curl --fail --silent --show-error --max-time 20 --user-agent 'MemoryAppVoiceVerification/1.0' https://upload.wikimedia.org/wikipedia/commons/5/52/En-us-hello.ogg -o "$RUNNER_TEMP/en.ogg"
       - name: Candidate-only hosted test, restore preview setting, then deploy verified voice version
         env:
           VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}

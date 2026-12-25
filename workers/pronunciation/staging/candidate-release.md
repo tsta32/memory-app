@@ -25,9 +25,12 @@ pronunciation scores pass. Verify CORS and authorization after cutover; roll
 back the previous version if that check fails, without force or quota changes.
 The main PR remains separate until the remote result is verified.
 
-The two short, publicly licensed recordings are downloaded at runtime and
-pinned by SHA-256. They are converted to 16 kHz mono PCM WAV with 0.6 seconds
-of padding for recognition; no learner data or recordings are used.
+The two short, publicly licensed recordings are pinned in release-audio.json
+as gzip-compressed base64 16 kHz mono PCM WAV with 0.6 seconds of padding
+for recognition. Both modified files are SHA-256 verified at runtime. No learner
+data or recordings are used. The modified Japanese sample remains CC BY-SA 4.0,
+and the English sample remains public domain. No runtime downloads or codecs
+are needed.
 - [Ja-konnichiwa.ogg](https://commons.wikimedia.org/wiki/File:Ja-konnichiwa.ogg)
   by Spesco, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 - [En-us-hello.ogg](https://commons.wikimedia.org/wiki/File:En-us-hello.ogg)
