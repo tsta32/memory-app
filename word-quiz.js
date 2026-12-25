@@ -89,7 +89,8 @@ const legacyPrefix='wordQuizPrefs.v1:';
 const gradePrefix='wordQuizGrade.v1:';
 const japanesePrefix='japaneseQuiz.v1:';
 const isEnglishJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix)||key.startsWith(gradePrefix);
-const isJournalKey=key=>isEnglishJournalKey(key)||key.startsWith(japanesePrefix);
+const japaneseReviewPrefix='japaneseReview.v1:';
+const isJournalKey=key=>isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
 const keyEntry=(type,id)=>type==='grade'?gradePrefix+id:prefix+type+':'+id;
 const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
@@ -399,7 +400,43 @@ function japaneseClassificationLabel(explanation){
   const group=japaneseClassification(explanation);
   return group.register==='unclassified'?'':japaneseRegisterLabels[group.register]+(group.situation==='unclassified'?'':' · '+group.situation);
 }
+// Separate immutable events preserve compatibility with older Japanese quiz readers.
+const reviewTypes=['meaning','answers','explanation','other'];
+const reviewStates=['pending','reviewed','applied'];
+function japaneseReviews(settings){
+  const journal=records(settings,true), definitions=new Map(journal.definitions.map(d=>[d.id,d]));
+  const requests=[], updates=[], questions=[];
+  for(const [key,value] of Object.entries(settings)){
+    if(!key.startsWith(japaneseReviewPrefix))continue;
+    const [type,id,...rest]=key.slice(japaneseReviewPrefix.length).split(':');
+    if(rest.length||!goodId(id)||!value||!Number.isSafeInteger(value.at)||value.at<=0)throw Error('Invalid Japanese review event');
+    const fields=Object.keys(value).sort().join(',');
+    if(type==='request'&&fields==='at,memo,target,type'&&definitions.has(value.target)&&reviewTypes.includes(value.type)&&typeof value.memo==='string'&&value.memo.length<=1000){
+      requests.push({...value,id});
+    }else if(type==='status'&&fields==='at,request,status'&&goodId(value.request)&&reviewStates.slice(1).includes(value.status)){
+      updates.push({...value,id});
+    }else if(type==='question'&&fields==='answer,at,question,target'&&definitions.has(value.target)&&typeof value.question==='string'&&value.question.trim()&&value.question.length<=1000&&typeof value.answer==='string'&&value.answer.trim()&&value.answer.length<=12000){
+      questions.push({...value,id});
+    }else throw Error('Invalid Japanese review event');
+  }
+  const byId=new Map(requests.map(r=>[r.id,{...r,status:'pending'}]));
+  for(const update of updates){
+    const request=byId.get(update.request);
+    if(!request)throw Error('Incomplete Japanese review events');
+    if(reviewStates.indexOf(update.status)>reviewStates.indexOf(request.status))request.status=update.status;
+  }
+  return {requests:[...byId.values()].sort(eventOrder).reverse(),questions:questions.sort(eventOrder).reverse()};
+}
+function appendJapaneseReview(settings,type,value,id=crypto.randomUUID()){
+  if(!goodId(id))throw Error('Invalid Japanese review identity');
+  const key=japaneseReviewPrefix+type+':'+id;
+  if(Object.hasOwn(settings,key)&&JSON.stringify(settings[key])!==JSON.stringify(value))throw Error('Conflicting Japanese review event');
+  const next={...settings,[key]:value};
+  japaneseReviews(next);
+  return next;
+}
 const japanese={
+  reviews:japaneseReviews,appendReview:appendJapaneseReview,reviewTypes,reviewStates,
   classification:japaneseClassification,classifiedExplanation:classifiedJapaneseExplanation,matches:japaneseMatches,classificationLabel:japaneseClassificationLabel,
   records:settings=>records(settings,true),append:(settings,changes)=>append(settings,changes,true),
   define:defineJapanese,resolve:resolveJapanese,source:japaneseSource,grade:gradeJapanese,
@@ -407,7 +444,7 @@ const japanese={
   preferences,project,render,deduplicate:prompts=>deduplicate(prompts,normalizeJapanese),
   proposalKind:japaneseProposalKind,proposal:japaneseProposal,apply:applyJapanese,signature:japaneseSignature
 };
-function validateJournals(settings){records(settings);records(settings,true);}
+function validateJournals(settings){records(settings);japaneseReviews(settings);}
 const api={japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
