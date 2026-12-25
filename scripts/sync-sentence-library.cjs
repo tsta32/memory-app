@@ -72,6 +72,18 @@ function catalog(snapshot, forbidden = []) {
     return result;
   }).sort((a, b) => a.id.localeCompare(b.id));
   const result = { kind: 'memory-app-sentence-catalog', version: 1, cards };
+  const settings=JSON.parse(snapshot.srs_settings_v1||'{}');
+  const jp=require('../word-quiz').japanese;
+  const {requests}=jp.reviews(settings);
+  if(requests.length){
+    const {definitions,retired}=jp.records(settings);
+    const byId=new Map(definitions.map(entry=>[entry.id,entry]));
+    // Export only explicitly requested expression baselines and review metadata,
+    // never question/answer conversations, study attempts or unrelated settings.
+    result.japaneseReviewRequests=requests.map(({id,target,type,memo,at,status})=>({
+      id,target,type,memo,at,status,retired:retired.has(target),definition:byId.get(target)
+    }));
+  }
   const output = JSON.stringify(result, null, 2) + '\n';
   if (forbidden.some(secret => secret && output.includes(secret)) ||
       /(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/.test(output)) {
