@@ -60,3 +60,30 @@ test('explicit mixed-script readings do not erase meaningful register distinctio
  const entry=example(),prompt=jp.resolve(jp.source(entry),entry);
  assert.ok(jp.grade('はなしています',prompt));assert.ok(!jp.grade('はなしてる',prompt));
 });
+
+test('deferred review events merge without changing Japanese definitions or attempts',()=>{
+  const entry=example(),base=jp.apply({},proposal([entry])).settings;
+  const request={target:entry.id,type:'meaning',memo:'synthetic memo',at:2};
+  const rid=crypto.randomUUID(),left=jp.appendReview(base,'request',request,rid);
+  const right=jp.appendReview(base,'request',{...request,type:'answers',memo:''});
+  merge.verifyWordJournal(left,right);
+  const sync=merge.create(['srs_settings_v1']);
+  const wrap=settings=>({srs_settings_v1:JSON.stringify(settings)});
+  const union=JSON.parse(sync.mergeSnapshots(wrap(left),wrap(right),true,false).srs_settings_v1);
+  assert.equal(jp.reviews(union).requests.length,2);
+  const retry=JSON.parse(sync.mergeSnapshots(wrap(union),wrap(left),false,false).srs_settings_v1);
+  assert.deepEqual(jp.reviews(retry),jp.reviews(union));
+  assert.deepEqual(jp.reviews(JSON.parse(sync.compactSnapshots([{slot:0,data:wrap(left),revisions:{srs_settings_v1:[1,0]}},{slot:1,data:wrap(right),revisions:{srs_settings_v1:[2,0]}}]).srs_settings_v1)),jp.reviews(union));
+  assert.deepEqual(jp.records(union),jp.records(base));
+  const checked=jp.appendReview(union,'status',{request:rid,status:'reviewed',at:3});
+  const applied=jp.appendReview(checked,'status',{request:rid,status:'applied',at:4});
+  assert.equal(jp.reviews({...applied,...checked}).requests.find(r=>r.id===rid).status,'applied');
+  const question=jp.appendReview(applied,'question',{target:entry.id,question:'synthetic question',answer:'synthetic response',at:5});
+  assert.equal(jp.reviews(question).questions.length,1);
+  assert.deepEqual(jp.records(question),jp.records(base));
+  assert.throws(()=>jp.appendReview(base,'request',{...request,target:crypto.randomUUID()}));
+  assert.throws(()=>jp.appendReview(base,'request',{...request,memo:'x'.repeat(1001)}));
+  assert.throws(()=>jp.appendReview(base,'status',{request:rid,status:'reviewed',at:2}));
+  assert.throws(()=>merge.verifyWordJournal(left,jp.appendReview(base,'request',{...request,memo:'changed'},rid)),/Conflicting/);
+  assert.equal(jp.appendReview(left,'request',request,rid)['japaneseReview.v1:request:'+rid].memo,request.memo);
+});

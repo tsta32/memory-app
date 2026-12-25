@@ -35,6 +35,18 @@ assert.deepEqual(parsed.cards.find(card => card.id === 'id:number:1').history.ma
 for (const omitted of ['private-device-marker','private-wrong-answer','private-settings','private-note','dueAt','ngCount','stage']) {
   assert.equal(exported.output.includes(omitted),false);
 }
+const jp=require('../word-quiz').japanese;
+const entry=jp.define({ja:'電話する。',ko:'전화한다.',jaRange:[0,4],koRange:[0,4]});
+let reviewSettings=jp.append({},[['definition',entry.id,entry]]);
+reviewSettings=jp.appendReview(reviewSettings,'request',{target:entry.id,type:'meaning',memo:'synthetic memo',at:2});
+reviewSettings=jp.appendReview(reviewSettings,'question',{target:entry.id,question:'private question',answer:'private response',at:3});
+const reviewSnapshot={...snapshot,srs_settings_v1:JSON.stringify(reviewSettings)};
+const reviewExport=catalog(reviewSnapshot);
+assert.equal(JSON.parse(reviewExport.output).japaneseReviewRequests[0].memo,'synthetic memo');
+assert.equal(JSON.parse(reviewExport.output).japaneseReviewRequests[0].definition.id,entry.id);
+assert.equal(reviewExport.output.includes('private response'),false);
+assert.equal(reviewExport.output.includes('private question'),false);
+assert.throws(()=>catalog(reviewSnapshot,['synthetic memo']),/Possible credential/);
 const compact = overrides.compact(edited, 'synthetic-generation');
 const compactExport = catalog({ ...snapshot, srs_cards_v2: JSON.stringify(compact) });
 const compactHistory = JSON.parse(compactExport.output).cards.find(card => card.id === 'id:number:1').history;
