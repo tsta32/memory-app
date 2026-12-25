@@ -78,7 +78,7 @@ test.describe('service worker cache migration',()=>{
    await expect.poll(async()=>{try{return await page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.active);}catch{return false;}}).toBe(true);
    await expect.poll(async()=>{try{return await page.evaluate(async()=>await caches.keys());}catch{return ['srs-app-v72'];}}).not.toContain('srs-app-v72');
    await page.reload();await page.locator('#memory-sync-local').click();await expect(page.locator('#chapterSelectList')).toContainText('영어업무(일반)');
-   expect(await page.evaluate(async()=>await caches.keys())).toContain('srs-app-v129');
+   expect(await page.evaluate(async()=>await caches.keys())).toContain('srs-app-v130');
    expect(await page.evaluate(async()=>!!(await caches.match('./japanese-practice.js?v=3')))).toBe(false);
    expect(await page.evaluate(async()=>!!(await caches.match('./japanese-practice-bank.js?v=2')))).toBe(false);
    expect(await page.evaluate(async()=>!!(await caches.match('./word-quiz-ui.js?v=17')))).toBe(true);
