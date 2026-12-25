@@ -119,3 +119,33 @@ no pitch-accent or naturalness score is promised. The existing voice token,
 shared four-hour budget, timeout and fallback apply to both languages.
 Typed grading, review scheduling, and the sync schema remain unchanged.
 Activate only after the voice Worker is verified and approved for deployment.
+
+## Deferred AI correction requests and questions
+
+The all-expressions list and quiz offer AI correction requests (meaning,
+acceptable answers, explanation or other) with an optional memo. Saving
+only appends an immutable event in the existing srs_settings_v1 settings;
+it never invokes AI or changes the expression, grading or attempt history.
+Separate japaneseReview.v1: event keys keep older Japanese quiz readers
+compatible. New readers validate event identities and references during
+merge/restore. Independent device requests survive union; status advances
+monotonically from pending to reviewed to applied. The latter is available
+after the old expression is retired and the owner confirms actual application.
+The list includes retired baselines; direct editing uses the existing new-ID
+editor. No automatic approval or replacement is implied.
+
+The explicit Question button uses the existing AI Worker (not the correction
+request button). Only the chosen expression and submitted question are sent;
+no quiz answer is sent. Saving the response appends a private question event
+without a further AI call. History is tied to the original expression ID.
+No new credentials, services, polling, or snapshot entries are introduced.
+
+The existing private catalog exporter includes only review request metadata
+and the corresponding immutable Japanese definition in an optional
+japaneseReviewRequests field of the hash-verified catalog. It does not
+export question/answer conversations or attempt history. The existing
+credential filters and private destination check apply. Refresh the catalog
+before preparing approved edits and apply via the existing editor (new ID,
+retained history). Do not treat status as proof of proposal delivery.
+Update the actual private workflow's reviewed exporter pin and verify a
+fresh production receipt before declaring private export available.
