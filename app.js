@@ -1825,9 +1825,8 @@ var SVGNS='http://www.w3.org/2000/svg';
 function getCardRect(){var c=$('quizCard');return{w:c.clientWidth,h:c.clientHeight};}
 
 /* ─── BALLOON BURST ─── */
-function bloomEffect(onDone){
+function bloomEffect(onDone,svg=$('fxLayer')){
   var vw=window.innerWidth, vh=window.innerHeight;
-  var svg=$('fxLayer');
 
   var colors=[
     '#FF2DF7','#39FF14','#FFE600','#FF1744','#CCFF00',
@@ -1904,12 +1903,11 @@ function bloomEffect(onDone){
 
 
 /* ─── COMBO TEXT ─── */
-function showComboText(n){
+function showComboText(n,svg=$('fxLayer')){
   if(n<2)return;
   var colors=['#FF2DF7','#39FF14','#FFE600'];
   var color=colors[Math.min(n-2,colors.length-1)];
   var label=n+' COMBO'+(n>=3?'!!':'!');
-  var svg=$('fxLayer');
   var cx=window.innerWidth/2, cy=window.innerHeight*0.36;
   var t=document.createElementNS(SVGNS,'text');
   t.setAttribute('x',cx);t.setAttribute('y',cy);
@@ -1931,8 +1929,7 @@ function showComboText(n){
   requestAnimationFrame(step);
 }
 
-function bigText(label,color){
-  var svg=$('fxLayer');
+function bigText(label,color,svg=$('fxLayer')){
   var cx=window.innerWidth/2,cy=window.innerHeight/2;
   var t=document.createElementNS(SVGNS,'text');
   t.setAttribute('x',cx);t.setAttribute('y',cy);
@@ -1954,8 +1951,8 @@ function shakeScreen(){
   var card=$('quizCard'),fr=[0,-10,10,-8,8,-5,5,-2,2,0],i=0;
   function step(){if(i>=fr.length){card.style.transform='';return;}card.style.transform='translateX('+fr[i++]+'px)';setTimeout(step,35);}step();
 }
-function flashCP(color,big){
-  var card=$('quizCard');card.style.transition='none';
+function flashCP(color,big,card=$('quizCard')){
+  card.style.transition='none';
   card.style.boxShadow='0 0 0 '+(big?4:3)+'px '+color+' inset';
   card.style.transform='scale('+(big?1.04:1.02)+')';
   requestAnimationFrame(function(){
@@ -1963,6 +1960,17 @@ function flashCP(color,big){
     card.style.boxShadow='0 0 0 0px transparent inset';
     card.style.transform='scale(1)';
   });
+}
+
+// Both the sentence quiz and word/expression quiz share the exact same
+// chime and animations. A modal needs its own SVG in the browser top layer.
+function showCorrectFeedback({card=$('quizCard'),text=$('koreanText'),layer=$('fxLayer'),streak=0,retest=false,combo=true}={}){
+  text.style.color='var(--success)';
+  flashCP('var(--success)',true,card);
+  bigText('OK','#34A96E',layer);
+  if(!retest&&combo&&streak>=2)showComboText(Math.min(streak,3),layer);
+  playCorrectSound(!retest&&streak>=3);
+  if(!retest)bloomEffect(null,layer);
 }
 
 /* ---------- scheduling ---------- */
@@ -2490,7 +2498,7 @@ function finalizeCorrect(manual,voice){
       ?(currentRetestStage===1?'정답으로 변경했습니다. 다음에는 힌트 없이 다시 답해 주세요.':'정답으로 변경했습니다. 이 문제를 통과했습니다.')
       :(currentRetestStage===1?'실루엣 단계 정답입니다. 다음에는 힌트 없이 다시 답해 주세요.':'2단계 자동 정답입니다. 이 문제를 통과했습니다.');
     if(!manual){
-      $('koreanText').style.color='var(--success)';flashCP('var(--success)',true);bigText('OK','#34A96E');playCorrectSound(false);
+      showCorrectFeedback({retest:true});
       $('diffYour').style.display='none';$('diffAns').style.display='none';
     }
     $('markCorrectBtn').style.display='none';
@@ -2520,15 +2528,8 @@ function finalizeCorrect(manual,voice){
   if(sessionCompletedIds.indexOf(current.id)===-1) sessionCompletedIds.push(current.id);
   if(cls==='hard'){streak=0;retryQueue.push(current.id);}
   else streak++;
-  var big=streak>=3;
-  $('koreanText').style.color='var(--success)';
-  flashCP('var(--success)',true);
-  bigText('OK','#34A96E');
-  if(cls==='easy'&&streak>=2) showComboText(Math.min(streak,3));
-  playCorrectSound(big);
+  showCorrectFeedback({streak:streak,combo:cls==='easy'});
   updateStats();
-  // 풍선은 백그라운드에서 날리고, 즉시 다음 문제로 전환
-  bloomEffect(null); // onDone 없이 - 풍선은 그냥 날아감
   var token=++autoAdvanceToken;
   // 짧은 딜레이(150ms)만 주고 바로 다음 문제 - OK 텍스트 잠깐 보이는 정도
   setTimeout(function(){
@@ -2732,6 +2733,7 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
     grade:function(answer,reference){return deterministicGrade(reference.normalize('NFKC'),answer.normalize('NFKC'),settings.grammarOptions).pass;},
     schedule:function(card,verdict,time){return scheduledStudyState(card,verdict==='wrong'?'hard':'easy',false,time);},
     silhouette:buildAnswerSilhouette,
+    correctFeedback:function(streak,retest){showCorrectFeedback({card:$('wordQuizPrompt'),text:$('wordQuizKorean'),layer:$('wordQuizFxLayer'),streak:streak,retest:retest});},
     copy:copyQuizResults,
     blocked:function(){return quizIsActive()||quizModalOpen();},
     languageChanged:function(ja){setTab('tabQuiz');if(!ja)refreshUrgency();},
