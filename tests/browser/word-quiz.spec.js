@@ -661,3 +661,46 @@ for(const theme of ['light','dark']){
     await expect(page.locator('#wordQuizStatus')).toContainText('오답 재출제 · 2단계');
   });
 }
+
+for(const language of ['en','ja'])test('shared correct feedback fires once after the '+language+' verdict commits',async({page})=>{
+  await fixture(page);
+  if(language==='en')await importRange(page,'followed up','후속 조치를 했다');
+  else{
+    const jp=require('../../word-quiz').japanese;
+    const entry=jp.define({ja:'電話する。',ko:'전화한다.',jaRange:[0,4],koRange:[0,4]});
+    await page.evaluate(entry=>{
+      const settings=JSON.parse(localStorage.getItem('srs_settings_v1'));
+      localStorage.setItem('srs_settings_v1',JSON.stringify(MemoryWordQuiz.japanese.append(settings,[['definition',entry.id,entry]])));
+    },entry);
+    await page.locator('#studyJapanese').click();
+  }
+  await page.evaluate(()=>{
+    window.feedbackCalls=[];
+    const sound=window.playCorrectSound,balloons=window.bloomEffect;
+    window.playCorrectSound=function(big){
+      const layer=document.getElementById('wordQuizFxLayer');
+      window.feedbackCalls.push({kind:'sound',big,ok:!![...layer.querySelectorAll('text')].find(t=>t.textContent==='OK'),
+        inDialog:layer.parentElement.id==='wordQuizDialog'});
+      return sound(big);
+    };
+    window.bloomEffect=function(done,layer){
+      window.feedbackCalls.push({kind:'balloons',layer:layer?.id});
+      return balloons(done,layer);
+    };
+  });
+  await page.locator(language==='en'?'#startWordBtn':'#startJapanese').click();
+  await enterAnswer(page,language==='en'?'incorrect':'電話する');
+  await page.locator('#wordQuizCheck').click();
+  if(language==='en'){
+    await expect(page.locator('#wordQuizManual')).toBeVisible();
+    expect(await page.evaluate(()=>window.feedbackCalls)).toEqual([]);
+    await page.locator('#wordQuizManual').click();
+  }
+  await expect.poll(()=>page.evaluate(()=>window.feedbackCalls)).toEqual([
+    {kind:'sound',big:false,ok:true,inDialog:true},{kind:'balloons',layer:'wordQuizFxLayer'}
+  ]);
+  const after=await stored(page);
+  const events=Object.entries(after.settings).filter(([key])=>key.startsWith(language==='en'?'wordQuiz.v1:attempt:':'japaneseQuiz.v1:attempt:'));
+  expect(events).toHaveLength(1);expect(events[0][1].verdict).toBe(language==='en'?'manual':'correct');
+  if(language==='ja')await expect(page.locator('#wordQuizNext')).toBeVisible();
+});
