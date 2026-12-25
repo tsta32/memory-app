@@ -2680,6 +2680,15 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
         '\n원문 한국어 해석: '+prompt.ko.before+prompt.ko.target+prompt.ko.after;
       return [makeSentenceActionButton(id,'ask',context),makeSentenceActionButton(id,'history')];
     },
+    askJapanese:async function(entry,question,signal){
+      var context='일본어 원문: '+entry.ja+'\n한국어 뜻: '+entry.ko+'\n허용 정답: '+entry.answers.join(' / ')+'\n해설: '+entry.explanation;
+      var response=await openAICompatRequest(800,[{role:'user',content:context+'\n질문: '+question}],
+        '일본어 학습을 돕는 선생님입니다. 질문에 한국어로 명확하고 간결하게 답하세요.',signal);
+      var data=await response.json();
+      var answer=data.content?.[0]?.text;
+      if(typeof answer!=='string'||!answer.trim())throw Error('답변이 없습니다.');
+      return answer;
+    },
     shuffle:shuffleArray,
     priorityOptions:priorityOptions,
     reviewStatus:reviewStatus,
