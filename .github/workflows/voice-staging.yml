@@ -68,13 +68,13 @@ jobs:
           test "$(git ls-remote origin refs/heads/codex/voice-staging-deploy | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = e35217bc906619ee9b22a2637bd6248b61bc9acd
           test "$(git ls-remote origin refs/heads/feature/japanese-voice-answers | cut -f1)" = a86ebc3fd1c71671bc1fe4d48ead6981384d44d6
-      - name: Candidate-only hosted test, restore preview setting, then deploy verified voice version
+      - name: 0% version override test, then deploy verified voice version
         env:
           VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.VOICE_STAGING_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.VOICE_STAGING_CLOUDFLARE_TOKEN }}
         run: node workers/pronunciation/staging/release.cjs
-      - name: Restore temporary preview setting if necessary
+      - name: Restore original deployment if necessary
         if: always()
         env:
           VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}

@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {fixed,versionBody,verifyCandidate,historicalSafe,fixtureAudio,normalized,verifyLoggingDisabled}=require('./release.cjs');
+const {fixed,versionBody,verifyCandidate,historicalSafe,fixtureAudio,normalized,verifyLoggingDisabled,deploymentRows,sameDeployment,transition,rollbackOwned,versionHeaders,waitForRoute}=require('./release.cjs');
 const fs=require('node:fs');
 const {verifyCloudflare}=require('./prepare.cjs');
 const original='00000000-0000-0000-0000-000000000001';
@@ -72,4 +72,34 @@ test('Worker-level logging uses explicit legacy or modern disabled fields and re
   assert.throws(()=>verifyLoggingDisabled(off,{observability:{issues:{enabled:true}}}));
   assert.throws(()=>verifyLoggingDisabled(off,{observability:{enabled:true}}));
   assert.throws(()=>verifyLoggingDisabled(off,{observability:{logs:{destinations:['unexpected']}}}));
+});
+
+test('0% override keeps default traffic on the original, rolls back only run-owned deployments',async()=>{
+  const candidate='00000000-0000-0000-0000-000000000002',final='00000000-0000-0000-0000-000000000003',other='00000000-0000-0000-0000-000000000004';
+  let current=deploymentRows(original);const writes=[];
+  const api=async(route,method='GET',data)=>{
+    assert.equal(route,'/scripts/'+fixed.name+'/deployments');
+    if(method==='POST'){assert.equal(data.strategy,'percentage');writes.push(data.versions);current=data.versions;return {result:{}};}
+    return {result:{deployments:[{created_on:'2026-12-25T00:00:00Z',versions:current}]}};
+  };
+  const state={original,candidate,final};
+  const zero=deploymentRows(original,candidate);
+  assert.deepEqual(zero.map(x=>x.percentage),[100,0]);
+  await transition(api,current,zero);
+  assert.equal(versionHeaders(candidate)['Cloudflare-Workers-Version-Overrides'],fixed.name+'="'+candidate+'"');
+  assert.deepEqual(versionHeaders(),{});
+  await transition(api,zero,deploymentRows(original,final));
+  await rollbackOwned(api,state);assert.ok(sameDeployment(current,deploymentRows(original)));
+  await transition(api,current,deploymentRows(final));
+  await rollbackOwned(api,state);assert.ok(sameDeployment(current,deploymentRows(original)));
+  current=deploymentRows(other);const count=writes.length;
+  await assert.rejects(rollbackOwned(api,state));assert.equal(writes.length,count);
+  await assert.rejects(transition(api,deploymentRows(original),zero));assert.equal(writes.length,count);
+});
+test('read-only override probe checks the Japanese CORS marker before speech',async()=>{
+  const id='00000000-0000-0000-0000-000000000002';
+  await waitForRoute('https://fixture.invalid',{version:id,ja:true},async(url,opts)=>{
+    assert.equal(opts.method,'OPTIONS');assert.deepEqual(opts.headers,{Origin:fixed.origin,...versionHeaders(id)});
+    return {status:204,headers:new Headers({'access-control-allow-origin':fixed.origin,'access-control-allow-headers':'x-pronunciation-language'})};
+  });
 });

@@ -103,17 +103,49 @@ function makeClient(account,token,fetcher=fetch){
   };
 }
 const script='/scripts/'+fixed.name;
-async function active(api){
+// Cloudflare's documented 0%-traffic version override: no Version URLs required.
+// https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/
+function deploymentRows(original,candidate){
+  safe(validId(original)&&(!candidate||validId(candidate)&&candidate!==original),'Invalid deployment version IDs');
+  return [{version_id:original,percentage:100},...(candidate?[{version_id:candidate,percentage:0}]:[])];
+}
+function sameDeployment(a,b){
+  return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&
+    a.every(x=>b.some(y=>x.version_id===y.version_id&&x.percentage===y.percentage));
+}
+async function activeRows(api){
   const r=(await api(script+'/deployments')).result;
   const rows=r?.deployments??r?.items;
   safe(Array.isArray(rows)&&rows.length>0,'No deployment history');
   const dep=[...rows].sort((a,b)=>String(b.created_on).localeCompare(String(a.created_on)))[0];
-  safe(dep?.versions?.length===1&&dep.versions[0].percentage===100&&validId(dep.versions[0].version_id),'No single verified active version');
-  return dep.versions[0].version_id;
+  const v=dep?.versions;
+  safe(Array.isArray(v)&&v.length>=1&&v.length<=2&&v.every(x=>validId(x.version_id)&&[0,100].includes(x.percentage))&&
+    v.filter(x=>x.percentage===100).length===1&&new Set(v.map(x=>x.version_id)).size===v.length,'Unverified deployment percentages');
+  return v;
 }
-async function smoke(url,{ja,old=false}={}){
+async function transition(api,expected,next){
+  safe(sameDeployment(await activeRows(api),expected),'Concurrent deployment detected; no changes made');
+  await api(script+'/deployments','POST',{strategy:'percentage',versions:next});
+  safe(sameDeployment(await activeRows(api),next),'Deployment transition not verified');
+}
+function versionHeaders(version){
+  if(!version)return {};
+  safe(validId(version),'Invalid override version');
+  return {'Cloudflare-Workers-Version-Overrides':fixed.name+'="'+version+'"'};
+}
+async function waitForRoute(url,{version,ja},fetcher=fetch){
+  // Network propagation can briefly ignore an override. Retry only unauthenticated OPTIONS.
+  for(let attempt=0;attempt<8;attempt++){
+    const pre=await fetcher(url+'/assess',{method:'OPTIONS',headers:{Origin:fixed.origin,...versionHeaders(version)},redirect:'error',signal:AbortSignal.timeout(10000)});
+    const h=pre.headers.get('access-control-allow-headers')?.toLowerCase()??'';
+    if(pre.status===204&&pre.headers.get('access-control-allow-origin')===fixed.origin&&h.includes('x-pronunciation-language')===ja)return;
+    if(attempt<7)await new Promise(resolve=>setTimeout(resolve,1500));
+  }
+  throw Error('Version route did not propagate; no speech retry');
+}
+async function smoke(url,{ja,old=false,version}={}){
   const options={redirect:'error',signal:AbortSignal.timeout(15000)};
-  const req=(method,origin)=>fetch(url+'/assess',{...options,method,headers:{Origin:origin}});
+  const req=(method,origin)=>fetch(url+'/assess',{...options,method,headers:{Origin:origin,...versionHeaders(version)}});
   const pre=await req('OPTIONS',fixed.origin);
   safe(pre.status===204&&pre.headers.get('access-control-allow-origin')===fixed.origin,'Origin preflight failed');
   const headers=pre.headers.get('access-control-allow-headers')?.toLowerCase()??'';
@@ -131,9 +163,9 @@ function fixtureAudio(){
     safe(digest(f.wav)===expected[f.name]&&f.wav.length>=364&&f.wav.length<=128044,'Pinned fixture invalid');
   }
 }
-async function speechSmoke(url,token){
+async function speechSmoke(url,token,version){
   for(const f of fixtures){
-    const headers={Origin:fixed.origin,Authorization:'Bearer '+token,'Content-Type':'audio/wav','X-Pronunciation-Reference':encodeURIComponent(f.reference)};
+    const headers={Origin:fixed.origin,Authorization:'Bearer '+token,'Content-Type':'audio/wav','X-Pronunciation-Reference':encodeURIComponent(f.reference),...versionHeaders(version)};
     if(f.locale==='ja-JP')headers['X-Pronunciation-Language']='ja-JP';
     const response=await fetch(url+'/assess',{method:'POST',headers,body:f.wav,redirect:'error',signal:AbortSignal.timeout(25000)});
     const data=await response.json().catch(()=>null);
@@ -162,7 +194,9 @@ async function release(env=process.env){
   await checkLogging();
   console.log('Verified logging disabled and no log consumers');
   const versions='/workers/'+w.id+'/versions';
-  const originalId=await active(api);
+  const initial=await activeRows(api);
+  safe(initial.length===1&&initial[0].percentage===100,'Expected one original 100% version');
+  const originalId=initial[0].version_id;
   const getVersion=async id=>(await api(versions+'/'+id+'?include=modules')).result;
   const base=await getVersion(originalId);validateBase(base);
   console.log('Verified original deployment bindings, quota and compatibility');
@@ -170,15 +204,12 @@ async function release(env=process.env){
   safe(digest(code)===fixed.sha256,'Unexpected candidate source');
   fixtureAudio(env.RUNNER_TEMP);
   await smoke(live,{old:true});
-  const sub=(await api(script+'/subdomain')).result;
-  safe(sub.enabled===true&&typeof sub.previews_enabled==='boolean','Unverified existing route settings');
-  if(!sub.previews_enabled){
-    const history=await api(versions+'?per_page=100');
-    const all=history.result?.items??history.result;
-    safe(Array.isArray(all)&&all.length>0&&all.length<=40&&Number(history.result_info?.total_pages??1)===1,'Cannot verify retained versions before preview enablement');
-    for(const v of all){safe(validId(v.id),'Invalid retained version ID');safe(historicalSafe(await getVersion(v.id)),'Retained version not confirmed safe; no preview enabled');}
-  }
-  console.log('Verified live route and candidate preview safety before upload');
+  const verifyRouteSettings=async()=>{
+    const sub=(await api(script+'/subdomain')).result;
+    safe(sub.enabled===true&&sub.previews_enabled===false,'Expected live route on and Version URLs off; no settings changed');
+  };
+  await verifyRouteSettings();
+  console.log('Verified live route; Version URLs remain disabled');
   const temp=crypto.randomBytes(32).toString('hex'); // In-memory only, candidate-only digest.
   const upload=async testDigest=>{
     const version=(await api(versions,'POST',versionBody(base,code,testDigest))).result;
@@ -187,65 +218,65 @@ async function release(env=process.env){
     return version.id;
   };
   const candidate=await upload(digest(temp));
-  safe(await active(api)===originalId,'Active deployment changed during preparation');
-  let changed=false,finalId;
+  const state={original:originalId,candidate};
+  const marker=path.join(env.RUNNER_TEMP,'voice-deployment-restore');
+  const writeMarker=()=>fs.writeFileSync(marker,JSON.stringify(state),{mode:0o600});
+  // Always save recovery metadata before any production deployment mutation.
+  writeMarker();
   try{
-    if(!sub.previews_enabled){
-      // Write recovery marker BEFORE toggling; CI cleanup also executes if the main step fails.
-      fs.writeFileSync(path.join(env.RUNNER_TEMP,'voice-preview-restore'),originalId,{mode:0o600});
-      changed=true;
-      await api(script+'/subdomain','POST',{enabled:true,previews_enabled:true});
-      const now=(await api(script+'/subdomain')).result;
-      safe(now.enabled===true&&now.previews_enabled===true,'Version URL activation not verified');
-    }
-    const url='https://'+candidate.slice(0,8)+'-'+fixed.name+'.'+fixed.subdomain+'.workers.dev';
-    await smoke(url,{ja:true});
-    await speechSmoke(url,temp);
-    safe(await active(api)===originalId,'Active deployment changed before final upload');
-    finalId=await upload();
-    const finalUrl='https://'+finalId.slice(0,8)+'-'+fixed.name+'.'+fixed.subdomain+'.workers.dev';
-    await smoke(finalUrl,{ja:true});
-    // Test bearer must be rejected by final version: production credential inherited from original ID.
-    const rejected=await fetch(finalUrl+'/assess',{method:'POST',headers:{Origin:fixed.origin,Authorization:'Bearer '+temp},redirect:'error',signal:AbortSignal.timeout(15000)});
+    await transition(api,initial,deploymentRows(originalId,candidate));
+    await waitForRoute(live,{version:candidate,ja:true});
+    await smoke(live,{old:true}); // Default traffic still selects original.
+    await smoke(live,{ja:true,version:candidate});
+    await speechSmoke(live,temp,candidate); // Candidate secret proves an actual version override.
+    safe(sameDeployment(await activeRows(api),deploymentRows(originalId,candidate)),'Deployment changed before final upload');
+    state.final=await upload();
+    writeMarker();
+    await transition(api,deploymentRows(originalId,candidate),deploymentRows(originalId,state.final));
+    await waitForRoute(live,{version:state.final,ja:true});
+    await smoke(live,{old:true});
+    await smoke(live,{ja:true,version:state.final});
+    const rejected=await fetch(live+'/assess',{method:'POST',headers:{Origin:fixed.origin,Authorization:'Bearer '+temp,...versionHeaders(state.final)},redirect:'error',signal:AbortSignal.timeout(15000)});
     safe(rejected.status===401,'Candidate-only token escaped into final version');
-  }finally{
-    if(changed){
-      await api(script+'/subdomain','POST',{enabled:true,previews_enabled:false});
-      const restored=(await api(script+'/subdomain')).result;
-      safe(restored.enabled===true&&restored.previews_enabled===false,'Preview restore failed');
-      fs.rmSync(path.join(env.RUNNER_TEMP,'voice-preview-restore'),{force:true});
-    }
-  }
-  await checkLogging();
-  safe(finalId&&await active(api)===originalId,'Deployment changed before cutover');
-  // Only the exact verified source, original production bindings, no migrations.
-  const deploy=async version=>api(script+'/deployments','POST',{strategy:'percentage',versions:[{version_id:version,percentage:100}]});
-  try{
-    await deploy(finalId);
-    safe(await active(api)===finalId,'Final version not active');
+    await checkLogging();await verifyRouteSettings();
+    await transition(api,deploymentRows(originalId,state.final),deploymentRows(state.final));
+    await waitForRoute(live,{ja:true});
     await smoke(live,{ja:true});
-    console.log('Release verified. Previous version '+originalId+'; current version '+finalId);
+    await verifyRouteSettings();
+    fs.rmSync(marker,{force:true});
+    console.log('Release verified. Previous version '+originalId+'; current version '+state.final);
   }catch(error){
-    const actual=await active(api);
-    if(actual===finalId){await deploy(originalId);safe(await active(api)===originalId,'Rollback not verified');await smoke(live,{old:true});console.log('Original version restored');}
-    else if(actual!==originalId)throw Error('Concurrent deployment detected; manual recovery required');
+    // Restore only exact deployments owned by this run, never an unrelated change.
+    await rollbackOwned(api,state);
+    await waitForRoute(live,{ja:false});await smoke(live,{old:true});
+    fs.rmSync(marker,{force:true});
+    console.log('Original version restored; release did not complete');
     throw error;
   }
 }
+async function rollbackOwned(api,state){
+  safe(validId(state.original)&&validId(state.candidate)&&state.original!==state.candidate&&
+    (!state.final||validId(state.final)&&state.final!==state.original&&state.final!==state.candidate),'Invalid recovery state');
+  const original=deploymentRows(state.original);
+  const current=await activeRows(api);
+  if(sameDeployment(current,original))return;
+  const owned=[deploymentRows(state.original,state.candidate),...(state.final?[deploymentRows(state.original,state.final),deploymentRows(state.final)]:[])];
+  safe(owned.some(v=>sameDeployment(current,v)),'Concurrent deployment detected; manual recovery required');
+  await transition(api,current,original); // Never force a deployment.
+}
 async function restore(env=process.env){
-  const marker=path.join(env.RUNNER_TEMP,'voice-preview-restore');
+  const marker=path.join(env.RUNNER_TEMP,'voice-deployment-restore');
   if(!fs.existsSync(marker))return;
   verifyInvocation(env);safe(env.VOICE_STAGING_SUBDOMAIN===fixed.subdomain,'Wrong cleanup environment');
   const api=makeClient(env.CLOUDFLARE_ACCOUNT_ID,env.CLOUDFLARE_API_TOKEN);
-  const current=(await api(script+'/subdomain')).result;
-  safe(current.enabled===true,'Live route changed; manual recovery required');
-  if(current.previews_enabled)await api(script+'/subdomain','POST',{enabled:true,previews_enabled:false});
-  safe((await api(script+'/subdomain')).result.previews_enabled===false,'Preview cleanup failed');
+  const state=JSON.parse(fs.readFileSync(marker,'utf8'));
+  await rollbackOwned(api,state);
+  await waitForRoute(live,{ja:false});await smoke(live,{old:true});
   fs.rmSync(marker,{force:true});
-  console.log('Preview setting restored by cleanup');
+  console.log('Original deployment restored by cleanup');
 }
 if(require.main===module)(process.argv[2]==='restore'?restore():release()).catch(error=>{
   // Do not print stack, API responses, bindings, transcripts or credentials.
   console.error(error instanceof Error?error.message:'Unknown release error');process.exitCode=1;
 });
-module.exports={fixed,bindings,validateBase,versionBody,verifyCandidate,historicalSafe,fixtureAudio,normalized,verifyLoggingDisabled};
+module.exports={fixed,bindings,validateBase,versionBody,verifyCandidate,historicalSafe,fixtureAudio,normalized,verifyLoggingDisabled,deploymentRows,sameDeployment,transition,rollbackOwned,versionHeaders,waitForRoute};
