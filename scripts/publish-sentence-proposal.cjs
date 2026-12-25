@@ -5,6 +5,10 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { plan } = require('./plan-sentence-proposal.cjs');
+const { getSnapshot } = require('./sync-sentence-library.cjs');
+const { inspect } = require('../sync-integrity');
+const { key } = require('../card-overrides');
+const wordQuiz = require('../word-quiz');
 
 const endpoint = 'https://toeic-cloud-sync.tsta32.workers.dev/proposals/publish';
 
@@ -14,7 +18,7 @@ async function main() {
   if (process.env.GITHUB_REPOSITORY !== 'tsta32/memory-app-private' ||
       process.env.GITHUB_REF !== 'refs/heads/main' || !directory ||
       !/^[a-f0-9]{40}$/.test(revision || '') ||
-      !/^memory-library\/proposals-[0-9]+\.json$/.test(file || '') ||
+      !/^memory-library\/(?:proposals|word-quiz-ranges|word-quiz-grades|japanese-expressions)-[0-9]+(?:-[0-9]+)?\.json$/.test(file || '') ||
       !/^[0-9]+$/.test(runId || '') || !/^[A-Za-z0-9_-]{12,80}$/.test(code || '')) {
     throw Error('Invalid private workflow inputs');
   }
@@ -32,17 +36,45 @@ async function main() {
   const catalog = JSON.parse(raw);
   if (catalog.kind !== 'memory-app-sentence-catalog' || catalog.version !== 1 ||
       catalog.cards.length !== status.cardCount) throw Error('Unexpected catalog format');
-  const proposal = JSON.parse(execFileSync('git', ['show', revision + ':' + file], { cwd: directory, stdio: ['ignore','pipe','ignore'] }));
-  const results = plan(proposal, catalog.cards);
-  if (results.some(result => result.status.startsWith('blocked'))) throw Error('Proposal preflight is blocked');
-  if (results.every(result => result.status === 'already-applied')) {
-    console.log('All entries are already present in the verified Worker catalog.');
-    return;
+  let proposal = JSON.parse(execFileSync('git', ['show', revision + ':' + file], { cwd: directory, stdio: ['ignore','pipe','ignore'] }));
+  const grades=file.startsWith('memory-library/word-quiz-grades-');
+  const japanese=file.startsWith('memory-library/japanese-expressions-');
+  if (japanese || grades || file.startsWith('memory-library/word-quiz-ranges-')) {
+    proposal = japanese ? wordQuiz.japanese.proposal(proposal) : grades ? wordQuiz.gradeProposal(proposal,true) : wordQuiz.rangeProposal(proposal);
+    if (!grades&&!japanese) {
+      const catalogCards = new Map(catalog.cards.map(card => [card.id, card]));
+      for (const entry of proposal.entries) {
+        if (!await wordQuiz.resolve(catalogCards.get(entry.cardId), entry)) throw Error('Stale catalog range');
+      }
+    }
+    const snapshot = await getSnapshot(code);
+    const integrity = inspect(snapshot);
+    if (integrity.conflictCount !== 0 ||
+        createHash('sha256').update(integrity.canonical).digest('hex') !== status.snapshotSha256) {
+      throw Error('Worker snapshot changed after the catalog refresh');
+    }
+    const cards = new Map(JSON.parse(snapshot.srs_cards_v2).cards.map(card => [key(card), {...card, id:key(card)}]));
+    const settings=JSON.parse(snapshot.srs_settings_v1);
+    const result=japanese?wordQuiz.japanese.apply(settings,proposal):grades?await wordQuiz.applyGrades(settings,cards,proposal):await wordQuiz.applyRanges(settings,cards,proposal);
+    if (result.blocked) throw Error('Word proposal preflight is blocked');
+    if (!result.changed&&!result.added) {
+      console.log('All requested word changes are already present in the verified Worker profile.');
+      return;
+    }
+  } else {
+    const results = plan(proposal, catalog.cards);
+    if (results.some(result => result.status.startsWith('blocked'))) throw Error('Proposal preflight is blocked');
+    if (results.every(result => result.status === 'already-applied')) {
+      console.log('All entries are already present in the verified Worker catalog.');
+      return;
+    }
   }
+  const body=JSON.stringify({revision,proposal});
+  if(Buffer.byteLength(body)>32*1024)throw Error('Proposal too large');
   const response = await fetch(endpoint, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
     headers: { Authorization: 'Bearer ' + code, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ revision, proposal })
+    body
   });
   if (!response.ok) throw Error('Proposal inbox rejected the request (HTTP ' + response.status + ')');
   const result = await response.json();

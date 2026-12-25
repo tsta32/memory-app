@@ -1,45 +1,21 @@
 name: Voice staging
 on:
   push:
-    branches: [codex/voice-staging-prep, codex/voice-staging-deploy]
+    branches: [codex/voice-staging-deploy]
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: voice-staging-external
+  cancel-in-progress: false
 
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
-      - name: Verify staging gates and token generator
-        run: node --test tests/voice-staging.test.cjs
-      - name: Bundle both staging targets and validate the SQLite migration
-        run: |
-          node workers/pronunciation/staging/prepare.cjs build "$RUNNER_TEMP/voice-stage-check" fixture-account "$GITHUB_SHA"
-          npx --yes wrangler@4.171.0 deploy --dry-run --config "$RUNNER_TEMP/voice-stage-check/voice.json"
-          npx --yes wrangler@4.171.0 deploy --dry-run --config "$RUNNER_TEMP/voice-stage-check/pwa.json"
-
-  deploy:
-    if: github.repository == 'tsta32/memory-app' && github.event_name == 'push' && github.ref == 'refs/heads/codex/voice-staging-deploy'
-    needs: verify
-    environment: voice-staging
-    concurrency:
-      group: voice-staging-external
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      CLOUDFLARE_SEND_METRICS: 'false'
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,26 +24,66 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check pinned revision and latest main ancestry
+      - name: Reuse exact application CI and check deployment-only changes
         env:
-          VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: a86ebc3fd1c71671bc1fe4d48ead6981384d44d6
+          BASE: e35217bc906619ee9b22a2637bd6248b61bc9acd
         run: |
-          test "$VOICE_STAGING_SUBDOMAIN" = memory-app-voice-test || { echo "Expected VOICE_STAGING_SUBDOMAIN to be memory-app-voice-test"; exit 1; }
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = tsta32/memory-app
+          test "$GITHUB_REF" = refs/heads/codex/voice-staging-deploy
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/feature/japanese-voice-answers | cut -f1)" = "$SOURCE"
+          git merge-base --is-ancestor "$SOURCE" HEAD
+          git diff --name-only "$SOURCE" HEAD | while read -r file; do
+            case "$file" in
+              .github/workflows/voice-staging.yml|workers/pronunciation/staging/*|tests/voice-staging.test.cjs) ;;
+              *) echo "Unexpected application change: $file"; exit 1;;
+            esac
+          done
+          gh api repos/tsta32/memory-app/actions/runs/51685877750 | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .name=="Tests" and .status=="completed" and .conclusion=="success"' >/dev/null
+          node --check workers/pronunciation/staging/release.cjs
+      - name: Download licensed pronunciation fixtures and verify hashes
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 20 --user-agent 'MemoryAppVoiceVerification/1.0' https://upload.wikimedia.org/wikipedia/commons/d/db/Ja-konnichiwa.ogg -o "$RUNNER_TEMP/ja.ogg"
+          curl --fail --silent --show-error --max-time 20 --user-agent 'MemoryAppVoiceVerification/1.0' https://upload.wikimedia.org/wikipedia/commons/5/52/En-us-hello.ogg -o "$RUNNER_TEMP/en.ogg"
+          node --test workers/pronunciation/staging/release.test.cjs
+  deploy:
+    if: github.repository == 'tsta32/memory-app' && github.event_name == 'push' && github.ref == 'refs/heads/codex/voice-staging-deploy'
+    needs: verify
+    environment: voice-staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify exact protected revision and prepare short fixtures
+        run: |
+          set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/codex/voice-staging-deploy | cut -f1)" = "$GITHUB_SHA"
-          git fetch origin main
-          git merge-base --is-ancestor FETCH_HEAD HEAD
-          node workers/pronunciation/staging/prepare.cjs build "$RUNNER_TEMP/voice-stage" "$VOICE_STAGING_SUBDOMAIN" "$GITHUB_SHA"
-      - name: Verify the isolated Cloudflare account and deploy the two staging Workers
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = e35217bc906619ee9b22a2637bd6248b61bc9acd
+          test "$(git ls-remote origin refs/heads/feature/japanese-voice-answers | cut -f1)" = a86ebc3fd1c71671bc1fe4d48ead6981384d44d6
+          curl --fail --silent --show-error --max-time 20 --user-agent 'MemoryAppVoiceVerification/1.0' https://upload.wikimedia.org/wikipedia/commons/d/db/Ja-konnichiwa.ogg -o "$RUNNER_TEMP/ja.ogg"
+          curl --fail --silent --show-error --max-time 20 --user-agent 'MemoryAppVoiceVerification/1.0' https://upload.wikimedia.org/wikipedia/commons/5/52/En-us-hello.ogg -o "$RUNNER_TEMP/en.ogg"
+      - name: Candidate-only hosted test, restore preview setting, then deploy verified voice version
         env:
           VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.VOICE_STAGING_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.VOICE_STAGING_CLOUDFLARE_TOKEN }}
-        run: |
-          node workers/pronunciation/staging/prepare.cjs guard
-          npx --yes wrangler@4.171.0 deploy --config "$RUNNER_TEMP/voice-stage/voice.json" --keep-vars
-          npx --yes wrangler@4.171.0 deploy --config "$RUNNER_TEMP/voice-stage/pwa.json" --keep-vars
-      - name: Verify the exact staging build and unauthenticated rejection
+        run: node workers/pronunciation/staging/release.cjs
+      - name: Restore temporary preview setting if necessary
+        if: always()
         env:
           VOICE_STAGING_SUBDOMAIN: ${{ vars.VOICE_STAGING_SUBDOMAIN }}
-        run: node workers/pronunciation/staging/smoke.cjs
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.VOICE_STAGING_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.VOICE_STAGING_CLOUDFLARE_TOKEN }}
+        run: node workers/pronunciation/staging/release.cjs restore

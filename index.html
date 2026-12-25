@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-word-quiz="enabled">
+<html lang="ko" data-word-quiz="enabled" data-japanese-quiz="enabled">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -30,10 +30,11 @@ body{padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inse
 #app{max-width:480px;margin:0 auto;}
 h1,h2{font-weight:800;margin:0;}
 button{font-family:'Nunito',sans-serif;background:var(--surface);border:1.5px solid var(--border-strong);border-radius:var(--r-full);color:var(--text);font-size:14px;font-weight:700;padding:10px 16px;cursor:pointer;transition:all 0.15s;}
+button:focus-visible{outline:3px solid var(--text);outline-offset:3px;box-shadow:0 0 0 3px var(--surface);}
 button:active{transform:scale(0.96);}
 button:disabled{opacity:0.38;cursor:default;}
 button:disabled:active{transform:none;}
-input[type="text"],input[type="number"]{font-family:'Nunito',sans-serif;width:100%;height:44px;padding:0 16px;border-radius:var(--r-full);border:1.5px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:15px;font-weight:600;}
+input[type="text"],input[type="number"],#allWordsSearch{font-family:'Nunito',sans-serif;width:100%;height:44px;padding:0 16px;border-radius:var(--r-full);border:1.5px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:15px;font-weight:600;}
 input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42,157,143,0.15);}
 .card{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r-xl);padding:20px;box-shadow:0 2px 12px rgba(0,0,0,0.05);}
 .muted{color:var(--text-2);font-size:13px;font-weight:600;}
@@ -75,15 +76,24 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 .stat .val{font-size:22px;font-weight:800;margin-top:2px;}
 @media(max-width:420px){.stats-bar{gap:4px;}.stat{min-width:0;padding:8px 3px;}.stat .lbl{font-size:8px;letter-spacing:0;}#manualCorrectStat .lbl{font-size:7px;}}
 .badge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;padding:5px 14px;border-radius:var(--r-full);margin-bottom:12px;background:var(--accent-light);color:var(--accent-text);border:1.5px solid rgba(42,157,143,0.2);}
-#quizCard{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r-xl);padding:22px;box-shadow:0 4px 24px rgba(0,0,0,0.06);}
-#koreanText{font-size:20px;font-weight:700;line-height:1.6;margin-bottom:10px;min-height:58px;transition:color 0.15s;}
+html[data-study-language="ja"] #quizPane > :not(#japaneseQuizHome),
+html[data-study-language="ja"] #addPane > :not(#japaneseManagePane),
+html[data-study-language="ja"] #filterWordNotes,
+html[data-study-language="ja"] #wordGroupFilter,
+html[data-study-language="ja"] label[for="wordGroupFilter"],
+html[data-study-language="ja"] #wordGradeFilter option[value="work"]{display:none!important;}
+#quizCard,#wordQuizPrompt{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r-xl);padding:22px;box-shadow:0 4px 24px rgba(0,0,0,0.06);}
+#koreanText,#wordQuizKorean{font-size:20px;font-weight:700;line-height:1.6;margin-bottom:10px;min-height:58px;transition:color 0.15s;}
 #hintText{font-size:15px;font-family:ui-monospace,"SF Mono",monospace;letter-spacing:2px;margin-bottom:10px;display:none;color:var(--warning);}
 #hintLabel{font-size:11px;color:var(--text-3);margin-top:-4px;margin-bottom:10px;display:none;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;}
-#voiceControls{margin-bottom:12px;}
-#voiceStatus{margin:6px 0;}
-#voiceAudio{width:100%;max-width:320px;}
+#voiceControls,#word-voiceControls{margin-bottom:12px;}
+#voiceStatus,#word-voiceStatus{margin:6px 0;}
+#voiceAudio,#word-voiceAudio{width:100%;max-width:320px;}
+.voice-score-title{margin:12px 0 4px;font-size:16px;}
+.voice-score-word{padding:6px 0;border-top:1px solid var(--border);overflow-wrap:anywhere;}
+.voice-score-word small{display:block;color:var(--text-2);}
 .voice-low{color:var(--danger-text);font-weight:700;}
-#answerInput{border-radius:var(--r-full);margin-bottom:12px;}
+#answerInput,#wordQuizInput{border-radius:var(--r-full);margin-bottom:12px;}
 #diffPanel{display:none;margin-bottom:12px;padding:12px 16px;background:var(--surface-2);border-radius:var(--r-lg);border:1.5px solid var(--border);}
 #diffPanel .row{font-size:15px;font-family:ui-monospace,"SF Mono",monospace;margin-bottom:4px;}
 .diff-actions{display:flex;gap:8px;margin-top:10px;}
@@ -92,18 +102,43 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(42
 .action-row{display:flex;gap:8px;}
 .action-row button{flex:1;font-weight:800;font-size:16px;}
 .footer-hint{margin-top:10px;font-size:12px;color:var(--text-3);text-align:center;font-weight:700;}
-#checkBtn{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;font-size:16px;box-shadow:0 3px 12px rgba(42,157,143,0.28);}
+#checkBtn,#wordQuizCheck{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;font-size:16px;box-shadow:0 3px 12px rgba(42,157,143,0.28);}
 #startWordBtn{width:100%;margin-bottom:8px;padding:14px;border-color:var(--accent);background:var(--accent-light);color:#70e0d4;font-weight:800;}
 #wordQuizDialog{width:min(92vw,540px);max-height:88dvh;overflow:auto;color:var(--text);padding:18px;}
 #wordQuizDialog::backdrop{background:rgba(0,0,0,.48);}
 .word-quiz-highlight{color:#70e0d4;font-weight:800;}
-@media (prefers-color-scheme:light){
-  #wordQuizDialog{--surface:#fafafa;--surface-2:#fff;--text:#1e1c1a;--text-2:#3f3c39;--text-3:#555;--border:#d0d0d0;--border-strong:#888;}
-  #wordQuizDialog .word-quiz-highlight{color:#126a62;}
-}
 #wordQuizDialog textarea{box-sizing:border-box;width:100%;padding:8px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;}
-#wordQuizDialog button{margin:3px;}
-#wordQuizKorean,#wordQuizEnglish{font-size:1.1rem;overflow-wrap:anywhere;}
+#wordQuizDialog:not([data-mode="exam"]) button{margin:3px;}
+#wordQuizDialog:is([data-mode="exam"],[data-mode="practice"]){box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 24px) 16px max(24px,env(safe-area-inset-bottom));}
+#wordQuizDialog:is([data-mode="exam"],[data-mode="practice"]) :is(#wordQuizClose,#wordQuizTitle){color:var(--text);background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--r-full);padding:6px 10px;}
+#wordQuizSolved{margin-bottom:8px;}
+#wordQuizDialog:is([data-mode="exam"],[data-mode="practice"])::backdrop{background:var(--bg);}
+#wordQuizLayout{max-width:480px;margin:auto;}
+#wordQuizLayout .quiz-top[hidden]{display:none;}
+#wordQuizEnglish{margin:0 0 12px;font-size:16px;overflow-wrap:anywhere;}
+.word-quiz-blank{white-space:pre-wrap;}
+#wordQuizKorean{min-height:0;margin:0 0 10px;overflow-wrap:anywhere;}
+#wordQuizCheck,#wordQuizNext{width:100%;padding:12px;}
+#wordQuizReview{margin-top:10px;flex-wrap:wrap;}
+#wordQuizReview[hidden],#japaneseWordFilters[hidden]{display:none;}
+.quiz-done-title{font-size:18px;margin-bottom:4px;text-align:center;}
+.quiz-done-summary{margin-bottom:16px;text-align:center;}
+.quiz-done-list{display:flex;flex-direction:column;gap:8px;max-height:400px;overflow-y:auto;}
+.quiz-done-section{border-top:1px solid var(--border);padding-top:14px;margin-bottom:14px;}
+.quiz-done-caption{font-size:13px;font-weight:700;margin-bottom:8px;}
+.quiz-done-row{background:var(--surface-2);border:1.5px solid var(--border);border-radius:var(--r-md);padding:10px 12px;}
+.quiz-done-return{width:100%;font-weight:500;}
+#allWordsList{display:flex;flex-direction:column;gap:8px;max-height:520px;overflow-y:auto;}
+.word-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+.word-question-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;}
+#wordQuestionOverlay{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;}
+#wordQuestionOverlay::backdrop{background:transparent;}
+.word-source{display:block;margin:4px 0;overflow-wrap:anywhere;}
+.word-source span{display:block;}
+.word-priority{margin:4px 0;}
+#wordQuizStatus{margin:10px 0 0;}
+.word-quiz-count-accent{color:var(--info);}
+.word-quiz-count-remaining{color:var(--warning);}
 #startBtn{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;box-shadow:0 3px 12px rgba(42,157,143,0.22);}
 #practiceBtn{background:var(--surface-2);color:var(--text-2);border-color:var(--border-strong);}
 .ac-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;}
@@ -245,15 +280,32 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
       </div>
     </details>
 
+    <div id="studyLanguage" class="word-toolbar" hidden>
+      <button type="button" id="studyEnglish" class="sort-btn active" aria-pressed="true">영어</button>
+      <button type="button" id="studyJapanese" class="sort-btn" aria-pressed="false">일본어</button>
+    </div>
     <div class="main-tabs">
       <button class="main-tab active" id="tabQuiz">학습</button>
       <button class="main-tab" id="tabAllCards">전체 문장</button>
+      <button class="main-tab" id="tabAllWords" hidden>전체 단어</button>
       <button class="main-tab" id="tabAdd">카드 관리</button>
       <button class="main-tab" id="tabSettings">⚙ 설정</button>
     </div>
 
     <!-- QUIZ PANE -->
     <div class="pane active" id="quizPane">
+      <div id="japaneseQuizHome" class="card" hidden>
+        <label for="japaneseRegister">말투</label><select id="japaneseRegister"><option value="all">전체 말투</option><option value="polite">존댓말</option><option value="casual">반말</option><option value="unclassified">미분류</option></select>
+        <label for="japaneseSituation">상황</label><select id="japaneseSituation"><option value="all">전체 상황</option><option value="일상">일상</option><option value="데이트·인간관계">데이트·인간관계</option><option value="감정·뉘앙스">감정·뉘앙스</option><option value="직장">직장</option><option value="친구·농담">친구·농담</option><option value="돌발 상황">돌발 상황</option><option value="unclassified">미분류</option></select>
+        <label for="japanesePriority">학습 등급</label>
+        <select id="japanesePriority"><option value="auto">자동 · 필수 → 중요 (보조 제외)</option><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option><option value="all">전체 등급</option></select>
+        <label for="japaneseOrder">출제 순서</label>
+        <select id="japaneseOrder"><option value="added">추가순</option><option value="reverse">역순</option><option value="alpha">표현순</option><option value="random">랜덤</option></select>
+        <label for="japaneseCount">문제 수</label>
+        <input id="japaneseCount" type="number" min="1" max="200" value="20" inputmode="numeric">
+        <button type="button" id="startJapanese">표현시험 시작</button>
+        <button type="button" id="reviewJapanese" class="secondary">복습 시작</button>
+      </div>
       <div class="card" style="margin-bottom:12px;">
 
         <!-- 1. 출제 순서 -->
@@ -279,7 +331,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
         <div id="priorityProgress" class="hint-box" role="status" style="display:none;white-space:pre-line;"></div>
         <!-- 2. 시작 버튼 크게 -->
         <button id="startBtn" style="width:100%;font-weight:800;font-size:18px;padding:16px;margin-bottom:8px;">▶ 시작하기</button>
+        <label id="wordQuizGroupLabel" for="wordQuizGroup" hidden>단어시험 대상</label>
+        <select id="wordQuizGroup" hidden><option value="general">비업무단어 · 학습 등급 적용</option><option value="work">업무단어</option></select>
         <button type="button" id="startWordBtn" hidden>시작하기 (단어시험)</button>
+        <button type="button" id="startWordReviewBtn" class="secondary" hidden>복습 시작 (단어시험)</button>
         <button type="button" id="manageWordBtn" hidden>단어시험 출제 범위 관리</button>
         <button id="practiceBtn" style="width:100%;font-weight:700;margin-bottom:8px;font-size:13px;color:var(--text-2);padding:10px;">🎯 연습 모드 (스케줄 영향 없음)</button>
         <button id="bizStartBtn" style="width:100%;font-weight:700;margin-bottom:8px;font-size:13px;padding:10px;border-color:var(--warning);color:var(--warning);">💼 실전 테스트 (AI 평가)</button>
@@ -316,7 +371,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
             <p class="muted" id="ngFilterInfo" style="margin-top:-6px;min-height:14px;"></p>
             <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
               <input type="checkbox" id="bmFilterCheck" style="width:auto;height:auto;accent-color:var(--accent);" />
-              ★ 북마크된 문장만 출제
+              ★ 즐겨찾기한 카드만 출제
             </label>
           </div>
         </details>
@@ -324,6 +379,46 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     </div>
 
     <!-- ALL CARDS PANE -->
+    <div class="pane" id="allWordsPane">
+      <section class="card">
+        <div class="word-toolbar" id="wordSortOptions">
+          <strong>전체 <span id="allWordsCount">0</span>개</strong>
+          <button type="button" class="sort-btn active" data-sort="added" aria-pressed="true">추가순</button>
+          <button type="button" class="sort-btn" data-sort="wrong" aria-pressed="false">오답순</button>
+          <button type="button" class="sort-btn" data-sort="alpha" aria-pressed="false">알파벳순</button>
+          <button type="button" class="sort-btn" data-sort="random" aria-pressed="false">랜덤</button>
+          <button type="button" class="sort-btn" data-sort="recent" aria-pressed="false">최근 테스트순</button>
+          <button type="button" class="sort-btn" id="sortWordsReverse" aria-pressed="false" aria-label="역순">⇅</button>
+        </div>
+        <div class="word-toolbar">
+          <button type="button" class="sort-btn" id="filterWordFavorites" aria-pressed="false">★ 즐겨찾기</button>
+          <button type="button" class="sort-btn" id="filterWordNotes" aria-pressed="false">💬 질문 이력</button>
+        </div>
+        <div class="word-toolbar" id="wordDisplayOptions">
+          <button type="button" class="toggle-btn active" data-field="ko" aria-pressed="true">한국어 뜻</button>
+          <button type="button" class="toggle-btn active" data-field="en" aria-pressed="true">영어 표현</button>
+          <button type="button" class="toggle-btn active" data-field="sourceEn" aria-pressed="true">영어 원문</button>
+          <button type="button" class="toggle-btn active" data-field="sourceKo" aria-pressed="true">원문 한국어 해석</button>
+        </div>
+        <div class="word-toolbar">
+          <label for="wordGroupFilter">챕터</label>
+          <select id="wordGroupFilter"><option value="all">전체</option><option value="general">비업무단어</option><option value="work">업무단어</option></select>
+          <span id="japaneseWordFilters" class="word-toolbar" hidden><label for="japaneseWordRegister">말투</label><select id="japaneseWordRegister"><option value="all">전체 말투</option><option value="polite">존댓말</option><option value="casual">반말</option><option value="unclassified">미분류</option></select>
+        <label for="japaneseWordSituation">상황</label><select id="japaneseWordSituation"><option value="all">전체 상황</option><option value="일상">일상</option><option value="데이트·인간관계">데이트·인간관계</option><option value="감정·뉘앙스">감정·뉘앙스</option><option value="직장">직장</option><option value="친구·농담">친구·농담</option><option value="돌발 상황">돌발 상황</option><option value="unclassified">미분류</option></select></span>
+          <label for="wordGradeFilter">등급</label>
+          <select id="wordGradeFilter"><option value="all">전체</option><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option><option value="work">업무</option></select>
+        </div>
+        <div class="word-toolbar">
+          <button type="button" id="selectAllWords">전체선택</button>
+          <button type="button" id="deselectAllWords">선택 해제</button>
+          <button type="button" id="selectedWordQuiz" disabled>선택 카드 시험</button>
+        </div>
+        <input type="search" id="allWordsSearch" aria-label="단어 검색" placeholder="한국어 또는 영어로 검색">
+        <p id="allWordsStatus" class="muted" role="status"></p>
+        <div id="allWordsList"></div>
+      </section>
+    </div>
+
     <div class="pane" id="allCardsPane">
       <div class="card">
         <!-- 줄1: 제목 + 정렬 -->
@@ -365,6 +460,9 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 
     <!-- ADD CARD PANE -->
     <div class="pane" id="addPane">
+      <div id="japaneseManagePane" class="card" hidden>
+        <button type="button" id="manageJapanese">일본어 표현 추가·수정·삭제 / 가져오기</button>
+      </div>
       <div class="card" style="margin-bottom:12px;">
         <h2 style="font-size:15px;margin-bottom:14px;">카드 추가</h2>
         <div style="margin-bottom:12px;">
@@ -597,8 +695,8 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
   <!-- ===== DONE SCREEN ===== -->
   <div id="doneScreen" style="display:none;">
     <div class="card">
-      <h2 style="font-size:18px;margin-bottom:4px;text-align:center;">세션 완료</h2>
-      <p class="muted" id="doneSummary" style="margin-bottom:16px;text-align:center;"></p>
+      <h2 class="quiz-done-title">세션 완료</h2>
+      <p class="muted quiz-done-summary" id="doneSummary"></p>
       <div id="missedWrap" style="display:none;">
         <div style="font-size:13px;font-weight:700;margin-bottom:8px;border-top:1px solid var(--border);padding-top:14px;">이번에 힘들었던 문장</div>
         <div id="missedList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px;"></div>
@@ -615,9 +713,9 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
             <button type="button" id="doneEditToggleBtn" style="font-size:12px;padding:5px 12px;border-color:var(--accent);color:var(--accent-text);">✏️ 편집</button>
           </div>
         </div>
-        <div id="doneCardList" style="display:flex;flex-direction:column;gap:8px;max-height:400px;overflow-y:auto;"></div>
+        <div id="doneCardList" class="quiz-done-list"></div>
       </div>
-      <button id="restartBtn" style="width:100%;font-weight:500;">설정으로 돌아가기</button>
+      <button id="restartBtn" class="quiz-done-return">설정으로 돌아가기</button>
     </div>
   </div>
 
@@ -901,24 +999,50 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <div id="memToast" style="display:none;position:fixed;bottom:max(env(safe-area-inset-bottom),20px);left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.75);color:#fff;padding:10px 20px;border-radius:20px;font-size:14px;white-space:nowrap;z-index:400;pointer-events:none;"></div>
 
 <dialog class="card" id="wordQuizDialog" aria-labelledby="wordQuizTitle">
-  <h2 id="wordQuizTitle"></h2>
+  <div id="wordQuizLayout">
+  <div class="quiz-top">
+    <button type="button" class="cancel-link" id="wordQuizClose">닫기</button>
+    <h2 class="badge" id="wordQuizTitle"></h2>
+  </div>
   <section id="wordQuizExam" hidden>
-    <p id="wordQuizProgress"></p>
-    <p id="wordQuizTotals" class="muted"></p>
-    <div id="wordQuizPrompt" hidden>
+    <button type="button" id="wordQuizSolved">📋 푼 문제 보기</button>
+    <div class="stats-bar">
+      <div class="stat"><div class="lbl">정답 처리</div><div class="val" id="wordQuizProgress">0/0</div></div>
+      <div class="stat"><div class="lbl">연속 정답</div><div class="val word-quiz-count-accent" id="wordQuizStreak">0</div></div>
+      <div class="stat"><div class="lbl">수동판정정답</div><div class="val" id="wordQuizManualCount">0</div></div>
+      <div class="stat"><div class="lbl">미처리 남음</div><div class="val word-quiz-count-remaining" id="wordQuizRemaining">0</div></div>
+    </div>
+    <div class="card" id="wordQuizPrompt" hidden>
+      <p id="japanesePromptContext" class="muted" hidden></p>
       <p id="wordQuizKorean"></p>
       <p id="wordQuizEnglish" lang="en"></p>
-      <p id="wordQuizClue"></p>
-      <label for="wordQuizInput">빈칸 답변</label>
-      <input id="wordQuizInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p id="japaneseExplanation" class="muted" hidden></p>
+      <div class="word-question-actions" id="wordQuizQuestions"></div>
+      <input id="wordQuizInput" type="text" aria-label="빈칸 답변" placeholder="빈칸에 들어갈 영어를 입력하세요" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div id="wordQuizVoice"></div>
       <button type="button" id="wordQuizCheck">확인</button>
-      <div id="wordQuizReview" hidden>
+      <div class="action-row" id="wordQuizReview" hidden>
         <button type="button" id="wordQuizManual">수동 정답 처리</button>
         <button type="button" id="wordQuizWrong">오답 확정</button>
         <button type="button" id="wordQuizSkip" hidden>재출제 건너뛰기</button>
       </div>
       <button type="button" id="wordQuizNext" hidden>다음 문제</button>
     </div>
+  </section>
+  <section class="card" id="wordQuizDone" aria-labelledby="wordQuizDoneTitle" hidden>
+    <h2 class="quiz-done-title" id="wordQuizDoneTitle">세션 완료</h2>
+    <p class="muted quiz-done-summary" id="wordQuizDoneSummary"></p>
+    <div class="quiz-done-section" id="wordQuizDoneMissed" hidden>
+      <div class="quiz-done-caption">이번에 힘들었던 표현</div>
+      <div class="quiz-done-list" id="wordQuizDoneMissedList"></div>
+    </div>
+    <div class="quiz-done-section">
+      <div class="quiz-done-caption">이번 테스트 표현 (<span id="wordQuizDoneCount">0</span>개)</div>
+      <button type="button" id="wordQuizDoneCopy">📋 선택 복사</button>
+      <div class="quiz-done-list" id="wordQuizDoneList"></div>
+    </div>
+    <button type="button" id="wordQuizNextGroup" hidden>업무단어 시험 시작</button>
+    <button type="button" id="wordQuizDoneBack" class="quiz-done-return">설정으로 돌아가기</button>
   </section>
   <section id="wordQuizEditor" hidden>
     <label for="wordQuizSource">기존 문장</label>
@@ -927,14 +1051,28 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <textarea id="wordQuizSourceEn" lang="en" rows="2" readonly></textarea>
     <label for="wordQuizSourceKo">한국어 강조 범위 선택</label>
     <textarea id="wordQuizSourceKo" rows="2" readonly></textarea>
+    <div id="japaneseEditorFields" hidden>
+      <label for="japaneseEditorRegister">말투</label><select id="japaneseEditorRegister"><option value="polite">존댓말</option><option value="casual">반말</option><option value="unclassified">미분류</option></select>
+      <label for="japaneseEditorSituation">상황</label><select id="japaneseEditorSituation"><option value="일상">일상</option><option value="데이트·인간관계">데이트·인간관계</option><option value="감정·뉘앙스">감정·뉘앙스</option><option value="직장">직장</option><option value="친구·농담">친구·농담</option><option value="돌발 상황">돌발 상황</option><option value="unclassified">미분류</option></select>
+      <label for="japaneseAnswers">추가 허용 정답 (한 줄에 하나)</label>
+      <textarea id="japaneseAnswers" rows="3"></textarea>
+      <label for="japaneseEditorExplanation">표현 설명</label>
+      <textarea id="japaneseEditorExplanation" rows="2"></textarea>
+      <label for="japaneseEditorPriority">학습 등급</label>
+      <select id="japaneseEditorPriority"><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option></select>
+      <button type="button" id="japaneseDelete" hidden>삭제</button>
+      <button type="button" id="japaneseReset" class="secondary">현재 일본어 표현 전체 삭제</button>
+    </div>
     <button type="button" id="wordQuizSave">선택한 범위 추가</button>
     <ul id="wordQuizRanges"></ul>
-    <label for="wordQuizImport">비공개 출제 범위 가져오기</label>
+    <label for="wordQuizImport">비공개 출제 범위·단어 등급 가져오기</label>
     <input id="wordQuizImport" type="file" accept=".json,application/json">
   </section>
   <p id="wordQuizStatus" role="status"></p>
-  <button type="button" id="wordQuizClose">닫기</button>
+  </div>
 </dialog>
+
+<dialog id="wordQuestionOverlay" aria-label="단어 질문"></dialog>
 
 <script src="business-contexts.js?v=80"></script>
 <script src="business-priorities.js?v=80"></script>
@@ -947,10 +1085,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="word-quiz.js?v=2"></script>
-<script src="word-quiz-ui.js?v=2"></script>
-<script src="sync-merge.js?v=2"></script>
-<script src="voice-answer.js?v=6"></script>
-<script src="sync-bootstrap.js?v=99"></script>
+<script src="word-quiz.js?v=11"></script>
+<script src="word-quiz-ui.js?v=17"></script>
+<script src="sync-merge.js?v=4"></script>
+<script src="voice-answer.js?v=11"></script>
+<script src="sync-bootstrap.js?v=112"></script>
 </body>
 </html>

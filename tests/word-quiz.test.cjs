@@ -82,3 +82,134 @@ test('two device journals and a prior backup form a union with an idempotent ret
   assert.ok(Buffer.byteLength(JSON.stringify(many))>64*1024);
   assert.equal(records(combine(many,right)).attempts.length,1001);
 });
+
+test('punctuation edges stay visible for old and new ranges without changing the legacy UUID',async()=>{
+  const selection=ranges(card,'followed up.','후속 조치를 했다.');
+  const current=await define(card,selection);
+  const legacy={...current,...selection};
+  assert.equal(current.en[1],selection.en[1]-1);
+  assert.equal(current.ko[1],selection.ko[1]-1);
+  assert.deepEqual(await resolve(card,legacy),await resolve(card,current));
+  const prompt=await resolve(card,legacy);
+  assert.equal(prompt.en.target,'followed up');
+  assert.equal(prompt.en.after,'.');
+  assert.equal(prompt.ko.after,'.');
+  assert.equal(prompt.id,legacy.id);
+});
+
+test('remote range replacement retains old history and blocks stale definitions',async()=>{
+  const api=require('../word-quiz');
+  const source={id:'id:number:32',en:'Please follow up.',ko:'후속 조치를 해주세요.'};
+  const old=await api.define(source,{en:[7,16],ko:[0,5]});
+  const next=await api.define(source,{en:[0,6],ko:[7,11]});
+  const journal=api.append({volume:3},[['definition',old.id,old],['attempt',crypto.randomUUID(),
+    {target:old.id,at:1,verdict:'correct',retest:0}]]);
+  const proposal={kind:api.rangeProposalKind,version:1,entries:[{...next,replaces:old.id}]};
+  const sources=new Map([[source.id,source]]);
+  const result=await api.applyRanges(journal,sources,proposal);
+  assert.equal(result.added,1);
+  assert.equal(result.settings.volume,3);
+  assert.equal(api.records(result.settings).attempts[0].target,old.id);
+  assert.ok(api.records(result.settings).retired.has(old.id));
+  assert.equal((await api.applyRanges(result.settings,sources,proposal)).skipped,1);
+  const stale=new Map([[source.id,{...source,en:'Please follow up promptly.'}]]);
+  const blocked=await api.applyRanges(journal,stale,proposal);
+  assert.equal(blocked.blocked,1);
+  assert.equal(blocked.settings,journal);
+});
+
+test('word management merges offline with old preferences and replays scheduling alongside attempts',async()=>{
+  const api=require('../word-quiz');
+  const settings='srs_settings_v1';
+  const {create,verifyWordJournal}=require('../sync-merge');
+  const entry=await define(card,ranges(card,'identified','파악하고'));
+  const target=entry.id;
+  const base=api.append({volume:8},[['definition',target,entry]]);
+  const legacy='wordQuizPrefs.v1:'+crypto.randomUUID();
+  const left={...base,[legacy]:{target,at:1,field:'priority',value:'normal'}};
+  const favorite=crypto.randomUUID();
+  const right=api.append(base,[
+    ['manage',favorite,{target,at:2,field:'favorite',value:true}],
+    ['manage',crypto.randomUUID(),{target,at:10,field:'schedule',value:{stage:3,dueAt:50}}],
+    ['attempt',crypto.randomUUID(),{target,at:20,verdict:'correct',retest:0}]
+  ]);
+  const merge=create([settings]);
+  const combine=(a,b)=>JSON.parse(merge.mergeSnapshots(
+    {[settings]:JSON.stringify(a)},{[settings]:JSON.stringify(b)},true,false)[settings]);
+  const journal=combine(left,right);
+  const parsed=api.records(journal);
+  assert.deepEqual(api.records(combine(right,journal)),parsed);
+  assert.deepEqual(api.preferences(parsed.management).get(target),{priority:'supplementary',favorite:true});
+  const state=api.project(parsed.attempts,(prior,_,at)=>({stage:prior.stage+1,dueAt:at+100}),parsed.management).get(target);
+  assert.equal(state.stage,4);
+  assert.equal(state.dueAt,120);
+  assert.equal(state.correct,1);
+  assert.throws(()=>verifyWordJournal(left,{...left,[legacy]:{...left[legacy],value:'essential'}}),/Conflicting/);
+  const key='wordQuiz.v1:manage:'+favorite;
+  assert.throws(()=>combine(right,{...right,[key]:{...right[key],value:false}}),/Conflicting/);
+  assert.throws(()=>combine(left,{...base,[key]:{target:crypto.randomUUID(),at:2,field:'favorite',value:true}}),/Incomplete/);
+  assert.throws(()=>api.records({...base,[key]:{target,at:0,field:'favorite',value:true}}),/Invalid/);
+  assert.throws(()=>api.records({...base,[key]:{target,at:2,field:'schedule',value:{stage:10,dueAt:3}}}),/Invalid/);
+  assert.equal(api.records(api.append(journal,[['retire',target,true]])).management.length,3);
+});
+
+test('word grades use the selected range and preserve the strict legacy journal',async()=>{
+  const api=require('../word-quiz');
+  const source={id:'id:number:25',en:'Check the output voltage and follow up.',ko:'출력 전압을 확인하고 후속 조치를 하세요.'};
+  const tech=await api.define(source,ranges(source,'output voltage','출력 전압'));
+  const general=await api.define(source,ranges(source,'follow up','후속 조치를 하세요'));
+  const base=api.append({},[['definition',tech.id,tech],['definition',general.id,general],
+    ['manage',crypto.randomUUID(),{target:general.id,at:1,field:'priority',value:'essential'}]]);
+  const gradeEvent=crypto.randomUUID();
+  const work=api.append(base,[['grade',gradeEvent,{target:general.id,at:2,work:true}]]);
+  const legacyKeys=Object.keys(work).filter(key=>key.startsWith('wordQuiz.v1:')||key.startsWith('wordQuizPrefs.v1:'));
+  assert.deepEqual(Object.fromEntries(legacyKeys.map(key=>[key,work[key]])),base);
+  const techRange=await api.resolve(source,tech),generalRange=await api.resolve(source,general);
+  const grades=settings=>api.preferences(api.records(settings).management);
+  assert.equal(api.gradeFor(techRange,{priority:'supplementary'}),'work');
+  assert.equal(api.gradeFor(generalRange,grades(base).get(general.id)),'essential');
+  assert.equal(api.gradeFor(generalRange,grades(work).get(general.id)),'work');
+  const restored=api.append(work,[['grade',crypto.randomUUID(),{target:general.id,at:3,work:false}]]);
+  assert.equal(api.gradeFor(generalRange,grades(restored).get(general.id)),'essential');
+  const {verifyWordJournal}=require('../sync-merge');
+  assert.throws(()=>verifyWordJournal(work,{...work,['wordQuizGrade.v1:'+gradeEvent]:{
+    target:general.id,at:2,work:false}}),/Conflicting/);
+  assert.throws(()=>api.append(base,[['grade',crypto.randomUUID(),{target:crypto.randomUUID(),at:2,work:true}]]),/Incomplete/);
+});
+
+test('private grade batches apply atomically against source and preference baselines',async()=>{
+  const api=require('../word-quiz');
+  const entry=await define(card,ranges(card,'identified','파악하고'));
+  const settings=api.append({volume:4},[['definition',entry.id,entry],
+    ['manage',crypto.randomUUID(),{target:entry.id,at:1,field:'favorite',value:true}]]);
+  const cards=new Map([[card.id,card]]);
+  const row={id:entry.id,sourceSha256:entry.sourceSha256,grade:'supplementary',work:null,priority:null};
+  const file={kind:api.gradeProposalKind,version:1,entries:[row]};
+  const changes=await api.reviewGrades(settings,cards,file);
+  const updated=api.append(settings,changes);
+  assert.deepEqual(api.preferences(api.records(updated).management).get(entry.id),
+    {favorite:true,priority:'supplementary'});
+  assert.deepEqual(await api.reviewGrades(updated,cards,file),[]);
+  await assert.rejects(api.reviewGrades(updated,cards,{...file,entries:[{...row,grade:'essential'}]}),/Stale/);
+  await assert.rejects(api.reviewGrades(settings,new Map([[card.id,{...card,en:card.en+' Today.'}]]),file),/Stale/);
+  await assert.rejects(api.reviewGrades(settings,cards,{...file,entries:[row,row]}),/Invalid/);
+});
+
+test('automatic grades produce identical records across replicas and preserve later edits',async()=>{
+  const words=require('../word-quiz');
+  const target=await define(card,ranges(card,'identified','파악하고'));
+  const base=words.append({},[['definition',target.id,target]]);
+  const sources=new Map([[card.id,card]]);
+  const row={id:target.id,sourceSha256:target.sourceSha256,priority:null,work:null,grade:'work'};
+  const doc={kind:words.gradeProposalKind,version:1,at:10,entries:[row]};
+  const first=await words.applyGrades(base,sources,doc);
+  const second=await words.applyGrades(base,sources,doc);
+  assert.deepEqual(first,second);
+  assert.equal((await words.applyGrades(first.settings,sources,doc)).changed,false);
+  const override=words.append(first.settings,[['grade',crypto.randomUUID(),{target:target.id,at:11,work:false}]]);
+  assert.equal((await words.applyGrades(override,sources,doc)).blocked,1);
+  const conflict=words.append(base,[['manage',crypto.randomUUID(),{target:target.id,at:9,field:'priority',value:'essential'}]]);
+  assert.equal((await words.applyGrades(conflict,sources,doc)).blocked,1);
+  assert.equal((await words.applyGrades(base,new Map(),doc)).blocked,1);
+  assert.throws(()=>words.gradeProposal({...doc,entries:[row,row]},true),/Invalid/);
+});

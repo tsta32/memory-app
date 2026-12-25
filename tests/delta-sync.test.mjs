@@ -8,6 +8,7 @@ import Merge from '../sync-merge.js';
 import catalogExport from '../scripts/sync-sentence-library.cjs';
 import rollback from '../scripts/prepare-delta-rollback.cjs';
 import Proposal from '../sentence-proposal.js';
+import WordQuiz from '../word-quiz.js';
 import worker from '../workers/toeic-cloud-sync/worker.mjs';
 
 const keys=Integrity.keys;
@@ -21,7 +22,7 @@ function memoryKv(){
     values,
     async list({prefix,limit}){
       const names=[...values.keys()].filter(key=>key.startsWith(prefix)).sort();
-      return {list_complete:names.length<=limit,keys:names.slice(0,limit).map(name=>({name}))};
+      return {list_complete:names.length<=limit,keys:names.slice(0,limit).map(name=>({name,metadata:meta.get(name)}))};
     },
     async put(key,value,options){
       values.set(key,typeof value==='string'?encoder.encode(value):new Uint8Array(value));
@@ -189,6 +190,45 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
   assert.equal((await post('proposals/list',{...device,'X-Memory-Device':randomUUID()})).status,403);
   assert.deepEqual(await (await post('proposals/list',device)).json(),{batches:[digest]});
   const loaded=await (await post('proposals/read/'+digest,device)).json();
+  const wordCard={id:'id:number:2',en:'Synthetic card 2',ko:'시험 문장'};
+  const entry=await WordQuiz.define(wordCard,{en:[10,14],ko:[3,5]});
+  const wordBatch={revision,proposal:{kind:WordQuiz.rangeProposalKind,version:1,entries:[{...entry,discarded:'fixture'}]}};
+  const wordResponse=await post('proposals/publish',auth,JSON.stringify(wordBatch));
+  assert.equal(wordResponse.status,201);
+  const {id:wordDigest}=await wordResponse.json();
+  assert.deepEqual(await (await post('proposals/list',device)).json(),{batches:[digest]});
+  assert.deepEqual((await (await post('proposals/list?word-ranges=1',device)).json()).batches.sort(),[digest,wordDigest].sort());
+  const loadedWords=await (await post('proposals/read/'+wordDigest,device)).json();
+  assert.deepEqual(loadedWords.proposal.entries,[entry]);
+  const gradeRow={id:entry.id,sourceSha256:entry.sourceSha256,priority:null,work:null,grade:'work'};
+  const gradeProposal={kind:WordQuiz.gradeProposalKind,version:1,at:Date.now(),entries:[{...gradeRow,unrelated:'fixture'}]};
+  const gradeBody=JSON.stringify({revision,proposal:gradeProposal});
+  const gradeResponse=await post('proposals/publish',auth,gradeBody);
+  assert.equal(gradeResponse.status,201);
+  const {id:gradeDigest}=await gradeResponse.json();
+  assert.deepEqual(await (await post('proposals/publish',auth,gradeBody)).json(),{id:gradeDigest});
+  assert.equal((await post('proposals/read/'+gradeDigest,device)).status,404);
+  assert.equal((await post('proposals/list?word-ranges=1',device)).status,200);
+  assert.ok(!(await (await post('proposals/list?word-ranges=1',device)).json()).batches.includes(gradeDigest));
+  assert.ok((await (await post('proposals/list?word-ranges=1&word-grades=1',device)).json()).batches.includes(gradeDigest));
+  const grades=await (await post('proposals/read/'+gradeDigest+'?word-grades=1',device)).json();
+  assert.deepEqual(grades.proposal.entries,[gradeRow]);
+  assert.equal((await post('proposals/publish',auth,JSON.stringify({revision,proposal:{
+    ...gradeProposal,entries:[gradeRow,gradeRow]
+  }}))).status,400);
+
+  const jp=WordQuiz.japanese;
+  const jpEntry=jp.define({ja:'話しています。',ko:'이야기하고 있어요.',jaRange:[0,6],koRange:[0,8],answers:['話してます'],createdAt:1});
+  const jpBatch={revision,proposal:{kind:jp.proposalKind,version:1,entries:[jpEntry]}};
+  const jpResponse=await post('proposals/publish',auth,JSON.stringify(jpBatch));
+  assert.equal(jpResponse.status,201);
+  const {id:jpDigest}=await jpResponse.json();
+  assert.ok(!(await (await post('proposals/list?word-ranges=1&word-grades=1',device)).json()).batches.includes(jpDigest));
+  assert.ok((await (await post('proposals/list?japanese-expressions=1',device)).json()).batches.includes(jpDigest));
+  assert.equal((await post('proposals/read/'+jpDigest,device)).status,404);
+  const loadedJapanese=await (await post('proposals/read/'+jpDigest+'?japanese-expressions=1',device)).json();
+  assert.deepEqual(loadedJapanese,jpBatch);
+  assert.equal((await post('proposals/publish',auth,JSON.stringify({revision,proposal:{...jpBatch.proposal,entries:[{...jpEntry,jaRange:[-1,2]}]}}))).status,400);
   const transport=Delta.transport(endpoint,code,devices[0],keys,send);
   const get=async()=> (await post('compact',{},JSON.stringify({code,action:'get',device:devices[0]}))).json();
   async function attempt(writeAllowed){
@@ -206,7 +246,19 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
   await attempt(true);
   assert.equal((await kv.get(prefix+':slot:0','json')).sequence,1);
   assert.equal((await kv.get(prefix+':slot:1','json')).sequence,0);
+  const other=Delta.transport(endpoint,code,devices[1],keys,send);
+  const otherGet=async()=>other.resolve(await (await post('compact',{},JSON.stringify({code,action:'get',device:devices[1]}))).json());
+  const view=await otherGet();
+  const local=Merge.create(keys,Overrides).compactSnapshots(view.result.slots);
+  const sources=new Map([[wordCard.id,wordCard]]);
+  const words=await WordQuiz.applyRanges(JSON.parse(local.srs_settings_v1),sources,loadedWords.proposal);
+  assert.equal(words.added,1);
+  await other.write({slot:1,sequence:1,revisions:{srs_settings_v1:[2,1]},
+    data:{...local,srs_settings_v1:JSON.stringify(jp.apply(words.settings,loadedJapanese.proposal).settings)}},generation,view.sources.get(1),()=>true);
   const saved=await catalogExport.getSnapshot(code,send);
+  assert.deepEqual(WordQuiz.records(JSON.parse(saved.srs_settings_v1)).definitions,[entry]);
+  assert.deepEqual(jp.records(JSON.parse(saved.srs_settings_v1)).definitions,[jpEntry]);
+  assert.equal((await WordQuiz.applyRanges(JSON.parse(saved.srs_settings_v1),sources,loadedWords.proposal)).added,0);
   const cards=JSON.parse(saved.srs_cards_v2).cards;
   assert.equal(cards.length,5);
   assert.equal(cards[0].en,proposal.changes[0].after.en);

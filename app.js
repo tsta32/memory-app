@@ -46,12 +46,13 @@ var trends=[];  // [{date,result}]
 var apiKey='worker'; // AI는 Cloudflare Worker 경유
 
 // Cloudflare Worker를 통해 OpenAI를 호출합니다. API 키는 브라우저에 저장하지 않습니다.
-function openAICompatRequest(maxTokens, messages, systemPrompt){
+function openAICompatRequest(maxTokens, messages, systemPrompt, signal){
   var allMessages=[];
   if(systemPrompt) allMessages.push({role:'system',content:systemPrompt});
   allMessages=allMessages.concat(messages||[]);
   return fetch('https://lively-wave-a149.tsta32.workers.dev/',{
     method:'POST',
+    signal:signal,
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({messages:allMessages,max_tokens:maxTokens,model:'gpt-4o-mini'})
   }).then(function(response){
@@ -202,8 +203,10 @@ function answerTokens(s){
 function answerTokensWithoutContractionExpansion(s){
   return String(s||'').toLowerCase().replace(/[’‘`']/g,'').replace(/[.,!?;:"()[\]{}\-—–…]/g,' ').replace(/[^a-z0-9\s]/g,' ').trim().split(/\s+/).filter(Boolean);
 }
-function buildAnswerSilhouette(answer){
-  return String(answer||'').replace(/\p{P}/gu,'').replace(/\p{L}+/gu,function(word){
+function buildAnswerSilhouette(answer,maskAll=false){
+  var text=String(answer||'').replace(/\p{P}/gu,'');
+  if(maskAll)return text.normalize('NFC').replace(/\S/gu,'_');
+  return text.replace(/\p{L}+/gu,function(word){
     return word.length<2?word:word.charAt(0)+new Array(word.length).join('_');
   });
 }
@@ -469,6 +472,28 @@ function mergeRestoredSettings(backupRaw,currentRaw){
   merged.grammarOptions=normalizeGrammarOptions(Object.assign({},current.grammarOptions||{},backup.grammarOptions||{}));
   return JSON.stringify(merged);
 }
+function writeRestoredSnapshot(snapshot){
+  var changes=Object.entries(snapshot).map(function(entry){
+    var key=entry[0],before=localStorage.getItem(key),after=entry[1];
+    if(typeof after!=='string')throw Error('올바른 백업 저장 항목이 아닙니다.');
+    return {key:key,before:before,after:after,growth:after.length-(before===null?-key.length:before.length)};
+  }).filter(function(entry){return entry.before!==entry.after;});
+  changes.sort(function(a,b){return a.growth-b.growth;});
+  var growth=changes.reduce(function(total,entry){return total+entry.growth;},0);
+  if(growth>0&&growth*2+32768>window.MemoryStorageCapacity.local(localStorage).remaining){
+    throw Error('기기의 저장 공간이 부족합니다. 기존 기록은 보존됩니다.');
+  }
+  var written=[];
+  try{
+    changes.forEach(function(entry){localStorage.setItem(entry.key,entry.after);written.push(entry);});
+  }catch(error){
+    written.reverse().forEach(function(entry){
+      if(entry.before===null)localStorage.removeItem(entry.key);
+      else localStorage.setItem(entry.key,entry.before);
+    });
+    throw error;
+  }
+}
 function mergeErrorHistoryData(a,b){
   function recordsOf(value){
     if(!value)return [];
@@ -546,7 +571,10 @@ function loadAll(){
   try{var bs=localStorage.getItem(BIZ_SESSIONS_KEY);if(bs)bizSessions=JSON.parse(bs)||[];}catch(e){}
   try{var eh=localStorage.getItem(ERROR_HISTORY_KEY);if(eh){var ep=JSON.parse(eh);errorHistory=Array.isArray(ep)?ep:(ep&&Array.isArray(ep.records)?ep.records:[]);if(!Array.isArray(ep)&&(!ep||!Array.isArray(ep.records)))errorHistoryWritable=false;}}catch(e){errorHistoryWritable=false;}
 }
-function saveNotes(){try{localStorage.setItem(NOTES_KEY,JSON.stringify(notes));}catch(e){}}
+function saveNotes(){
+  try{localStorage.setItem(NOTES_KEY,JSON.stringify(notes));}catch(e){}
+  document.dispatchEvent(new Event('question-notes-changed'));
+}
 function saveTrends(){try{localStorage.setItem(TRENDS_KEY,JSON.stringify(trends));}catch(e){}}
 
 /* ---------- chapter helpers ---------- */
@@ -579,7 +607,7 @@ function reviewStatus(c){
 }
 
 /* ---------- tabs ---------- */
-var TABS=[{btn:'tabQuiz',pane:'quizPane'},{btn:'tabAllCards',pane:'allCardsPane'},{btn:'tabAdd',pane:'addPane'},{btn:'tabSettings',pane:'settingsPane'}];
+var TABS=[{btn:'tabQuiz',pane:'quizPane'},{btn:'tabAllCards',pane:'allCardsPane'},{btn:'tabAllWords',pane:'allWordsPane'},{btn:'tabAdd',pane:'addPane'},{btn:'tabSettings',pane:'settingsPane'}];
 function setTab(which){
   if(quizIsActive()&&which!=='tabQuiz')return;
   TABS.forEach(function(t){
@@ -596,6 +624,7 @@ TABS.forEach(function(t){on(t.btn,'click',function(){setTab(t.btn);});});
 
 /* ---------- urgency ---------- */
 function refreshUrgency(){
+  if(document.documentElement.dataset.studyLanguage==='ja'&&window.MemoryJapaneseQuizUI){window.MemoryJapaneseQuizUI.refreshUrgency();return;}
   var t=now();
   $('overdueCount').textContent=cards.filter(function(c){return c.dueAt<=t;}).length;
   $('dueSoonCount').textContent=cards.filter(function(c){return c.dueAt>t&&c.dueAt<=t+ONE_DAY;}).length;
@@ -985,33 +1014,35 @@ on('deselectAllBtn','click',function(){
 });
 
 /* ---------- schedule picker modal ---------- */
-var schedulingCard=null;
-function openScheduleModal(c){
+var schedulingCard=null,scheduleWord=null;
+function openScheduleModal(c,saveWord){
   schedulingCard=c;
-  $('scheduleModalKo').innerHTML=cardDetailsHTML(c);
-  // set current value
+  scheduleWord=saveWord;
+  if(saveWord)$('scheduleModalKo').textContent=c.ko+' · '+c.en;
+  else $('scheduleModalKo').innerHTML=cardDetailsHTML(c);
   var sel=$('scheduleSelect');
-  if(!c.everAnswered||c.stage===0){sel.value='15min';}
-  else{sel.value=String(c.stage);}
+  sel.value=!c.everAnswered||c.stage===0?'15min':String(c.stage);
+  if(saveWord&&c.stage===9&&c.dueAt>now()+STAGE_DAYS[8]*ONE_DAY)sel.value='none';
   $('scheduleModal').classList.add('show');
 }
-on('scheduleCancel','click',function(){$('scheduleModal').classList.remove('show');schedulingCard=null;});
+function closeScheduleModal(){
+  $('scheduleModal').classList.remove('show');schedulingCard=null;scheduleWord=null;
+}
+on('scheduleCancel','click',closeScheduleModal);
 on('scheduleConfirm','click',function(){
   if(!schedulingCard)return;
-  var val=$('scheduleSelect').value;
-  var c=schedulingCard;
-  if(val==='none'){
-    // push dueAt far into future so it never shows in normal sessions
-    c.dueAt=now()+365*10*ONE_DAY;c.everAnswered=true;c.stage=9;
-  } else if(val==='15min'){
-    c.stage=0;c.dueAt=now()+FIFTEEN_MIN;c.everAnswered=true;
-  } else {
-    var st=parseInt(val,10);
-    c.stage=st;c.everAnswered=true;
-    c.dueAt=now()+STAGE_DAYS[st-1]*ONE_DAY;
+  var val=$('scheduleSelect').value,time=now();
+  var stage=val==='none'?9:val==='15min'?0:Number(val);
+  var delay=val==='none'?3650*ONE_DAY:stage?STAGE_DAYS[stage-1]*ONE_DAY:FIFTEEN_MIN;
+  var state={stage:stage,dueAt:time+delay};
+  if(scheduleWord){
+    scheduleWord(state,time);
+    closeScheduleModal();
+    return;
   }
+  Object.assign(schedulingCard,state,{everAnswered:true});
   saveCards();
-  $('scheduleModal').classList.remove('show');schedulingCard=null;
+  closeScheduleModal();
   renderAllCards();refreshSetupInfo();
 });
 
@@ -2132,11 +2163,14 @@ on('doneCopyBtn','click',function(){
   var sel=allCards.filter(function(c){return doneCheckedIds[c.id];});
   if(!sel.length) sel=allCards; // 아무것도 선택 안 하면 전체 복사
   var text=sel.map(function(c){return c.ko+'\t'+c.en;}).join('\n');
-  var btn=$('doneCopyBtn'),orig=btn.textContent;
-  function onDone(){btn.textContent='✓ 복사됨 ('+sel.length+'개)';setTimeout(function(){btn.textContent=orig;},1800);}
-  if(navigator.clipboard){navigator.clipboard.writeText(text).then(onDone).catch(function(){});}
-  else{var ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;opacity:0;';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}document.body.removeChild(ta);onDone();}
+  copyQuizResults(text,$('doneCopyBtn'),sel.length,document.body);
 });
+function copyQuizResults(text,btn,count,container){
+  var orig=btn.textContent;
+  function onDone(){btn.textContent='✓ 복사됨 ('+count+'개)';setTimeout(function(){btn.textContent=orig;},1800);}
+  if(navigator.clipboard){navigator.clipboard.writeText(text).then(onDone).catch(function(){});}
+  else{var ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;opacity:0;';container.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}ta.remove();onDone();}
+}
 
 on('doneEditToggleBtn','click',function(){
   if(doneEditMode){
@@ -2463,7 +2497,9 @@ function finalizeCorrect(manual,voice){
     $('skipRetestBtn').style.display='none';
     $('nextBtn').textContent='다음 문제';$('nextBtn').style.display='block';$('diffPanel').style.display='block';
     $('footerHint').textContent='결과 확인 후 Enter 또는 다음 문제를 누르세요.';
-    retestCorrectWaiting=true;updateStats();setTimeout(function(){if(quizIsActive()&&!quizModalOpen()&&(pendingDiff||retestCorrectWaiting)&&document.activeElement!==$('skipRetestBtn')&&document.activeElement!==$('markCorrectBtn'))$('nextBtn').focus();},50);return;
+    retestCorrectWaiting=true;updateStats();
+    if(!quizModalOpen())$('nextBtn').focus();
+    return;
   }
   var firstPass=!currentIsRetry&&window.BusinessPriority&&window.BusinessPriority.business(current,chapters)&&!window.BusinessPriority.passed(current);
   if(firstPass)current.firstCorrectAt=now();
@@ -2512,7 +2548,7 @@ function showDiff(y,a){
     :'오답입니다. 답을 확인한 뒤 다음 문제로 이동하거나 정답으로 변경하세요.';
   $('markCorrectBtn').style.display=currentIsRetest?'none':'block';$('skipRetestBtn').style.display=currentIsRetest?'block':'none';$('nextBtn').textContent='다음 문제';
   $('diffPanel').style.display='block';$('checkBtn').style.display='none';$('nextBtn').style.display='block';$('answerInput').disabled=true;
-  setTimeout(function(){if(quizIsActive()&&!quizModalOpen()&&(pendingDiff||retestCorrectWaiting)&&document.activeElement!==$('skipRetestBtn')&&document.activeElement!==$('markCorrectBtn'))$('nextBtn').focus();},50);
+  if(!quizModalOpen())$('nextBtn').focus();
 }
 function advanceAfterRetestCorrect(){
   if(!currentIsRetest||!retestCorrectWaiting||!answerSettled)return;
@@ -2632,37 +2668,64 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
         return Object.assign({},card,{id:window.CardOverrides.key(card),sequence:card.id});
       });
     },
-    scope:function(card){var ids=Object.keys(selectedChapterIds).map(Number);
-      return (!ids.length||ids.includes(card.chapterId))&&matchesPriority(card,quizPriorityMode())&&(!quizBmOnly||card.bookmarked);
+    scope:function(card,work){var ids=Object.keys(selectedChapterIds).map(Number);
+      return (!ids.length||ids.includes(card.chapterId))&&(work||matchesPriority(card,quizPriorityMode()))&&(!quizBmOnly||card.bookmarked);
     },
-    select:function(pool){
-      var n=Math.max(1,chosenCount);
-      var minimum=$('ngFilterCheck').checked?parseInt($('ngFilterCount').value,10)||1:0;
+    hasNotes:function(card){return !!notes[card.sequence]?.length;},
+    questionButtons:function(prompt,source){
+      var id=source?.sequence??cards.find(function(c){return window.CardOverrides.key(c)===prompt.cardId;})?.id;
+      if(id==null)return [];
+      var context='영어 표현: '+prompt.en.target+'\n한국어 뜻: '+prompt.ko.target+
+        '\n영어 원문: '+prompt.en.before+prompt.en.target+prompt.en.after+
+        '\n원문 한국어 해석: '+prompt.ko.before+prompt.ko.target+prompt.ko.after;
+      return [makeSentenceActionButton(id,'ask',context),makeSentenceActionButton(id,'history')];
+    },
+    shuffle:shuffleArray,
+    priorityOptions:priorityOptions,
+    reviewStatus:reviewStatus,
+    openSchedule:openScheduleModal,
+    showSolved:function(rows){
+      $('testStatusContent').replaceChildren(...rows);
+      $('testStatusFailAll').hidden=true;
+      showQuestionOverlay('testStatusModal');
+    },
+    reviewDue:function(state){return !!state?.everAnswered&&state.dueAt<=now();},
+    select:function(pool,work,japanese){
+      var n=japanese?japanese.count:Math.max(1,chosenCount);
+      var minimum=!japanese&&$('ngFilterCheck').checked?parseInt($('ngFilterCount').value,10)||1:0;
       if(minimum)pool=pool.filter(function(card){return card.ngCount>=minimum&&card.dueAt<=now();});
       function order(items){
         items=items.slice();
-        if(quizOrder==='reverse')return items.sort(function(a,b){return b.sequence-a.sequence;});
-        if(quizOrder==='alpha')return items.sort(function(a,b){return a.en.localeCompare(b.en);});
-        if(quizOrder==='random')shuffleArray(items);
+        var orderMode=japanese?japanese.order:quizOrder;
+        if(orderMode==='reverse')return items.sort(function(a,b){return b.sequence-a.sequence;});
+        if(orderMode==='alpha')return items.sort(function(a,b){return a.en.localeCompare(b.en);});
+        if(orderMode==='random')shuffleArray(items);
         return items;
       }
-      var taken=[], plan=quizPriorityMode()==='auto'?window.BusinessPriority.plan(pool,chapters,now()):null;
+      var taken=[], plan=!japanese&&!work&&quizPriorityMode()==='auto'?window.BusinessPriority.plan(pool,chapters,now()):null;
       if(plan){
         plan.tiers.forEach(function(tier){taken=taken.concat(tier.review?tier.cards:order(tier.cards));});
         pool=plan.legacy;
       }
       var due=pool.filter(function(card){return card.everAnswered&&card.dueAt<=now();}).sort(function(a,b){return a.dueAt-b.dueAt;});
       var fresh=order(pool.filter(function(card){return !card.everAnswered;}));
+      if(japanese&&japanese.priority==='auto'){
+        var rank=function(card){return card.priority==='essential'?0:1;};
+        due.sort(function(a,b){return rank(a)-rank(b)||a.dueAt-b.dueAt;});
+        fresh.sort(function(a,b){return rank(a)-rank(b);});
+      }
       var ratio=Math.max(1,settings.newCardRatio||5);
       for(var slot=1;taken.length<n&&(due.length||fresh.length);slot++){
         taken.push(slot%ratio===0&&fresh.length?fresh.shift():due.shift()||fresh.shift());
       }
       return taken.slice(0,n);
     },
-    grade:function(answer,reference){return deterministicGrade(reference,answer,settings.grammarOptions).pass;},
+    grade:function(answer,reference){return deterministicGrade(reference.normalize('NFKC'),answer.normalize('NFKC'),settings.grammarOptions).pass;},
     schedule:function(card,verdict,time){return scheduledStudyState(card,verdict==='wrong'?'hard':'easy',false,time);},
     silhouette:buildAnswerSilhouette,
+    copy:copyQuizResults,
     blocked:function(){return quizIsActive()||quizModalOpen();},
+    languageChanged:function(ja){setTab('tabQuiz');if(!ja)refreshUrgency();},
     close:function(){if(window.memorySyncFlush)window.memorySyncFlush();}
   });
 }
@@ -2677,7 +2740,11 @@ on('failAllBtn','click',function(){
   renderTestStatusModal();
   $('testStatusModal').classList.add('show');
 });
-on('testStatusClose','click',function(){$('testStatusModal').classList.remove('show');});
+function closeTestStatusModal(){
+  closeQuestionOverlay('testStatusModal');
+  $('testStatusFailAll').hidden=false;
+}
+on('testStatusClose','click',closeTestStatusModal);
 
 function renderTestStatusModal(){
   var cont=$('testStatusContent');cont.innerHTML='';
@@ -2940,7 +3007,7 @@ $('restoreFile').addEventListener('change',function(e){
         });
         var merged=window.MemorySyncMerge.create(window.SyncIntegrity.keys,window.CardOverrides)
           .mergeSnapshots(live,saved,true,false);
-        Object.keys(merged).forEach(function(key){if(live[key]!==merged[key])localStorage.setItem(key,merged[key]);});
+        writeRestoredSnapshot(merged);
         var restored=await window.memorySyncFlush();
         $('backupStatus').textContent=restored.ok?'✓ 카드와 오답 보관소 복원 완료':'기기 복원 완료 · 클라우드에 저장 대기 중';
         if(restored.ok&&!quizIsActive())window.location.reload();
@@ -2952,16 +3019,18 @@ $('restoreFile').addEventListener('change',function(e){
       if(Object.hasOwn(data,'errorLibrary'))await window.MemoryErrorLibrary.restore(data.errorLibrary);
       if(quizIsActive())return;
       var restoredSettings=data.settings?(mergeRestoredSettings(data.settings,localStorage.getItem(SETTINGS_KEY))||data.settings):null;
-      if(data.cards)    localStorage.setItem(CARDS_KEY,    data.cards);
-      if(data.chapters) localStorage.setItem(CHAPTERS_KEY, data.chapters);
-      if(restoredSettings) localStorage.setItem(SETTINGS_KEY,restoredSettings);
-      if(data.notes)    localStorage.setItem(NOTES_KEY,    data.notes);
-      if(data.trends)   localStorage.setItem(TRENDS_KEY,   data.trends);
-      if(data.bizSessions) localStorage.setItem(BIZ_SESSIONS_KEY,data.bizSessions);
+      var restoredSnapshot={[CARDS_KEY]:data.cards};
+      if(data.chapters)restoredSnapshot[CHAPTERS_KEY]=data.chapters;
+      if(restoredSettings)restoredSnapshot[SETTINGS_KEY]=restoredSettings;
+      if(data.notes)restoredSnapshot[NOTES_KEY]=data.notes;
+      if(data.trends)restoredSnapshot[TRENDS_KEY]=data.trends;
+      if(data.bizSessions)restoredSnapshot[BIZ_SESSIONS_KEY]=data.bizSessions;
       if(data.errorHistory&&errorHistoryWritable){
         var mergedHistory=mergeErrorHistoryData(localStorage.getItem(ERROR_HISTORY_KEY),data.errorHistory);
-        if(mergedHistory){localStorage.setItem(ERROR_HISTORY_KEY,mergedHistory);try{var restoredHistory=JSON.parse(mergedHistory);errorHistory=restoredHistory.records||[];}catch(e){}}
+        if(mergedHistory)restoredSnapshot[ERROR_HISTORY_KEY]=mergedHistory;
       }
+      writeRestoredSnapshot(restoredSnapshot);
+      if(mergedHistory){try{errorHistory=JSON.parse(mergedHistory).records||[];}catch(e){}}
       localStorage.removeItem(APIKEY_KEY);
       
 $('backupStatus').textContent='バックアップデータを保存しています...';
@@ -3018,21 +3087,48 @@ var QUICK_PROMPTS=[
 var lastAskCardId=null;
 var askContextOverride=null;
 var askConversation=[]; // [{role:'user',content:''},{role:'assistant',content:''}]
+var askSessionId=0;
 var askSavedCount=0;    // 이미 저장한 턴 수 (갱신 저장용)
+
+function showQuestionOverlay(id){
+  var overlay=$(id),host=$('wordQuestionOverlay');
+  // A modal dialog makes the rest of the document inert, including body overlays.
+  if($('wordQuizDialog').open&&!host.open){
+    host.setAttribute('aria-label',id==='askModal'?'질문하기':id==='notesModal'?'질문 이력':'푼 문제 보기');
+    host.appendChild(overlay);
+    overlay.classList.add('show');
+    host.showModal();
+  }else overlay.classList.add('show');
+}
+function closeQuestionOverlay(id){
+  var overlay=$(id),host=$('wordQuestionOverlay');
+  overlay.classList.remove('show');
+  if(overlay.parentElement===host){
+    host.close();
+    document.body.appendChild(overlay);
+  }
+}
+on('wordQuestionOverlay','cancel',function(event){
+  event.preventDefault();
+  if($('askModal').parentElement===event.currentTarget)closeAskModal();
+  else if($('notesModal').parentElement===event.currentTarget)closeQuestionOverlay('notesModal');
+  else closeTestStatusModal();
+});
 
 function openAskModal(cardId,sentenceOverride){
   if(!canInspectCard(cardId))return;
   var c=sentenceOverride?{ko:String(sentenceOverride),en:String(sentenceOverride)}:findCard(cardId);if(!c)return;
   if(!apiKey){alert('AI 질문을 사용할 수 없습니다. 연결 설정을 확인해주세요.');return;}
+  askSessionId=Math.max(Date.now(),askSessionId+1);
   askTargetCardId=cardId||null;
   askContextOverride=sentenceOverride?String(sentenceOverride):null;
   askConversation=[];
   askSavedCount=0;
-  $('askCardPreview').innerHTML=sentenceOverride?'<strong>'+esc(sentenceOverride)+'</strong>':cardDetailsHTML(c);
+  $('askCardPreview').innerHTML=sentenceOverride?'<strong style="white-space:pre-line;">'+esc(sentenceOverride)+'</strong>':cardDetailsHTML(c);
   $('askInput').value='';
   $('askAnswer').style.display='none';$('askAnswer').innerHTML='';
   $('askLoading').style.display='none';
-  $('askSaveBtn').style.display='none';
+  $('askSaveBtn').style.display='none';$('askSaveBtn').disabled=false;
   $('askSendBtn').style.display='block';$('askSendBtn').disabled=false;
   $('askSendBtn').textContent='질문하기';
   var qb=$('askQuickBtns');qb.innerHTML='';
@@ -3043,8 +3139,8 @@ function openAskModal(cardId,sentenceOverride){
     btn.addEventListener('click',function(){$('askInput').value=p;$('askInput').focus();});
     qb.appendChild(btn);
   });
-  $('askModal').classList.add('show');
-  setTimeout(function(){$('askInput').focus();},100);
+  showQuestionOverlay('askModal');
+  $('askInput').focus();
 }
 
 function appendAskableText(container,label,text,bodyStyle,cardId,action){
@@ -3102,7 +3198,7 @@ function renderConversation(){
 }
 
 function closeAskModal(){
-  $('askModal').classList.remove('show');
+  closeQuestionOverlay('askModal');
   askTargetCardId=null;askContextOverride=null;askConversation=[];askSavedCount=0;
 }
 on('askModalClose','click',closeAskModal);
@@ -3111,6 +3207,7 @@ on('askModalClose2','click',closeAskModal);
 on('askSendBtn','click',function(){
   var q=$('askInput').value.trim();
   if(!q)return;
+  var session=askSessionId;
   var c=askContextOverride?null:findCard(askTargetCardId);if(!c&&!askContextOverride)return;
   $('askLoading').style.display='block';
   $('askSendBtn').disabled=true;
@@ -3123,6 +3220,7 @@ on('askSendBtn','click',function(){
   msgs.push({role:'user',content:q});
 
   openAICompatRequest(800, msgs, systemPrompt).then(function(r){return r.json();}).then(function(data){
+    if(session!==askSessionId||!$('askModal').classList.contains('show'))return;
     $('askLoading').style.display='none';
     $('askSendBtn').disabled=false;
     if(data.error){
@@ -3141,8 +3239,9 @@ on('askSendBtn','click',function(){
     $('askSaveBtn').style.display=askTargetCardId?'block':'none';
     $('askSaveBtn').textContent=askSavedCount>0?'💾 저장 갱신':'💾 저장';
     $('askSendBtn').textContent='추가 질문하기';
-    setTimeout(function(){$('askInput').focus();},100);
+    $('askInput').focus();
   }).catch(function(err){
+    if(session!==askSessionId||!$('askModal').classList.contains('show'))return;
     $('askLoading').style.display='none';$('askSendBtn').disabled=false;
     var errDiv=document.createElement('div');
     errDiv.style.cssText='color:var(--danger);font-size:13px;padding:8px;';
@@ -3154,52 +3253,47 @@ on('askSendBtn','click',function(){
 on('askSaveBtn','click',function(){
   if(!askConversation.length||!askTargetCardId)return;
   var c=findCard(askTargetCardId);if(!c)return;
+  var session=askSessionId,turns=askConversation.length/2;
   $('askSaveBtn').disabled=true;$('askSaveBtn').textContent='저장 중...';
 
   // 전체 대화를 하나의 텍스트로
   var fullText=askConversation.map(function(m){return(m.role==='user'?'Q: ':'A: ')+m.content;}).join('\n\n');
   var firstQ=askConversation[0]?askConversation[0].content:'';
-  var lastA=askConversation.filter(function(m){return m.role==='assistant';}).slice(-1)[0];
-  lastA=lastA?lastA.content:'';
 
   var summaryPrompt='다음 대화를 원인-질문요약-결론 세 가지로 각각 한 문장씩 한국어로 요약해줘. JSON 형식으로만: {"cause":"...","question":"...","conclusion":"..."}';
   openAICompatRequest(300, [{role:'user',content:summaryPrompt+'\n\n'+fullText}], null).then(function(r){return r.json();}).then(function(data){
     var raw=(data.content&&data.content[0]&&data.content[0].text)||'{}';
     var summary={cause:'',question:firstQ.length>30?firstQ.substring(0,30)+'...':firstQ,conclusion:''};
     try{var p=JSON.parse(raw.replace(/```json|```/g,'').trim());if(p)summary=p;}catch(e){}
-    saveNoteEntry(c,firstQ,fullText,summary);
+    saveNoteEntry(c,firstQ,fullText,summary,session,turns);
   }).catch(function(){
     var summary={cause:'',question:firstQ.length>30?firstQ.substring(0,30)+'...':firstQ,conclusion:''};
-    saveNoteEntry(c,firstQ,fullText,summary);
+    saveNoteEntry(c,firstQ,fullText,summary,session,turns);
   });
 });
 
-function saveNoteEntry(c,firstQ,fullText,summary){
+function saveNoteEntry(c,firstQ,fullText,summary,session,turns){
   var date=new Date().toLocaleDateString('ko-KR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
   // 같은 세션의 이전 저장이 있으면 갱신, 없으면 새로 추가
-  if(!notes[askTargetCardId])notes[askTargetCardId]=[];
+  var cardNotes=notes[c.id]||(notes[c.id]=[]);
   // sessionNoteId로 같은 대화 재저장 여부 판단
-  var existing=notes[askTargetCardId].find(function(n){return n.sessionId===askSessionId;});
-  var entry={id:existing?existing.id:Date.now(),sessionId:askSessionId,date:date,q:firstQ,a:fullText,summary:summary,cardKo:c.ko,cardEn:c.en,turns:askConversation.length/2};
+  var existing=cardNotes.find(function(n){return n.sessionId===session;});
+  var entry={id:existing?existing.id:Date.now(),sessionId:session,date:date,q:firstQ,a:fullText,summary:summary,cardKo:c.ko,cardEn:c.en,turns:turns};
   if(existing){
-    var idx=notes[askTargetCardId].indexOf(existing);
-    notes[askTargetCardId][idx]=entry;
+    var idx=cardNotes.indexOf(existing);
+    cardNotes[idx]=entry;
   } else {
-    notes[askTargetCardId].unshift(entry);
+    cardNotes.unshift(entry);
   }
   saveNotes();
+  renderAllCards();
+  if(session!==askSessionId||!$('askModal').classList.contains('show'))return;
   $('askSaveBtn').disabled=false;$('askSaveBtn').textContent='✓ 저장됨';
   askSavedCount++;
   setTimeout(function(){
-    $('askSaveBtn').textContent='💾 저장 갱신';
-    renderAllCards();
+    if(session===askSessionId&&$('askModal').classList.contains('show'))$('askSaveBtn').textContent='💾 저장 갱신';
   },1200);
 }
-
-// 세션 ID: 모달 열릴 때마다 새 ID
-var askSessionId=0;
-var _origOpenAsk=openAskModal;
-openAskModal=function(cardId,sentenceOverride){askSessionId=Date.now();_origOpenAsk(cardId,sentenceOverride);};
 
 /* ---------- 질문 이력 모달 ---------- */
 function openNotesModal(cardId){
@@ -3237,9 +3331,9 @@ function openNotesModal(cardId){
       list.appendChild(block);
     });
   }
-  $('notesModal').classList.add('show');
+  showQuestionOverlay('notesModal');
 }
-on('notesModalClose','click',function(){$('notesModal').classList.remove('show');});
+on('notesModalClose','click',function(){closeQuestionOverlay('notesModal');});
 
 /* ---------- 암기 모드에서 질문 버튼 (renderMemCards에서 호출) ---------- */
 function makeMemAskBtns(cardId){
@@ -3454,11 +3548,16 @@ on('cancelModalConfirm','click',function(){if(!quizIsActive()||cancelStudyId!==s
 
 document.addEventListener('keydown',function(e){
   if(e.key!=='Enter')return;
-  if(e.repeat||e.isComposing||e.keyCode===229||e.defaultPrevented||quizModalOpen())return;
-  if(['answerInput','checkBtn','nextBtn','markCorrectBtn','skipRetestBtn'].indexOf(e.target&&e.target.id)===-1&&!(e.target===document.body&&(pendingDiff||retestCorrectWaiting)))return;
-  if($('quizScreen').style.display!=='block')return;
-  if(Date.now()<advanceInputLockUntil){e.preventDefault();return;}
-  if(e.target===$('skipRetestBtn')){e.preventDefault();if($('skipRetestBtn').style.display==='block')skipRetestCard();return;}
+  if(e.defaultPrevented||quizModalOpen()||!quizIsActive())return;
+  const target=e.target;
+  const button=target instanceof HTMLButtonElement&&$('quizScreen').contains(target);
+  if(!button&&target!==$('answerInput')&&!(target===document.body&&(pendingDiff||retestCorrectWaiting)))return;
+  if(e.repeat||e.isComposing||e.keyCode===229||(Date.now()<advanceInputLockUntil&&
+      (!button||['checkBtn','nextBtn','markCorrectBtn','skipRetestBtn'].includes(target.id)))){
+    e.preventDefault();return;
+  }
+  // Buttons already activate on Enter. Only answer-entry shortcuts need routing.
+  if(button)return;
   if($('nextBtn').style.display==='block'){e.preventDefault();handleResultNext();return;}
   if($('checkBtn').style.display==='block'){e.preventDefault();checkAnswer();return;}
 });

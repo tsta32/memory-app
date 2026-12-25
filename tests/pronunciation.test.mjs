@@ -155,3 +155,31 @@ test('classifies unexpected Azure responses without following redirects or discl
     assert.deepEqual(await response.json(),{error});
   }
 });
+
+test('Japanese uses the same reserved quota, independent transcript and explicit locale',async()=>{
+  let calls=0;
+  const reference='話しています';
+  const handle=createHandler(async(url,request)=>{
+    assert.equal(new URL(url).searchParams.get('language'),'ja-JP');
+    const header=request.headers['Pronunciation-Assessment'];
+    if(++calls===1){
+      assert.equal(header,undefined);
+      return Response.json({RecognitionStatus:'Success',NBest:[{Lexical:'はなしています'}]});
+    }
+    assert.equal(JSON.parse(Buffer.from(header,'base64').toString('utf8')).ReferenceText,reference);
+    return Response.json({RecognitionStatus:'Success',NBest:[{Lexical:reference,AccuracyScore:80,FluencyScore:90}]});
+  });
+  const request=language=>new Request('https://speech.invalid/assess',{method:'POST',
+    headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'audio/wav',
+      'X-Pronunciation-Reference':encodeURIComponent(reference),'X-Pronunciation-Language':language},body:wave()});
+  assert.equal((await handle(request('fr-FR'),environment())).status,400);
+  assert.equal(calls,0);
+  const response=await handle(request('ja-JP'),environment());
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('Access-Control-Allow-Headers'),/X-Pronunciation-Language/);
+  const payload=await response.json();
+  assert.equal(payload.language,'ja-JP');
+  assert.equal(payload.transcript,'はなしています');
+  assert.equal(payload.assessment.accuracy,80);
+  assert.equal(calls,2);
+});

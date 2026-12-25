@@ -803,3 +803,30 @@ test('abandoned retests: mobile taps purge every queue and survive stale restore
     expect(await data()).toEqual(original);await assertHealthyBrowser(app);
   } finally { await app.context.close(); }
 });
+
+for(const manual of [false,true]){
+  test('sentence exam keyboard Enter activates the focused '+(manual?'manual correct':'next')+' button',async({browser})=>{
+    const app=await openApp(browser,'I went home.');
+    const {page}=app;
+    try{
+      await page.locator('#startBtn').click();
+      const input=page.locator('#answerInput'),next=page.locator('#nextBtn'),correct=page.locator('#markCorrectBtn');
+      await input.fill('I go home.');
+      await input.press('Enter');
+      await expect(next).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(correct).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(next).toBeFocused();
+      if(manual)await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      if(manual){
+        await expect(page.locator('#doneScreen')).toBeVisible();
+      }else{
+        await expect(page.locator('#boxBadge')).toHaveText('오답 재출제 · 1단계');
+      }
+      expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')||'{}').manualCorrectTotal||0)).toBe(manual?1:0);
+      await assertHealthyBrowser(app);
+    }finally{await app.context.close();}
+  });
+}

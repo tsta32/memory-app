@@ -4,7 +4,7 @@ const seconds = 20;
 const sampleRate = 16000;
 const requestTimeoutMs = 25000;
 // Set only to the reviewed pronunciation Worker HTTPS origin before deploying the PWA.
-const endpoint = '';
+const endpoint = 'https://memory-app-pronunciation-test.memory-app-voice-test.workers.dev';
 
 function wav(samples) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -94,7 +94,7 @@ function capture(signal,onLimit) {
 }
 
 function mount({canAnswer,reference,compare,commit},options={}) {
-  const at=id=>document.getElementById(id);
+  const at=id=>document.getElementById((options.idPrefix??'')+id);
   const mic=at('voiceMic'), stop=at('voiceStop'), cancel=at('voiceCancel'), key=at('voiceToken'), status=at('voiceStatus');
   const result=at('voiceResult'), audio=at('voiceAudio'), retry=at('voiceRetry'), review=at('voiceReview');
   const scores=at('voiceScores'), heard=at('voiceHeard'), expected=at('voiceExpected');
@@ -103,6 +103,19 @@ function mount({canAnswer,reference,compare,commit},options={}) {
   const Offline=root.OfflineAudioContext||root.webkitOfflineAudioContext;
   if(!/^https:\/\/[a-z0-9.-]+$/i.test(origin)||!navigator.mediaDevices?.getUserMedia||!Audio||!Offline) return null;
   at('voiceControls').hidden=false;
+  const tokenStorageKey='memory-app.voice-token:'+origin;
+  function readSavedToken(){
+    try {
+      const saved=root.localStorage.getItem(tokenStorageKey);
+      return /^[a-f0-9]{64}$/.test(saved??'')?saved:undefined;
+    } catch { return undefined; }
+  }
+  function rememberToken(value){
+    try {
+      if(value)root.localStorage.setItem(tokenStorageKey,value);
+      else root.localStorage.removeItem(tokenStorageKey);
+    } catch { /* Continue with the current session if storage is unavailable. */ }
+  }
   let job, audioURL, token, cooldownTimer, retryAt=0, retryReason;
   function release() {
     job?.controller.abort();
@@ -158,10 +171,13 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       '음성 서비스가 요청을 제한했습니다. 타이핑으로 계속할 수 있어요.';
   }
   function showScores(assessment,error) {
-    scores.replaceChildren();
+    const title=document.createElement('h3');
+    title.className='voice-score-title';
+    title.textContent='발음';
+    scores.replaceChildren(title);
     if (!assessment) {
-      scores.textContent=error==='upstream-limit'?'발음 평가 요청이 제한되어 점수를 받지 못했습니다.':
-        '발음 점수를 받지 못했습니다.';
+      scores.append(error==='upstream-limit'?'발음 평가 요청이 제한되어 점수를 받지 못했습니다.':
+        '발음 점수를 받지 못했습니다.');
       return;
     }
     const summary=document.createElement('p');
@@ -169,12 +185,15 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     summary.textContent='발음 정확도 '+display(assessment.accuracy)+' · 유창성 '+display(assessment.fluency);
     scores.append(summary);
     for(const word of assessment.words??[]){
-      const item=document.createElement('span');
-      item.textContent=word.word+' '+display(word.accuracy)+' ';
-      if(Number.isFinite(word.accuracy)&&word.accuracy<70)item.className='voice-low';
+      const item=document.createElement('div');
+      item.className='voice-score-word';
+      const label=document.createElement('strong');
+      label.textContent=word.word+' '+display(word.accuracy);
+      if(Number.isFinite(word.accuracy)&&word.accuracy<70)label.className='voice-low';
+      item.append(label);
       if(word.phonemes?.length){
         const detail=document.createElement('small');
-        detail.textContent='('+word.phonemes.map(p=>p.symbol+' '+display(p.accuracy)).join(', ')+') ';
+        detail.textContent=word.phonemes.map(p=>p.symbol+' '+display(p.accuracy)).join(' · ');
         item.append(detail);
       }
       scores.append(item);
@@ -197,7 +216,8 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       const response=await fetch(origin+'/assess',{
         method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
         headers:{Authorization:'Bearer '+token,'Content-Type':'audio/wav',
-          'X-Pronunciation-Reference':encodeURIComponent(active.reference)},
+          'X-Pronunciation-Reference':encodeURIComponent(active.reference),
+          ...(active.language==='ja-JP'?{'X-Pronunciation-Language':'ja-JP'}:{})},
         body:blob,signal:active.controller.signal
       });
       if(job!==active||!canAnswer(active.reference))return;
@@ -205,7 +225,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       if(job!==active||!canAnswer(active.reference))return;
       if(response.status===429){handleLimit(response,payload);return;}
       if(!response.ok){
-        if(response.status===401)token=undefined;
+        if(response.status===401){token=undefined;rememberToken();}
         const serviceErrors={
           'speech-config':'음성 서비스의 키 또는 리전 설정이 누락됐습니다.',
           'quota-unavailable':'음성 사용량 확인 서비스에 연결하지 못했습니다.',
@@ -218,15 +238,19 @@ function mount({canAnswer,reference,compare,commit},options={}) {
         };
         failure=response.status===503&&Object.hasOwn(serviceErrors,payload?.error)?serviceErrors[payload.error]:
           response.status===401?'음성 기능 인증에 실패했습니다.':
-          response.status===422?'영어 음성이 감지되지 않았습니다.':
+          response.status===422?(active.language==='ja-JP'?'일본어':'영어')+' 음성이 감지되지 않았습니다.':
           response.status===400?'서버가 녹음 형식을 받지 못했습니다.':
           '음성 서버가 요청을 처리하지 못했습니다 (HTTP '+response.status+').';
         throw Error('api');
       }
       failure='음성 서버에서 인식 결과를 받지 못했습니다.';
       if(!payload)throw Error('api');
+      if(active.language==='ja-JP'&&payload.language!=='ja-JP'){
+        failure='일본어 음성 기능이 아직 서버에 반영되지 않았습니다.';throw Error('api');
+      }
       clearTimeout(active.timer);cancel.hidden=true;
       if(typeof payload.transcript!=='string'||!payload.transcript.trim())throw Error('api');
+      rememberToken(token);
       active.transcript=payload.transcript;
       showScores(payload.assessment,payload.assessmentError);
       result.hidden=false;
@@ -237,8 +261,14 @@ function mount({canAnswer,reference,compare,commit},options={}) {
         commit(active.transcript,'match');
         return;
       }
-      heard.innerHTML=comparison.y;
-      expected.innerHTML=comparison.a;
+      if(options.plainComparison){
+        heard.textContent=active.transcript;
+        expected.textContent=active.reference;
+      }else{
+        heard.innerHTML=comparison.y;
+        expected.innerHTML=comparison.a;
+      }
+      at('voiceCorrect').hidden=options.allowManualCorrect?.()===false;
       active.phase='review';review.hidden=false;retry.hidden=false;
       status.textContent='인식 결과를 확인하고 판정해 주세요.';
     } catch(error){
@@ -253,16 +283,17 @@ function mount({canAnswer,reference,compare,commit},options={}) {
   async function start(){
     if(job && job.phase!=='review')return;
     if(!canAnswer()||showCooldown())return;
+    token??=readSavedToken();
     if(!token){
       if(!/^[a-f0-9]{64}$/.test(key.value.trim())){
         key.hidden=false;key.focus();
-        status.textContent='음성 전용 키를 입력한 뒤 마이크를 누르세요. 녹음과 발음 평가용 정답이 Azure로 전송됩니다.';
+        status.textContent='음성 전용 키를 입력한 뒤 마이크를 누르세요. 인증에 성공하면 이 기기에 키를 저장합니다. 녹음과 발음 평가용 정답이 Azure로 전송됩니다.';
         return;
       }
       token=key.value.trim();key.value='';key.hidden=true;
     }
     release();
-    const active={controller:new AbortController(),reference:reference(),phase:'opening'};
+    const active={controller:new AbortController(),reference:reference(),language:options.language?.()??'en-US',phase:'opening'};
     job=active;mic.disabled=true;
     status.textContent='마이크 권한을 기다리는 중…';
     try{
@@ -278,7 +309,8 @@ function mount({canAnswer,reference,compare,commit},options={}) {
     }
   }
   function decide(verdict){
-    if(job?.phase!=='review'||!canAnswer(job.reference))return;
+    if(job?.phase!=='review'||!canAnswer(job.reference)||
+        (verdict==='correct'&&options.allowManualCorrect?.()===false))return;
     const transcript=job.transcript;
     reset();commit(transcript,verdict);
   }

@@ -4,13 +4,24 @@
 
 A word question hides one contiguous English span and highlights its counterpart
 in the full Korean sentence. The answer is the exact source slice, including
-tense, number and multiword spelling. The main-screen action is
+tense, number and multiword spelling. Surrounding punctuation remains visible
+in the source sentence. Typed answers and voice transcripts use the same
+sentence grading normalization, including punctuation handling. The main-screen action is
 **시작하기 (단어시험)** below the original start button, using the existing quiz
-layout and a teal highlight in both themes.
+full-screen card layout and a teal highlight in both themes. Correct answers
+advance automatically on the first pass. Correct retest answers wait for
+confirmation. First attempts, both retest stages, and due reviews show the
+selected expression's fully masked silhouette inside the English blank.
+The silhouette preserves spaces so learners can see each word's length.
+**복습 시작 (단어시험)** selects only due word targets. An exact speech match keeps the pronunciation results
+visible for five seconds, as in the sentence quiz.
 
 The app implements the quiz, management dialog, word-only study history,
 and backup and sync integration. The production HTML enables the feature.
-Browser tests enable it in synthetic profiles. Private initial candidates may
+Browser tests enable it in synthetic profiles. The word quiz reuses the
+sentence quiz microphone and securely scoped voice key. Pronunciation uses
+the exact blank expression as the reference, and only the independent voice
+transcript is graded. A mismatch waits for a verdict before journaling. Private initial candidates may
 be prepared separately from a verified catalog and must stay out of this repository.
 
 ## Range identity and editing
@@ -33,6 +44,30 @@ metadata with the same stable sentence identity and source hash after the
 existing sentence proposal is applied. Validate identity, ranges and source
 hash against the importing device before activation. Keep actual range
 proposals private. There is no inference service at quiz time.
+
+## Remote range delivery
+
+Send approved range batches through the existing authenticated private proposal
+workflow. A batch contains only stable sentence IDs, target UUIDs, exact
+English and Korean offsets, and source hashes. An explicit replacement can
+include the old target UUID. The sender checks the fresh catalog and reads the
+current Worker journal privately to reject a stale source or conflict.
+Keep batches to 100 entries and under the shared 32 KiB limit. No new secret,
+service, scheduled job, or snapshot key is required.
+
+The updated app requests range batches together with sentence batches in its
+ordinary foreground sync. Older clients receive only sentence batches. The
+device checks the source against its synchronized copy, appends definitions
+to the existing word journal, and retires a replaced target without removing
+its history. Duplicate ranges and repeated deliveries are skipped. The batch
+does not change sentence text or write any study attempts. A source edit
+invalidates the old range. Review the updated source and send replacement
+offsets as a new target.
+
+A queue receipt is pending delivery. To verify a delivered batch, refresh the
+catalog and run the same private publisher for the same immutable file. Its
+read-only preflight reports whether the Worker already has the ranges. Keep the
+file importer available for recovery.
 
 ## Approved persistence and activation gates
 

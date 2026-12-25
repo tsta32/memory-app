@@ -26,6 +26,17 @@ function validRange(text, range, wholeWords) {
   return !adjacentWord.test([...text.slice(0,start)].at(-1) ?? '') &&
     !adjacentWord.test([...text.slice(end)][0] ?? '');
 }
+function withoutEdgePunctuation(text,[start,end]) {
+  const selected=text.slice(start,end);
+  const leading=selected.match(/^[\p{P}\s]+/u)?.[0].length ?? 0;
+  const trailing=selected.match(/[\p{P}\s]+$/u)?.[0].length ?? 0;
+  return [start+leading,end-trailing];
+}
+function rangeSignature(card,entry) {
+  const en=card?withoutEdgePunctuation(card.en,entry.en):entry.en;
+  const ko=card?withoutEdgePunctuation(card.ko,entry.ko):entry.ko;
+  return JSON.stringify([entry.cardId,entry.sourceSha256,en,ko]);
+}
 async function revision(card) {
   const bytes=new TextEncoder().encode(JSON.stringify([card.en,card.ko]));
   const hash=await crypto.subtle.digest('SHA-256',bytes);
@@ -36,7 +47,7 @@ async function define(card,{en,ko},id=crypto.randomUUID()) {
   if (!validateCard(card) || !uuid.test(id) || !validRange(card.en,en,true) || !validRange(card.ko,ko,false)) {
     throw Error('Invalid sentence range');
   }
-  return {id,cardId:card.id,sourceSha256:await revision(card),en:[...en],ko:[...ko]};
+  return {id,cardId:card.id,sourceSha256:await revision(card),en:withoutEdgePunctuation(card.en,en),ko:withoutEdgePunctuation(card.ko,ko)};
 }
 
 function parts(text,[start,end]) {
@@ -47,7 +58,7 @@ async function resolve(card,entry) {
   if (!validateCard(card) || !entry || entry.cardId!==card.id || !uuid.test(entry.id) ||
       !validRange(card.en,entry.en,true) || !validRange(card.ko,entry.ko,false) ||
       entry.sourceSha256!==await revision(card)) return null;
-  return {id:entry.id,cardId:entry.cardId,en:parts(card.en,entry.en),ko:parts(card.ko,entry.ko)};
+  return {id:entry.id,cardId:entry.cardId,en:parts(card.en,withoutEdgePunctuation(card.en,entry.en)),ko:parts(card.ko,withoutEdgePunctuation(card.ko,entry.ko))};
 }
 
 function deduplicate(prompts, normalizeEnglish) {
@@ -61,7 +72,7 @@ function deduplicate(prompts, normalizeEnglish) {
   });
 }
 
-function render(prompt,{english,korean},revealed=false) {
+function render(prompt,{english,korean},revealed=false,clue='') {
   function line(container,part,targetLabel,className,text){
     const target=container.ownerDocument.createElement('span');
     target.className=className;
@@ -70,57 +81,87 @@ function render(prompt,{english,korean},revealed=false) {
     container.replaceChildren(part.before,target,part.after);
   }
   line(korean,prompt.ko,'','word-quiz-highlight',prompt.ko.target);
-  line(english,prompt.en,revealed?'':'빈칸','word-quiz-blank',revealed?prompt.en.target:'________');
+  line(english,prompt.en,revealed?'':'빈칸','word-quiz-blank',revealed?prompt.en.target:clue||'________');
 }
 
 const prefix='wordQuiz.v1:';
+const legacyPrefix='wordQuizPrefs.v1:';
+const gradePrefix='wordQuizGrade.v1:';
+const japanesePrefix='japaneseQuiz.v1:';
+const isEnglishJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix)||key.startsWith(gradePrefix);
+const isJournalKey=key=>isEnglishJournalKey(key)||key.startsWith(japanesePrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
-const keyEntry=(type,id)=>prefix+type+':'+id;
-function records(settings) {
+const keyEntry=(type,id)=>type==='grade'?gradePrefix+id:prefix+type+':'+id;
+const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
+function validManagement(entry,legacy){
+  if(!goodId(entry?.target)||!Number.isSafeInteger(entry.at)||entry.at<=0||
+      Object.keys(entry).length!==4)return false;
+  const {field,value}=entry;
+  if(field==='favorite')return typeof value==='boolean';
+  if(field==='priority')return ['essential','important','supplementary'].includes(value)||(legacy&&value==='normal');
+  return !legacy&&field==='schedule'&&value&&Object.keys(value).length===2&&
+    Number.isInteger(value.stage)&&value.stage>=0&&value.stage<=9&&
+    Number.isSafeInteger(value.dueAt)&&value.dueAt>=entry.at&&value.dueAt<=entry.at+3650*86400000;
+}
+function records(settings, japanese=false) {
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings');
-  const definitions=[],retired=new Set(),attempts=[];
+  const definitions=[],retired=new Set(),attempts=[],management=[];
+  const eventIds=new Set();
   for(const [key,value] of Object.entries(settings)){
-    if(!key.startsWith(prefix))continue;
-    const [type,id,...rest]=key.slice(prefix.length).split(':');
+    if(!(japanese?key.startsWith(japanesePrefix):isEnglishJournalKey(key)))continue;
+    const legacy=key.startsWith(legacyPrefix);
+    const grade=key.startsWith(gradePrefix);
+    const [type,id,...rest]=grade?['grade',key.slice(gradePrefix.length)]:
+      legacy?['manage',key.slice(legacyPrefix.length)]:key.slice((japanese?japanesePrefix:prefix).length).split(':');
     if(rest.length||!goodId(id))throw Error('Invalid word record identity');
-    if(type==='definition'&&value?.id===id&&typeof value.cardId==='string'&&
-        /^[0-9a-f]{64}$/.test(value.sourceSha256??'')&&Array.isArray(value.en)&&Array.isArray(value.ko)){
+    if(type==='definition'&&value?.id===id&&(japanese?validJapaneseDefinition(value):
+        typeof value.cardId==='string'&&/^[0-9a-f]{64}$/.test(value.sourceSha256??'')&&Array.isArray(value.en)&&Array.isArray(value.ko))){
       definitions.push(value);
     }else if(type==='retire'&&value===true){
       retired.add(id);
     }else if(type==='attempt'&&goodId(value?.target)&&Number.isSafeInteger(value.at)&&value.at>0&&
         ['correct','manual','wrong'].includes(value.verdict)&&[0,1,2].includes(value.retest)){
       attempts.push({...value,id});
+    }else if(grade?goodId(value?.target)&&Number.isSafeInteger(value.at)&&value.at>0&&
+        Object.keys(value).length===3&&typeof value.work==='boolean':type==='manage'&&validManagement(value,legacy)){
+      if(eventIds.has(id))throw Error('Conflicting word management identity');
+      eventIds.add(id);
+      management.push(grade?{target:value.target,at:value.at,field:'work',value:value.work,id}:{...value,id});
     }else throw Error('Invalid word record');
   }
   const known=new Set(definitions.map(entry=>entry.id));
-  if([...retired].some(id=>!known.has(id))||attempts.some(entry=>!known.has(entry.target))){
+  if([...retired].some(id=>!known.has(id))||[...attempts,...management].some(entry=>!known.has(entry.target))){
     throw Error('Incomplete word records');
   }
-  attempts.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
-  return {definitions,retired,attempts};
+  attempts.sort(eventOrder);
+  management.sort(eventOrder);
+  return {definitions,retired,attempts,management};
 }
-function append(settings, additions){
+function append(settings, additions, japanese=false){
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid settings');
   const next={...settings};
   for(const [type,id,value] of additions){
-    const key=keyEntry(type,id);
+    const key=japanese?japanesePrefix+type+':'+id:keyEntry(type,id);
     if(Object.hasOwn(next,key)&&JSON.stringify(next[key])!==JSON.stringify(value)){
       throw Error('Conflicting word record');
     }
     next[key]=value;
   }
-  records(next);
+  records(next,japanese);
   return next;
 }
-function project(attempts,schedule){
+function project(attempts,schedule,management=[]){
   const stats=new Map();
-  for(const entry of attempts){
+  const timeline=management.length?[...attempts,...management.filter(entry=>entry.field==='schedule')].sort(eventOrder):attempts;
+  for(const entry of timeline){
     let state=stats.get(entry.target);
     if(!state){
-      state={stage:0,dueAt:0,everAnswered:false,ngCount:0,firstCorrectAt:0,correct:0,wrong:0,manual:0};
+      state={stage:0,dueAt:0,everAnswered:false,ngCount:0,firstCorrectAt:0,correct:0,wrong:0,manual:0,wrongCount:0,lastTestedAt:0};
       stats.set(entry.target,state);
     }
+    if(entry.field==='schedule'){Object.assign(state,entry.value,{everAnswered:true});continue;}
+    state.lastTestedAt=entry.at;
+    if(entry.verdict==='wrong')state.wrongCount++;
     if(entry.retest)continue;
     if(entry.verdict==='wrong'){state.wrong++;state.ngCount++;}
     else{
@@ -132,7 +173,242 @@ function project(attempts,schedule){
   }
   return stats;
 }
-const api={define,resolve,deduplicate,render,records,append,project};
+const rangeProposalKind='memory-app-word-quiz-range-candidates';
+function rangeProposal(document){
+  if(document?.kind!==rangeProposalKind||document.version!==1||!Array.isArray(document.entries)||
+      !document.entries.length||document.entries.length>100)throw Error('Invalid word range proposal');
+  const ids=new Set(), replacements=new Set();
+  const entries=document.entries.map(entry=>{
+    const {id,cardId,sourceSha256,en,ko,replaces}=entry??{};
+    const range=value=>Array.isArray(value)&&value.length===2&&value.every(Number.isSafeInteger)&&value[0]>=0&&value[1]>value[0];
+    if(!uuid.test(id??'')||typeof cardId!=='string'||!identity.test(cardId)||
+        !/^[a-f0-9]{64}$/.test(sourceSha256??'')||!range(en)||!range(ko)||ids.has(id)||
+        (replaces!==undefined&&(!uuid.test(replaces)||replaces===id||replacements.has(replaces)))) {
+      throw Error('Invalid word range proposal entry');
+    }
+    ids.add(id);
+    if(replaces!==undefined)replacements.add(replaces);
+    return {id,cardId,sourceSha256,en:[...en],ko:[...ko],...(replaces===undefined?{}:{replaces})};
+  });
+  if(entries.some(entry=>replacements.has(entry.id)))throw Error('Chained word range replacement');
+  return {kind:rangeProposalKind,version:1,entries};
+}
+async function applyRanges(settings,cards,proposal){
+  const {definitions,retired}=records(settings);
+  const byId=new Map(definitions.map(entry=>[entry.id,entry]));
+  const signature=entry=>JSON.stringify([entry.cardId,entry.sourceSha256,entry.en,entry.ko]);
+  const normalizedSignature=entry=>rangeSignature(cards.get(entry.cardId),entry);
+  const known=new Set(definitions.map(normalizedSignature));
+  const changes=[];
+  let skipped=0,blocked=0;
+  for(const {replaces,...entry} of rangeProposal(proposal).entries){
+    const existing=byId.get(entry.id);
+    if(existing&&(signature(existing)!==signature(entry)||(replaces!==undefined&&!retired.has(replaces)))){
+      blocked++;continue;
+    }
+    if(existing||known.has(normalizedSignature(entry))){skipped++;continue;}
+    const previous=byId.get(replaces);
+    if(replaces!==undefined&&(!previous||previous.cardId!==entry.cardId||retired.has(replaces))){
+      blocked++;continue;
+    }
+    if(!await resolve(cards.get(entry.cardId),entry)){blocked++;continue;}
+    known.add(normalizedSignature(entry));
+    changes.push(['definition',entry.id,entry]);
+    if(replaces!==undefined)changes.push(['retire',replaces,true]);
+  }
+  return {settings:changes.length?append(settings,changes):settings,added:changes.filter(([type])=>type==='definition').length,skipped,blocked};
+}
+function preferences(management){
+  const result=new Map();
+  for(const {target,field,value} of management){
+    if(field==='schedule')continue;
+    result.set(target,{...result.get(target),[field]:value==='normal'?'supplementary':value});
+  }
+  return result;
+}
+// Judge the selected expression. A technical source chapter alone says nothing about the range.
+const technicalEnglish=/\b(?:circuits?|transistors?|capacitors?|resistors?|inductors?|diodes?|mosfets?|igbts?|op[ -]?amps?|schematics?|pinouts?|waveforms?|oscilloscopes?|multimeters?|impedance|capacitance|inductance|voltage|amperage|ground planes?|power rails?|voltage regulators?|printed circuit boards?|pcbs?|electromagnetic interference|signal integrity|switching frequency|leakage current|short circuits?|open circuits?|logic gates?|logic levels?|ripple current|gate drivers?|bode plots?|slew rates?|phase margins?|solder joints?|gate charge|thermal resistance|creepage distance|differential probes?|adc|dac|pwm|emi|esd|spice)\b/i;
+const technicalKorean=/(?:회로|과도 응답|과전류|연면 거리|정격 부하|절연 거리|차단 주파수|차동 프로브|트랜지스터|커패시터|콘덴서|인덕터|다이오드|임피던스|정전용량|인덕턴스|전압|전류|접지|저항값|파형|링잉|솔더|디커플링|오버슈트|전원 인가|방전|디레이팅|오실로스코프|멀티미터|전력 레일|접지면|게이트 구동|스위칭 주파수|신호 무결성)/u;
+const technicalRange=prompt=>technicalEnglish.test(prompt.en.target)||technicalKorean.test(prompt.ko.target);
+function gradeFor(prompt,preferences){
+  if(preferences?.work??technicalRange(prompt))return 'work';
+  if(preferences?.priority)return preferences.priority;
+  const expression=prompt.en.target.toLowerCase();
+  // Seed a conservative starting grade; a reviewed choice takes precedence.
+  if(/^(?:thank you|could you help|please wait|what do you think|could you say that again|when do we need to finish)\b/.test(expression))return 'essential';
+  if(/\b(?:share (?:your|the) screen|move to the next item|resubmit|reimbursement)\b/.test(expression))return 'supplementary';
+  return 'important';
+}
+const gradeProposalKind='memory-app-word-quiz-grades';
+function gradeChanges(target,grade,prefs,technical=false,at=Date.now()){
+  const changes=[];
+  const work=grade==='work';
+  if(work?prefs?.work!==true:(prefs?.work??technical))changes.push(['grade',crypto.randomUUID(),{target,at,work}]);
+  if(!work&&prefs?.priority!==grade){
+    changes.push(['manage',crypto.randomUUID(),{target,at,field:'priority',value:grade}]);
+  }
+  return changes;
+}
+function gradeProposal(document,automatic=false){
+  if(document?.kind!==gradeProposalKind||document.version!==1||!Array.isArray(document.entries)||
+      !document.entries.length||document.entries.length>(automatic?100:1000)||
+      (automatic&&(!Number.isSafeInteger(document.at)||document.at<=0))){
+    throw Error('Invalid word grade proposal');
+  }
+  const seen=new Set();
+  const entries=document.entries.map(row=>{
+    const {id,sourceSha256,priority,work,grade}=row??{};
+    if(!goodId(id)||seen.has(id.toLowerCase())||!/^[a-f0-9]{64}$/.test(sourceSha256??'')||
+        !['essential','important','supplementary','work'].includes(grade)||
+        (typeof work!=='boolean'&&work!==null)||
+        ![null,'essential','important','supplementary'].includes(priority))throw Error('Invalid word grade entry');
+    seen.add(id.toLowerCase());
+    return {id,sourceSha256,priority,work,grade};
+  });
+  return {kind:gradeProposalKind,version:1,...(automatic?{at:document.at}:{}),entries};
+}
+async function gradeEventId(row,at,field){
+  const bytes=new TextEncoder().encode(JSON.stringify([gradeProposalKind,row,at,field]));
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+  return hash.slice(0,8)+'-'+hash.slice(8,12)+'-8'+hash.slice(13,16)+'-a'+hash.slice(17,20)+'-'+hash.slice(20,32);
+}
+async function planGrades(settings,cards,document,automatic){
+  const proposal=gradeProposal(document,automatic);
+  const {definitions,retired,management}=records(settings);
+  const entries=new Map(definitions.map(entry=>[entry.id,entry])), prefs=preferences(management);
+  const latest=new Map();
+  if(automatic)for(const event of management){
+    if(event.field==='priority'||event.field==='work')latest.set(event.target,event.at);
+  }
+  const changes=[],blocked=[];
+  for(const row of proposal.entries){
+    const {id,sourceSha256,priority,work,grade}=row;
+    const definition=entries.get(id),previous=prefs.get(id);
+    const prompt=definition&&!retired.has(id)&&definition.sourceSha256===sourceSha256&&
+      await resolve(cards.get(definition.cardId),definition);
+    if(!prompt){
+      if(!automatic)throw Error('Stale word grade source');
+      blocked.push(id);continue;
+    }
+    const additions=gradeChanges(id,grade,previous,technicalRange(prompt),proposal.at);
+    if(!additions.length)continue;
+    if((previous?.priority??null)!==priority||(previous?.work??null)!==work||
+        (automatic&&(latest.get(id)||0)>=proposal.at)){
+      if(!automatic)throw Error('Stale word grade entry');
+      blocked.push(id);continue;
+    }
+    if(automatic)for(const addition of additions){
+      addition[1]=await gradeEventId(row,proposal.at,addition[0]);
+    }
+    changes.push(...additions);
+  }
+  return {changes,blocked};
+}
+async function reviewGrades(settings,cards,document){
+  return (await planGrades(settings,cards,document,false)).changes;
+}
+async function applyGrades(settings,cards,document){
+  const {changes,blocked}=await planGrades(settings,cards,document,true);
+  return {settings:changes.length?append(settings,changes):settings,changed:changes.length>0,blocked:blocked.length};
+}
+// Japanese questions own one immutable source pair and one bilingual range.
+const normalizeJapanese=value=>String(value??'').normalize('NFKC').trim();
+function validJapaneseDefinition(entry){
+  if(!entry||!goodId(entry.id)||entry.cardId!==entry.id||
+      Object.keys(entry).sort().join(',')!=='answers,cardId,createdAt,explanation,id,ja,jaRange,ko,koRange,priority'||
+      typeof entry.ja!=='string'||typeof entry.ko!=='string'||entry.ja.length>1000||entry.ko.length>1000||
+      !validRange(entry.ja,entry.jaRange,false)||!validRange(entry.ko,entry.koRange,false)||
+      typeof entry.explanation!=='string'||entry.explanation.length>500||
+      !Number.isSafeInteger(entry.createdAt)||entry.createdAt<=0||
+      !['essential','important','supplementary'].includes(entry.priority)||
+      !Array.isArray(entry.answers)||entry.answers.length>20||entry.answers.some(answer=>
+        typeof answer!=='string'||!normalizeJapanese(answer)||answer.length>200||answer!==answer.trim())||
+      new Set(entry.answers.map(normalizeJapanese)).size!==entry.answers.length)return false;
+  return true;
+}
+function defineJapanese({ja,ko,jaRange,koRange,answers=[],explanation='',createdAt=Date.now(),priority='important'},id=crypto.randomUUID()){
+  const entry={id,cardId:id,ja,ko,jaRange,koRange,answers,explanation,createdAt,priority};
+  if(!validJapaneseDefinition(entry))throw Error('Invalid Japanese expression');
+  return entry;
+}
+function japaneseSource(entry){
+  return {id:entry.id,en:entry.ja,ko:entry.ko,sequence:entry.createdAt,priority:entry.priority};
+}
+function resolveJapanese(card,entry){
+  if(!card||!validJapaneseDefinition(entry)||card.id!==entry.id||card.en!==entry.ja||card.ko!==entry.ko)return null;
+  return {id:entry.id,cardId:entry.id,language:'ja',en:parts(entry.ja,entry.jaRange),
+    ko:parts(entry.ko,entry.koRange),answers:entry.answers,explanation:entry.explanation,priority:entry.priority};
+}
+function gradeJapanese(answer,prompt){
+  const normalized=normalizeJapanese(answer);
+  return !!normalized&&[prompt.en.target,...prompt.answers].some(value=>normalizeJapanese(value)===normalized);
+}
+const japaneseProposalKind='memory-app-japanese-expressions';
+function japaneseProposal(doc){
+  if(doc?.kind!==japaneseProposalKind||doc.version!==1||!Array.isArray(doc.entries)||
+      !doc.entries.length||doc.entries.length>100)throw Error('Invalid Japanese proposal');
+  const ids=new Set();
+  const entries=doc.entries.map(raw=>{
+    if(!validJapaneseDefinition(raw)||ids.has(raw.id))throw Error('Invalid Japanese proposal entry');
+    ids.add(raw.id);
+    return defineJapanese(raw,raw.id);
+  });
+  return {kind:japaneseProposalKind,version:1,entries};
+}
+function japaneseSignature(entry){
+  return JSON.stringify([normalizeJapanese(entry.ja.slice(...entry.jaRange)),entry.ko.slice(...entry.koRange).normalize('NFC').trim()]);
+}
+function applyJapanese(settings,doc){
+  const {definitions,retired}=records(settings,true);
+  const byId=new Map(definitions.map(entry=>[entry.id,entry]));
+  const known=new Set(definitions.map(japaneseSignature));
+  const changes=[];let skipped=0,blocked=0;
+  for(const entry of japaneseProposal(doc).entries){
+    const existing=byId.get(entry.id);
+    if(existing){
+      if(JSON.stringify(existing)!==JSON.stringify(entry)||retired.has(entry.id))blocked++;
+      else skipped++;
+      continue;
+    }
+    if(known.has(japaneseSignature(entry))){blocked++;continue;}
+    changes.push(['definition',entry.id,entry]);known.add(japaneseSignature(entry));
+  }
+  return {settings:blocked?settings:append(settings,changes,true),added:blocked?0:changes.length,skipped,blocked};
+}
+// Register and situation are encoded in the existing explanation field so the
+// immutable journal schema, Worker validation and private mailbox stay unchanged.
+const japaneseSituations=["일상","데이트·인간관계","감정·뉘앙스","직장","친구·농담","돌발 상황"];
+const japaneseRegisterLabels={polite:'존댓말',casual:'반말'};
+function japaneseClassification(explanation){
+  const text=String(explanation??'');
+  const match=text.match(/^\[(존댓말|반말)\]\[([^\]\r\n]+)\](?: )?/);
+  if(!match||!(japaneseSituations.includes(match[2])||match[2]==='미분류'))return {register:'unclassified',situation:'unclassified',text};
+  return {register:match[1]==='존댓말'?'polite':'casual',situation:match[2]==='미분류'?'unclassified':match[2],text:text.slice(match[0].length)};
+}
+function classifiedJapaneseExplanation(text,register,situation){
+  text=String(text??'').trim();
+  if(register==='unclassified'&&situation==='unclassified')return text;
+  if(!Object.hasOwn(japaneseRegisterLabels,register)||!(japaneseSituations.includes(situation)||situation==='unclassified'))throw Error('Invalid Japanese classification');
+  return '['+japaneseRegisterLabels[register]+']['+(situation==='unclassified'?'미분류':situation)+']'+(text?' '+text:'');
+}
+function japaneseMatches(explanation,register='all',situation='all'){
+  const group=japaneseClassification(explanation);
+  return (register==='all'||group.register===register)&&(situation==='all'||group.situation===situation);
+}
+function japaneseClassificationLabel(explanation){
+  const group=japaneseClassification(explanation);
+  return group.register==='unclassified'?'':japaneseRegisterLabels[group.register]+(group.situation==='unclassified'?'':' · '+group.situation);
+}
+const japanese={
+  classification:japaneseClassification,classifiedExplanation:classifiedJapaneseExplanation,matches:japaneseMatches,classificationLabel:japaneseClassificationLabel,
+  records:settings=>records(settings,true),append:(settings,changes)=>append(settings,changes,true),
+  define:defineJapanese,resolve:resolveJapanese,source:japaneseSource,grade:gradeJapanese,
+  gradeFor:(prompt,prefs)=>prefs?.priority??prompt.priority,technicalRange:()=>false,gradeChanges,
+  preferences,project,render,deduplicate:prompts=>deduplicate(prompts,normalizeJapanese),
+  proposalKind:japaneseProposalKind,proposal:japaneseProposal,apply:applyJapanese,signature:japaneseSignature
+};
+function validateJournals(settings){records(settings);records(settings,true);}
+const api={japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);
