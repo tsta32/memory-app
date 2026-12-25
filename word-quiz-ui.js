@@ -45,7 +45,9 @@ function mount(hooks){
   },{idPrefix:'word-',plainComparison:true,language:()=>japanese?'ja-JP':'en-US',allowManualCorrect:()=>!current?.retest});
   function read(){return JSON.parse(localStorage.getItem(settingsKey)||'{}');}
   function write(changes){
-    const before=read(), updated=api.append(before,changes);
+    persist(api.append(read(),changes));
+  }
+  function persist(updated){
     const text=JSON.stringify(updated);
     const old=localStorage.getItem(settingsKey)||'{}';
     if(text===old)return;
@@ -295,11 +297,129 @@ function mount(hooks){
     if(caption.childElementCount)body.append(caption);
     if(japanese&&prompt.explanation&&(!fields||fields.en)){const help=document.createElement('small');help.className='muted';help.textContent=[jp.classificationLabel(prompt.explanation),jp.classification(prompt.explanation).text].filter(Boolean).join(' · ');body.append(help);}
   }
-  function appendQuestions(body,prompt,card){
+  const reviewLabels={meaning:'한국어 뜻 수정',answers:'일본어 허용 정답 수정',explanation:'해설 보완',other:'기타'};
+  const stateLabels={pending:'미처리',reviewed:'검토 완료',applied:'반영 완료'};
+  const reviewDialog=get('japaneseReviewDialog');
+  const reviewContent=get('japaneseReviewContent');
+  function reviewText(tag,text,parent=reviewContent){
+    const element=document.createElement(tag);element.textContent=text;parent.append(element);return element;
+  }
+  function reviewOpen(title){
+    get('japaneseReviewTitle').textContent=title;
+    reviewContent.replaceChildren();
+    if(!reviewDialog.open)reviewDialog.showModal();
+  }
+  function reviewEntry(prompt){
+    return jp.records(read()).definitions.find(d=>d.id===prompt.id);
+  }
+  function preview(entry,parent=reviewContent){
+    reviewText('strong',entry.ja,parent).lang='ja';
+    reviewText('p',entry.ko,parent);
+  }
+  function saveReview(type,value){
+    persist(jp.appendReview(read(),type,value));
+    // Like the existing list actions, flush immediately outside an exam.
+    if(!dialog.open){dirty=false;hooks.close();}
+    refreshReviewLabels();
+  }
+  function refreshReviewLabels(){
+    const records=jp.reviews(read());
+    for(const el of document.querySelectorAll('[data-japanese-review]')){
+      const requests=records.requests.filter(r=>r.target===el.dataset.japaneseReview);
+      const active=requests.find(r=>r.status!=='applied');
+      el.textContent=active?'AI 수정 요청 · '+stateLabels[active.status]:requests.length?'AI 수정 요청 · 반영 완료':'AI 수정 요청';
+    }
+    const count=records.requests.filter(r=>r.status==='pending').length;
+    get('japaneseReviewList').textContent='수정 요청 목록'+(count?' ('+count+')':'');
+  }
+  function requestReview(prompt){
+    const entry=reviewEntry(prompt);if(!entry)return;
+    reviewOpen('AI 수정 요청');preview(entry);
+    const previous=jp.reviews(read()).requests.find(r=>r.target===entry.id&&r.status!=='applied');
+    if(previous){reviewText('p','기존 요청: '+reviewLabels[previous.type]+' · '+stateLabels[previous.status]);if(previous.memo)reviewText('p',previous.memo);}
+    const types=document.createElement('select');types.setAttribute('aria-label','수정 유형');
+    for(const type of jp.reviewTypes)types.append(new Option(reviewLabels[type],type));
+    reviewContent.append(types);
+    reviewText('label','수정 요청 메모 (선택)').htmlFor='japaneseReviewMemo';
+    const memo=document.createElement('textarea');memo.id='japaneseReviewMemo';memo.maxLength=1000;memo.rows=4;memo.placeholder='어떤 부분을 수정하면 좋을지 적어 주세요.';
+    reviewContent.append(memo);
+    const error=reviewText('p','');error.setAttribute('role','status');
+    reviewContent.append(button(dialog.open?'저장하고 시험 계속하기':'저장',()=>{
+      try{saveReview('request',{target:entry.id,type:types.value,memo:memo.value.trim(),at:Date.now()});reviewDialog.close();}
+      catch(e){error.textContent=message(e);}
+    }));
+  }
+  function showReviewList(){
+    reviewOpen('AI 수정 요청 목록');
+    const {definitions,retired}=jp.records(read()),{requests}=jp.reviews(read());
+    if(!requests.length)reviewText('p','저장된 수정 요청이 없습니다.');
+    for(const request of requests){
+      const entry=definitions.find(d=>d.id===request.target),row=document.createElement('section');
+      row.className='japanese-review-row';reviewContent.append(row);preview(entry,row);
+      reviewText('strong',reviewLabels[request.type]+' · '+stateLabels[request.status],row);
+      if(request.memo)reviewText('p',request.memo,row);
+      if(retired.has(entry.id))reviewText('p','이전 문제 · 학습 이력 보존',row);
+      const error=reviewText('p','',row);
+      const change=status=>{
+        try{saveReview('status',{request:request.id,status,at:Date.now()});showReviewList();}
+        catch(e){error.textContent=message(e);}
+      };
+      if(request.status==='pending')row.append(button('검토 완료',()=>change('reviewed')));
+      if(request.status==='reviewed'&&retired.has(entry.id))row.append(button('반영 완료',()=>{
+        if(confirm('수정안이 실제로 반영되었는지 확인했나요?'))change('applied');
+      }));
+      if(!retired.has(entry.id)&&!dialog.open)row.append(button('표현 수정',()=>{reviewDialog.close();if(open('editor'))loadEditor(entry.id);}));
+    }
+  }
+  function showJapaneseHistory(prompt){
+    const entry=reviewEntry(prompt);if(!entry)return;
+    reviewOpen('질문 이력');preview(entry);
+    const questions=jp.reviews(read()).questions.filter(q=>q.target===entry.id);
+    if(!questions.length)reviewText('p','저장된 질문이 없습니다.');
+    for(const q of questions){
+      const row=document.createElement('section');row.className='japanese-review-row';reviewContent.append(row);
+      reviewText('small',new Date(q.at).toLocaleString('ko-KR'),row);
+      reviewText('strong','Q. '+q.question,row);reviewText('p',q.answer,row);
+    }
+  }
+  function askJapanese(prompt){
+    const entry=reviewEntry(prompt);if(!entry)return;
+    reviewOpen('일본어 질문');preview(entry);
+    const input=document.createElement('textarea');input.maxLength=1000;input.rows=3;input.placeholder='일본어 표현에 대해 질문하세요';input.setAttribute('aria-label','질문');reviewContent.append(input);
+    const result=reviewText('p','');result.setAttribute('role','status');
+    const controller=new AbortController();
+    reviewDialog.addEventListener('close',()=>controller.abort(),{once:true});
+    const send=button('AI 질문하기',async()=>{
+      const question=input.value.trim();if(!question||send.disabled)return;
+      send.disabled=true;result.textContent='답변을 기다리는 중…';
+      try{
+        const answer=await hooks.askJapanese(entry,question,controller.signal);
+        if(controller.signal.aborted)return;
+        result.textContent=answer;
+        const save=button('질문·답변 저장',()=>{
+          try{saveReview('question',{target:entry.id,question,answer,at:Date.now()});save.disabled=true;save.textContent='저장됨';}
+          catch(e){result.textContent=answer+'\n'+message(e);}
+        });
+        input.disabled=true;reviewContent.append(save);
+      }catch(e){if(!controller.signal.aborted){result.textContent='AI 질문 실패: '+e.message;send.disabled=false;}}
+    });
+    reviewContent.append(send);
+  }
+  function japaneseActions(prompt,editAllowed=false,reviewRecords=jp.reviews(read())){
+    const request=button('AI 수정 요청',()=>requestReview(prompt));request.dataset.japaneseReview=prompt.id;
+    const requests=reviewRecords.requests.filter(r=>r.target===prompt.id);
+    const active=requests.find(r=>r.status!=='applied');
+    if(active||requests.length)request.textContent='AI 수정 요청 · '+stateLabels[active?.status||'applied'];
+    const actions=[request,button('질문',()=>askJapanese(prompt)),button('이력',()=>showJapaneseHistory(prompt))];
+    if(editAllowed)actions.push(button('수정',()=>{if(open('editor'))loadEditor(prompt.id);}));
+    return actions;
+  }
+  get('japaneseReviewList').addEventListener('click',showReviewList);
+  get('japaneseReviewClose').addEventListener('click',()=>reviewDialog.close());
+  function appendQuestions(body,prompt,card,reviewRecords){
     const actions=document.createElement('div');
     actions.className='word-question-actions';
-    if(japanese)return;
-    actions.append(...hooks.questionButtons(prompt,card));
+    actions.append(...(japanese?japaneseActions(prompt,!dialog.open,reviewRecords):hooks.questionButtons(prompt,card)));
     body.append(actions);
   }
   function wrongBadge(count=0){
@@ -341,7 +461,7 @@ function mount(hooks){
   }
   let visibleWords=[];
   const report=text=>{wordStatus.textContent=text;};
-  function wordRow(prompt,state,preferences,card,grade){
+  function wordRow(prompt,state,preferences,card,grade,reviewRecords){
     const row=document.createElement('div'),body=document.createElement('div'),buttons=document.createElement('div');
     row.className='fc-row';body.className='fc-body';buttons.className='fc-btns';
     const content=document.createElement('div');
@@ -376,7 +496,7 @@ function mount(hooks){
     if(state.everAnswered)scheduleTag.title=new Date(state.dueAt).toLocaleString('ko-KR');
     const meta=document.createElement('div');meta.className='fc-meta';
     meta.append(priority,scheduleTag,wrongBadge(state.wrongCount));body.append(meta);
-    appendQuestions(body,prompt,card);
+    appendQuestions(body,prompt,card,reviewRecords);
     const schedule=button(state.stage?'Lv'+state.stage:'⏱',()=>{
       hooks.openSchedule({...state,en:prompt.en.target,ko:prompt.ko.target},(value,at)=>{
         try{manageWord(prompt,'schedule',value,at);renderWords();}
@@ -395,7 +515,9 @@ function mount(hooks){
     const token=++listEpoch;
     report('');
     try{
-      const {definitions,retired,attempts,management}=api.records(read());
+      const settings=read();
+      const {definitions,retired,attempts,management}=api.records(settings);
+      const reviewRecords=japanese?jp.reviews(settings):undefined;
       const cards=currentSources(),preferences=api.preferences(management);
       const states=api.project(attempts,hooks.schedule,management);
       const prompts=await Promise.all(definitions.filter(entry=>!retired.has(entry.id))
@@ -422,8 +544,9 @@ function mount(hooks){
       if(sort==='random')hooks.shuffle(visibleWords);
       if(reverse.getAttribute('aria-pressed')==='true')visibleWords.reverse();
       wordList.replaceChildren(...visibleWords.map(prompt=>
-        wordRow(prompt,states.get(prompt.id)||{stage:0},preferences.get(prompt.id),cards.get(prompt.cardId),grades.get(prompt.id))));
+        wordRow(prompt,states.get(prompt.id)||{stage:0},preferences.get(prompt.id),cards.get(prompt.cardId),grades.get(prompt.id),reviewRecords)));
       updateSelection();
+      if(japanese)refreshReviewLabels();
       if(!visibleWords.length)report(active.length?'검색 결과가 없어요':japanese?'등록된 표현이 없어요':'등록된 단어가 없어요');
     }catch(error){
       if(token!==listEpoch)return;
@@ -527,7 +650,7 @@ function mount(hooks){
     }
     const prefs=api.preferences(api.records(read()).management).get(current.prompt.id);
     get('wordQuizQuestions').replaceChildren(favoriteButton(current.prompt,prefs,announce),
-      ...(japanese?[]:hooks.questionButtons(current.prompt)),wrongBadge(wrongCounts.get(current.prompt.id)));
+      ...(japanese?japaneseActions(current.prompt):hooks.questionButtons(current.prompt)),wrongBadge(wrongCounts.get(current.prompt.id)));
     api.render(current.prompt,output,false,japanese?'＿＿＿＿':hooks.silhouette(current.prompt.en.target,true));
     announce(current.retest?'오답 재출제 · '+current.retest+'단계':'');
     input.focus();
@@ -778,7 +901,7 @@ function mount(hooks){
     for(const filter of [favoriteFilter,notesFilter])press(filter,false);
     updateSelection();
     hooks.languageChanged?.(japanese);
-    if(japanese)refreshJapaneseUrgency();
+    if(japanese){refreshJapaneseUrgency();refreshReviewLabels();}
   }
   if(document.documentElement.dataset.japaneseQuiz==='enabled'){
     get('studyLanguage').hidden=false;
