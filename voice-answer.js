@@ -216,7 +216,8 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       const response=await fetch(origin+'/assess',{
         method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
         headers:{Authorization:'Bearer '+token,'Content-Type':'audio/wav',
-          'X-Pronunciation-Reference':encodeURIComponent(active.reference)},
+          'X-Pronunciation-Reference':encodeURIComponent(active.reference),
+          ...(active.language==='ja-JP'?{'X-Pronunciation-Language':'ja-JP'}:{})},
         body:blob,signal:active.controller.signal
       });
       if(job!==active||!canAnswer(active.reference))return;
@@ -237,13 +238,16 @@ function mount({canAnswer,reference,compare,commit},options={}) {
         };
         failure=response.status===503&&Object.hasOwn(serviceErrors,payload?.error)?serviceErrors[payload.error]:
           response.status===401?'음성 기능 인증에 실패했습니다.':
-          response.status===422?'영어 음성이 감지되지 않았습니다.':
+          response.status===422?(active.language==='ja-JP'?'일본어':'영어')+' 음성이 감지되지 않았습니다.':
           response.status===400?'서버가 녹음 형식을 받지 못했습니다.':
           '음성 서버가 요청을 처리하지 못했습니다 (HTTP '+response.status+').';
         throw Error('api');
       }
       failure='음성 서버에서 인식 결과를 받지 못했습니다.';
       if(!payload)throw Error('api');
+      if(active.language==='ja-JP'&&payload.language!=='ja-JP'){
+        failure='일본어 음성 기능이 아직 서버에 반영되지 않았습니다.';throw Error('api');
+      }
       clearTimeout(active.timer);cancel.hidden=true;
       if(typeof payload.transcript!=='string'||!payload.transcript.trim())throw Error('api');
       rememberToken(token);
@@ -289,7 +293,7 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       token=key.value.trim();key.value='';key.hidden=true;
     }
     release();
-    const active={controller:new AbortController(),reference:reference(),phase:'opening'};
+    const active={controller:new AbortController(),reference:reference(),language:options.language?.()??'en-US',phase:'opening'};
     job=active;mic.disabled=true;
     status.textContent='마이크 권한을 기다리는 중…';
     try{

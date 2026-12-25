@@ -4,7 +4,7 @@ const jp=words.japanese;
 const ja='よく電話で話しています。',ko='자주 전화로 이야기하고 있어요.';
 const span=(text,value)=>[text.indexOf(value),text.indexOf(value)+value.length];
 const item=jp.define({ja,ko,jaRange:span(ja,'話しています'),koRange:span(ko,'이야기하고 있어요'),answers:['話してます','はなしています'],explanation:'회화에서는 い를 생략할 수 있다.',priority:'essential',createdAt:1});
-async function fixture(page){
+async function fixture(page,voiceResponse){
   await page.addInitScript(({item})=>{
     if(localStorage.getItem('japanese_test_seed'))return;
     localStorage.setItem('japanese_test_seed','1');
@@ -12,7 +12,27 @@ async function fixture(page){
     localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:9,name:'Synthetic fixture'}],nextId:10}));
     localStorage.setItem('srs_settings_v1',JSON.stringify({volume:0,['japaneseQuiz.v1:definition:'+item.id]:item}));
   },{item});
-  await page.route('**/*',route=>new URL(route.request().url()).hostname.endsWith('workers.dev')?route.abort():route.continue());
+  await page.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(voiceResponse&&url.pathname.endsWith('/voice-answer.js')){
+      const response=await route.fetch();
+      return route.fulfill({response,body:(await response.text())+`
+        const mountVoice=MemoryVoiceAnswer.mount;
+        MemoryVoiceAnswer.mount=(hooks,options)=>mountVoice(hooks,{
+          ...options,endpoint:'https://ja-voice.invalid',
+          capture:async()=>async()=>new Blob(['fixture'],{type:'audio/wav'})
+        });`});
+    }
+    if(url.hostname==='ja-voice.invalid'){
+      const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST,OPTIONS',
+        'Access-Control-Allow-Headers':'Authorization,Content-Type,X-Pronunciation-Reference,X-Pronunciation-Language'};
+      if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+      expect(route.request().headers()['x-pronunciation-language']).toBe('ja-JP');
+      expect(decodeURIComponent(route.request().headers()['x-pronunciation-reference'])).toBe('話しています');
+      return route.fulfill({headers,json:voiceResponse});
+    }
+    return url.hostname.endsWith('workers.dev')?route.abort():route.continue();
+  });
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
   await expect(page.locator('#studyLanguage')).toBeVisible();
@@ -36,7 +56,7 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('이야기하고 있어요');
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveCSS('color','rgb(112, 224, 212)');
     await expect(page.locator('#wordQuizEnglish')).toHaveText('よく電話で＿＿＿＿。');
-    await expect(page.locator('#wordQuizVoice')).toBeHidden();
+    await expect(page.locator('#word-voiceMic')).toBeVisible();
     await expect(page.locator('#wordQuizInput')).toBeEditable();
     await page.locator('#wordQuizInput').evaluate(el=>{el.value='話してます';});
     await page.locator('#wordQuizCheck').click();
@@ -175,3 +195,33 @@ test('bulk Japanese retirement preserves English cards without AI mode',async({p
   await page.locator('#wordQuizClose').click();await page.locator('#tabAllWords').click();
   await expect(page.locator('#allWordsCount')).toHaveText('0');
 });
+
+
+for(const [label,voiceResponse,verdict] of [
+  ['declared kana variant',{language:'ja-JP',transcript:'はな しています。',assessment:{accuracy:81,fluency:90}},'correct'],
+  ['different expression',{language:'ja-JP',transcript:'話していました。',assessment:{accuracy:100,fluency:100}},'wrong'],
+  ['incompatible Worker',{transcript:'話しています',assessment:{accuracy:100,fluency:100}},null]
+]){
+  test('Japanese voice: '+label,async({page})=>{
+    await fixture(page,voiceResponse);
+    await page.evaluate(()=>localStorage.setItem('memory-app.voice-token:https://ja-voice.invalid','a'.repeat(64)));
+    await page.locator('#studyJapanese').click();
+    await page.locator('#startJapanese').click();
+    await page.locator('#word-voiceMic').click();
+    await page.locator('#word-voiceStop').click();
+    if(verdict==='correct'){
+      await expect(page.locator('#word-voiceScores')).toContainText('발음 정확도 81');
+      await expect(page.locator('#wordQuizStatus')).toContainText('정답입니다');
+    }else if(verdict==='wrong'){
+      await expect(page.locator('#word-voiceHeard')).toHaveText(voiceResponse.transcript);
+      await page.locator('#word-voiceWrong').click();
+      await expect(page.locator('#wordQuizStatus')).toContainText('오답으로 기록');
+    }else{
+      await expect(page.locator('#word-voiceStatus')).toContainText('아직 서버에 반영되지 않았습니다');
+      await expect(page.locator('#wordQuizInput')).toBeEditable();
+    }
+    const attempts=await page.evaluate(()=>Object.entries(JSON.parse(localStorage.getItem('srs_settings_v1'))).filter(([key])=>key.includes(':attempt:')));
+    expect(attempts).toHaveLength(verdict?1:0);
+    if(verdict){expect(attempts[0][0]).toMatch(/^japaneseQuiz.v1:/);expect(attempts[0][1].verdict).toBe(verdict);}
+  });
+}

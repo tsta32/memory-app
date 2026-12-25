@@ -1,7 +1,7 @@
 # Quiz pronunciation Worker
 
 This Worker handles quiz audio only. The quiz sends a 16 kHz, mono PCM WAV
-of up to 20 seconds and an English reference sentence. The Worker makes one
+of up to 20 seconds and an English or Japanese reference expression. The Worker makes one
 unprompted Azure short-audio recognition request for the quiz transcript,
 then a separate scripted request for pronunciation accuracy, fluency,
 word accuracy and phoneme accuracy when provided. The second transcript
@@ -29,7 +29,10 @@ apps or upgrade that resource to S0. The Worker reserves the duration of both
 requests, rounded up per request, even if a request fails. A Durable Object
 keeps a four-hour rolling 31-day cap, a one-second minimum interval between
 accepted submissions and one Azure request pair in flight. A completed pair
-releases its lease immediately. An interrupted upstream connection leaves a
+releases its lease immediately. English and Japanese share this exact budget;
+the optional X-Pronunciation-Language header permits only en-US (default) or
+ja-JP. Both requests use the selected locale. Japanese responses identify
+the locale so an incompatible Worker cannot silently grade as English. An interrupted upstream connection leaves a
 lease for at most 30 seconds. The browser shows short retry countdowns before
 recording again and distinguishes them from monthly exhaustion. The browser
 also permits cancellation and ends a stuck request after 25 seconds. Only numeric quota metadata is persisted. A missing
