@@ -661,3 +661,62 @@ for(const theme of ['light','dark']){
     await expect(page.locator('#wordQuizStatus')).toContainText('오답 재출제 · 2단계');
   });
 }
+
+for(const language of ['en','ja'])test('shared correct feedback fires once after the '+language+' verdict commits',async({page})=>{
+  await fixture(page);
+  if(language==='en')await importRange(page,'followed up','후속 조치를 했다');
+  else{
+    const jp=require('../../word-quiz').japanese;
+    const entry=jp.define({ja:'電話する。',ko:'전화한다.',jaRange:[0,4],koRange:[0,4]});
+    await page.evaluate(entry=>{
+      const settings=JSON.parse(localStorage.getItem('srs_settings_v1'));
+      localStorage.setItem('srs_settings_v1',JSON.stringify(MemoryWordQuiz.japanese.append(settings,[['definition',entry.id,entry]])));
+    },entry);
+    await page.locator('#studyJapanese').click();
+  }
+  await page.evaluate(()=>{
+    // app.js is an IIFE: observe real Web Audio output and modal SVG rather
+    // than replacing nonexistent global functions.
+    window.feedbackCalls={tones:[],ok:0,balloons:0};
+    const layer=document.getElementById('wordQuizFxLayer');
+    new MutationObserver(records=>{
+      for(const record of records) for(const node of record.addedNodes){
+        if(node.nodeName.toLowerCase()==='text'&&node.textContent==='OK')window.feedbackCalls.ok++;
+        if(node.nodeName.toLowerCase()==='g')window.feedbackCalls.balloons++;
+      }
+    }).observe(layer,{childList:true});
+    const proto=(window.AudioContext||window.webkitAudioContext).prototype;
+    const oscillator=proto.createOscillator;
+    proto.createOscillator=function(){
+      const node=oscillator.call(this),start=node.start.bind(node);
+      node.start=(...args)=>{
+        window.feedbackCalls.tones.push({frequency:node.frequency.value,
+          ok:!![...layer.querySelectorAll('text')].find(t=>t.textContent==='OK'),
+          inDialog:layer.parentElement.id==='wordQuizDialog'});
+        return start(...args);
+      };
+      return node;
+    };
+    const slider=document.getElementById('volumeSlider');
+    slider.value='50';slider.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await page.locator(language==='en'?'#startWordBtn':'#startJapanese').click();
+  await enterAnswer(page,language==='en'?'incorrect':'電話する');
+  await page.locator('#wordQuizCheck').click();
+  if(language==='en'){
+    await expect(page.locator('#wordQuizManual')).toBeVisible();
+    expect(await page.evaluate(()=>window.feedbackCalls)).toEqual({tones:[],ok:0,balloons:0});
+    await page.locator('#wordQuizManual').click();
+  }
+  await expect.poll(()=>page.evaluate(()=>window.feedbackCalls.tones)).toHaveLength(6);
+  const tones=await page.evaluate(()=>window.feedbackCalls.tones);
+  expect(tones[0].frequency).toBe(1318.5);
+  expect(tones[3].frequency).toBe(1046.5);
+  expect(tones.every(t=>t.ok&&t.inDialog)).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>window.feedbackCalls.ok)).toBe(1);
+  await expect.poll(()=>page.evaluate(()=>window.feedbackCalls.balloons)).toBeGreaterThan(0);
+  const after=await stored(page);
+  const events=Object.entries(after.settings).filter(([key])=>key.startsWith(language==='en'?'wordQuiz.v1:attempt:':'japaneseQuiz.v1:attempt:'));
+  expect(events).toHaveLength(1);expect(events[0][1].verdict).toBe(language==='en'?'manual':'correct');
+  if(language==='ja')await expect(page.locator('#wordQuizNext')).toBeVisible();
+});
