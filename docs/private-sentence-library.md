@@ -68,6 +68,8 @@ unavoidable user actions into the smallest practical set with clear instructions
 Do not skip required checks, weaken safeguards, expand permissions or change
 architecture or operating policy without the required approval.
 
+Follow the [minimum necessary verification and failure-driven diagnosis rules](../AGENTS.md#minimum-necessary-verification-and-failure-driven-diagnosis). Reuse valid evidence, diagnose actual failures before expanding checks, and preserve all mandatory safety gates.
+
 ### Agent collaboration and evidence handoff
 
 For routine tasks, use one agent for implementation and proportionate verification; reuse evidence instead of repeating reviews or tests. Independent review is reserved for material design decisions, release risks, unresolved blockers or explicit user requests. Read applicable instructions once per task and recheck when the baseline changes. Do not waive mandatory tests, CI, approval gates or release checks.
