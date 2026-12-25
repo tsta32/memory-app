@@ -640,6 +640,7 @@ function mount(hooks){
     current=queue.shift()||null;
     promptBox.hidden=!current;review.hidden=true;
     input.disabled=false;input.value='';check.hidden=false;next.hidden=true;skip.hidden=true;
+    output.korean.style.removeProperty('color');
     updateStats();
     if(!current){showResults();return;}
     current.saved=false;
@@ -693,6 +694,10 @@ function mount(hooks){
     api.render(current.prompt,output,true);
     if(japanese){get('japaneseExplanation').textContent=[current.prompt.answers.length?'허용 정답 · '+current.prompt.answers.join(' / '):'',jp.classification(current.prompt.explanation).text].filter(Boolean).join(' · ');get('japaneseExplanation').hidden=!get('japaneseExplanation').textContent;}
     updateStats();
+    if(verdict!=='wrong'){
+      try{hooks.correctFeedback?.(streak,!!current.retest);}
+      catch(error){console.warn('[Word quiz] Correct feedback failed.',error);}
+    }
     announce(verdict==='wrong'?'오답으로 기록했습니다.':verdict==='manual'?'수동 정답으로 기록했습니다.':'정답입니다.');
     next.hidden=false;
     if(japanese||(current.retest&&verdict!=='wrong')){next.focus();return;}
