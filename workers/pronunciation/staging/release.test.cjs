@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {fixed,versionBody,verifyCandidate,historicalSafe,fixtureAudio,normalized}=require('./release.cjs');
+const {fixed,versionBody,verifyCandidate,historicalSafe,fixtureAudio,normalized,verifyLoggingDisabled}=require('./release.cjs');
 const fs=require('node:fs');
 const {verifyCloudflare}=require('./prepare.cjs');
 const original='00000000-0000-0000-0000-000000000001';
@@ -57,4 +57,19 @@ test('only the exact production marker and origin pass the dedicated release own
   await assert.rejects(check(mock('memory-app-voice-production-v1',fixed.origin,'secret_text')));
   await assert.rejects(check(mock('memory-app-voice-production-v1'),false));
   await check(mock('memory-app-voice-staging-v1'),false);
+});
+
+test('Worker-level logging uses explicit legacy or modern disabled fields and rejects unsafe or unknown configuration',()=>{
+  const off={observability:{logs:{enabled:false,destinations:[]},traces:{enabled:false,destinations:[]},issues:{enabled:false}},logpush:false};
+  verifyLoggingDisabled(off,{});
+  verifyLoggingDisabled({...off,observability:{...off.observability,enabled:true}},{});
+  verifyLoggingDisabled({}, {observability:{enabled:false},logpush:false,tail_consumers:[]});
+  assert.throws(()=>verifyLoggingDisabled({},{}));
+  assert.throws(()=>verifyLoggingDisabled(off,{logpush:true}));
+  assert.throws(()=>verifyLoggingDisabled(off,{tail_consumers:[{}]}));
+  assert.throws(()=>verifyLoggingDisabled(off,{observability:{traces:{enabled:true}}}));
+  assert.throws(()=>verifyLoggingDisabled(off,{observability:{logs:{enabled:true}}}));
+  assert.throws(()=>verifyLoggingDisabled(off,{observability:{issues:{enabled:true}}}));
+  assert.throws(()=>verifyLoggingDisabled(off,{observability:{enabled:true}}));
+  assert.throws(()=>verifyLoggingDisabled(off,{observability:{logs:{destinations:['unexpected']}}}));
 });

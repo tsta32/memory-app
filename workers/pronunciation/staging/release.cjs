@@ -19,6 +19,28 @@ const fixtures=[
   {locale:'en-US',name:'en',reference:'hello',url:'https://upload.wikimedia.org/wikipedia/commons/5/52/En-us-hello.ogg',sha:'ade8485f1cfd454e27ec1bb93cc0234d3187b2507230f72e96f46ac686e82972',match:/^hello$/i}
 ];
 function safe(condition,message){if(!condition)throw new Error(message);}
+// Worker-level logging is independent of version bindings. Use the dedicated
+// script-settings endpoint and current Worker API, not just legacy version settings.
+// https://developers.cloudflare.com/api/workers/legacy/scripts/settings/methods/get/
+// https://developers.cloudflare.com/api/workers/methods/get/
+function verifyLoggingDisabled(worker,scriptSettings){
+  const isRecord=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+  safe(isRecord(worker)&&isRecord(scriptSettings),'Missing Worker-level logging metadata');
+  const flags=[worker,scriptSettings].map(s=>({
+    legacy:s.observability?.enabled,logs:s.observability?.logs?.enabled,
+    traces:s.observability?.traces?.enabled,issues:s.observability?.issues?.enabled,
+    logpush:s.logpush,tail:s.tail_consumers==null?0:Array.isArray(s.tail_consumers)?s.tail_consumers.length:'invalid',
+    destinations:['logs','traces'].map(k=>s.observability?.[k]?.destinations).map(v=>v==null?0:Array.isArray(v)?v.length:'invalid')
+  }));
+  // Only booleans, counts, or the literal 'invalid'; never log settings/binding values.
+  const normalizedFlags=flags.map(x=>Object.fromEntries(Object.entries(x).map(([k,v])=>[k,k==='tail'||k==='destinations'?v:v===undefined?'absent':typeof v==='boolean'?v:'invalid'])));
+  // A nested logs.enabled is the actual Logs switch; the legacy flag is its
+  // shorthand. An absent shorthand must not block an explicitly disabled switch.
+  const goodFlags=flags.every(x=>['legacy','logs','traces','issues','logpush'].every(k=>x[k]===undefined||typeof x[k]==='boolean')&&
+    (x.logs??x.legacy)!==true&&x.traces!==true&&x.issues!==true&&x.logpush!==true&&x.tail===0&&x.destinations.every(n=>n===0));
+  const explicitOff=flags.some(x=>(x.logs??x.legacy)===false);
+  safe(goodFlags&&explicitOff,'Worker logging mismatch (Worker API, script-level API): '+JSON.stringify(normalizedFlags));
+}
 function normalized(text){return text.normalize('NFKC').replace(/[\s、。.,!?！？]/gu,'').trim();}
 function bindings(v){safe(Array.isArray(v.bindings),'Missing version bindings');
   const map=Object.fromEntries(v.bindings.map(b=>[b.name,b]));
@@ -132,12 +154,18 @@ async function release(env=process.env){
   safe(Array.isArray(list.result)&&Number(list.result_info?.total_pages??1)===1&&list.result.every(w=>[fixed.name,'memory-app-voice-ui-test'].includes(w.name)),'Unknown Worker inventory');
   const w=list.result.find(w=>w.name===fixed.name);
   safe(w&&/^[0-9a-f-]{32,36}$/i.test(w.id),'Worker identity mismatch');
-  const settings=(await api(script+'/settings')).result;
-  safe(settings?.observability?.enabled===false&&settings.logpush!==true&&!settings.tail_consumers?.length,'Worker logging mismatch');
+  const checkLogging=async()=>{
+    const [workerInfo,scriptSettings]=await Promise.all([api('/workers/'+w.id),api(script+'/script-settings')]);
+    safe(workerInfo.result?.id===w.id&&workerInfo.result?.name===fixed.name,'Worker identity changed');
+    verifyLoggingDisabled(workerInfo.result,scriptSettings.result);
+  };
+  await checkLogging();
+  console.log('Verified logging disabled and no log consumers');
   const versions='/workers/'+w.id+'/versions';
   const originalId=await active(api);
   const getVersion=async id=>(await api(versions+'/'+id+'?include=modules')).result;
   const base=await getVersion(originalId);validateBase(base);
+  console.log('Verified original deployment bindings, quota and compatibility');
   const code=fs.readFileSync(path.join(__dirname,'../index.mjs'));
   safe(digest(code)===fixed.sha256,'Unexpected candidate source');
   fixtureAudio(env.RUNNER_TEMP);
@@ -150,6 +178,7 @@ async function release(env=process.env){
     safe(Array.isArray(all)&&all.length>0&&all.length<=40&&Number(history.result_info?.total_pages??1)===1,'Cannot verify retained versions before preview enablement');
     for(const v of all){safe(validId(v.id),'Invalid retained version ID');safe(historicalSafe(await getVersion(v.id)),'Retained version not confirmed safe; no preview enabled');}
   }
+  console.log('Verified live route and candidate preview safety before upload');
   const temp=crypto.randomBytes(32).toString('hex'); // In-memory only, candidate-only digest.
   const upload=async testDigest=>{
     const version=(await api(versions,'POST',versionBody(base,code,testDigest))).result;
@@ -187,6 +216,7 @@ async function release(env=process.env){
       fs.rmSync(path.join(env.RUNNER_TEMP,'voice-preview-restore'),{force:true});
     }
   }
+  await checkLogging();
   safe(finalId&&await active(api)===originalId,'Deployment changed before cutover');
   // Only the exact verified source, original production bindings, no migrations.
   const deploy=async version=>api(script+'/deployments','POST',{strategy:'percentage',versions:[{version_id:version,percentage:100}]});
@@ -218,4 +248,4 @@ if(require.main===module)(process.argv[2]==='restore'?restore():release()).catch
   // Do not print stack, API responses, bindings, transcripts or credentials.
   console.error(error instanceof Error?error.message:'Unknown release error');process.exitCode=1;
 });
-module.exports={fixed,bindings,validateBase,versionBody,verifyCandidate,historicalSafe,fixtureAudio,normalized};
+module.exports={fixed,bindings,validateBase,versionBody,verifyCandidate,historicalSafe,fixtureAudio,normalized,verifyLoggingDisabled};
