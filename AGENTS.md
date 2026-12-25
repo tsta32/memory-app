@@ -61,6 +61,10 @@ unavoidable user actions into the smallest practical set with clear instructions
 Do not skip required checks, weaken safeguards, expand permissions or change
 architecture or operating policy without the required approval.
 
+### Minimum necessary verification and failure-driven diagnosis
+
+Plan the shortest safe end-to-end path before implementation. Inspect only relevant code and instructions; reuse unchanged evidence and existing functionality. Run the minimum targeted checks plus mandatory CI and release gates. Do not repeat successful checks unless their inputs or assumptions changed. On failure, inspect the exact error code/log and known failure records first, then investigate likely causes and expand verification only as evidence warrants. Record reproducible failures, root causes, fixes and prevention in the relevant PR or existing engineering issue/runbook; do not mix engineering failures with private learner answer records. Never omit required integrity, security, authentication, compatibility or deployment checks. Avoid repeated analysis without implementation progress; report precise blockers.
+
 ## Agent collaboration and evidence handoff
 
 For routine tasks, use one agent for implementation and proportionate verification; reuse evidence instead of repeating reviews or tests. Independent review is reserved for material design decisions, release risks, unresolved blockers or explicit user requests. Read applicable instructions once per task and recheck when the baseline changes. Do not waive mandatory tests, CI, approval gates or release checks.
