@@ -25,7 +25,8 @@ function verifyInvocation(context) {
   }
 }
 
-async function verifyCloudflare({account,token,subdomain,fetcher=fetch}) {
+async function verifyCloudflare({account,token,subdomain,fetcher=fetch,productionVoiceRelease=false}) {
+  if (productionVoiceRelease && subdomain!=='memory-app-voice-test') throw Error('Wrong production voice account');
   targets(subdomain);
   if (subdomain==='tsta32') throw Error('The production workers.dev subdomain cannot be used for staging');
   if (!/^[0-9a-f]{32}$/.test(account ?? '') || !token) throw Error('Dedicated staging Cloudflare credentials are required');
@@ -48,10 +49,13 @@ async function verifyCloudflare({account,token,subdomain,fetcher=fetch}) {
   for (const name of [worker,app]) {
     const response=await get('/scripts/'+name+'/settings');
     const result=await response.json();
-    if (response.status===404 && result.errors?.some(error=>error.code===10007)) continue;
+    if (response.status===404 && result.errors?.some(error=>error.code===10007) && !(productionVoiceRelease && name===worker)) continue;
     const bindings = result.result?.bindings;
+    const expectedMarker=productionVoiceRelease && name===worker?'memory-app-voice-production-v1':marker;
     if (response.ok && bindings?.some(binding=>
-      binding.type==='plain_text' && binding.name==='VOICE_STAGING_OWNER' && binding.text===marker)) continue;
+      binding.type==='plain_text' && binding.name==='VOICE_STAGING_OWNER' && binding.text===expectedMarker) &&
+      (!(productionVoiceRelease && name===worker) || bindings.some(binding=>
+        binding.type==='plain_text' && binding.name==='PWA_ORIGIN' && binding.text==='https://tsta32.github.io'))) continue;
     // The previously deployed asset-only UI cannot hold runtime variables.
     // Recognize only that exact deployment on the already verified test account.
     if (response.ok && name===app && subdomain==='memory-app-voice-test' &&
@@ -65,7 +69,7 @@ async function verifyCloudflare({account,token,subdomain,fetcher=fetch}) {
             build.appOrigin===appOrigin && build.voiceOrigin===voiceOrigin) continue;
       }
     }
-    throw Error('Destination already exists without the staging ownership marker: '+name);
+    throw Error('Destination ownership/origin not verified: '+name+' (settings HTTP '+response.status+')');
   }
 }
 

@@ -23,7 +23,7 @@ function normalized(text){return text.normalize('NFKC').replace(/[\s、。.,!?�
 function bindings(v){safe(Array.isArray(v.bindings),'Missing version bindings');
   const map=Object.fromEntries(v.bindings.map(b=>[b.name,b]));
   safe(v.bindings.length===Object.keys(required).length&&Object.entries(required).every(([n,t])=>map[n]?.type===t),'Unexpected binding inventory; stop');
-  safe(map.PWA_ORIGIN.text===fixed.origin&&map.VOICE_STAGING_OWNER.text==='memory-app-voice-staging-v1','Wrong Worker origin/ownership');
+  safe(map.PWA_ORIGIN.text===fixed.origin&&map.VOICE_STAGING_OWNER.text==='memory-app-voice-production-v1','Wrong Worker origin/ownership');
   const q=map.VOICE_QUOTA;
   safe(q.class_name==='VoiceQuota'&&(!q.script_name||q.script_name===fixed.name)&&typeof q.namespace_id==='string'&&q.namespace_id.length>0,'No verified existing quota namespace');
   return map;
@@ -126,7 +126,7 @@ async function speechSmoke(url,token){
 async function release(env=process.env){
   verifyInvocation(env);safe(env.VOICE_STAGING_SUBDOMAIN===fixed.subdomain,'Wrong staging account');
   const account=env.CLOUDFLARE_ACCOUNT_ID,token=env.CLOUDFLARE_API_TOKEN;
-  await verifyCloudflare({account,token,subdomain:fixed.subdomain});
+  await verifyCloudflare({account,token,subdomain:fixed.subdomain,productionVoiceRelease:true});
   const api=makeClient(account,token);
   const list=await api('/workers?per_page=100');
   safe(Array.isArray(list.result)&&Number(list.result_info?.total_pages??1)===1&&list.result.every(w=>[fixed.name,'memory-app-voice-ui-test'].includes(w.name)),'Unknown Worker inventory');
