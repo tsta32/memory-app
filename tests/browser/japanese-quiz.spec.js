@@ -304,3 +304,36 @@ test('manual Japanese literal import is atomic, idempotent and preserves non-lit
   await page.locator('#startJapanese').click();
   await expect(page.locator('#japaneseLiteral')).toBeVisible();
 });
+
+test('Japanese natural meaning import and editing retain highlights and the original literal',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await fixture(page);
+  await page.locator('#studyJapanese').click();
+  await page.locator('#tabAdd').click();
+  await page.locator('#manageJapanese').click();
+  const natural='자주 통화해요.';
+  const row={id:crypto.randomUUID(),target:item.id,ja,ko,natural,range:span(natural,'통화해요'),parents:[]};
+  const doc={kind:jp.meaningKind,version:1,entries:[row]};
+  const file={name:'meaning.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))};
+  await page.locator('#wordQuizImport').setInputFiles(file);
+  await expect(page.locator('#wordQuizStatus')).toContainText('의역 1개');
+  await page.locator('#wordQuizSource').selectOption(item.id);
+  const field=page.locator('#wordQuizSourceKo');
+  await expect(field).toHaveValue(natural);
+  await field.fill('자주 전화해요.');
+  await page.getByRole('button',{name:'의역만 저장',exact:true}).click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('의역 저장 완료');
+  await page.locator('#wordQuizImport').setInputFiles(file);
+  await expect(page.locator('#wordQuizStatus')).toContainText('중복 1개');
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#tabAllWords').click();
+  await page.locator('#allWordsSearch').fill('전화해요');
+  await expect(page.locator('#allWordsList')).toContainText('자주 전화해요.');
+  await page.locator('#tabQuiz').click();
+  await page.locator('#startJapanese').click();
+  await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('전화해요');
+  await expect(page.locator('#japaneseLiteral')).toHaveText('('+literal.text+')');
+  const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')));
+  expect(jp.records(state).definitions).toEqual([item]);
+  expect(jp.records(state).retired.size).toBe(0);
+});

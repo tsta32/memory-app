@@ -90,8 +90,9 @@ const gradePrefix='wordQuizGrade.v1:';
 const japanesePrefix='japaneseQuiz.v1:';
 const isEnglishJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix)||key.startsWith(gradePrefix);
 const japaneseReviewPrefix='japaneseReview.v1:';
+const meaningPrefix='japaneseMeaning.v1:';
 const japaneseLiteralPrefix='japaneseLiteral.v1:';
-const isJournalKey=key=>key.startsWith(translationPrefix)||isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix)||key.startsWith(japaneseLiteralPrefix);
+const isJournalKey=key=>key.startsWith(meaningPrefix)||key.startsWith(translationPrefix)||isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix)||key.startsWith(japaneseLiteralPrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
 const keyEntry=(type,id)=>type==='grade'?gradePrefix+id:prefix+type+':'+id;
 const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
@@ -582,7 +583,68 @@ function applyJapaneseLiterals(settings,document){
   japaneseLiterals(next);
   return {settings:added?next:settings,added,skipped,blocked:0};
 }
+// The immutable source pair stays available for literals, review receipts and retries.
+const meaningKind='memory-app-japanese-meanings';
+function checkMeaning(e,original){
+  if(!original||!goodId(e?.id)||!goodId(e.target)||
+    Object.keys(e).sort().join(',')!=='id,ja,ko,natural,parents,range,target'||
+    e.target!==original.id||e.ja!==original.ja||e.ko!==original.ko||
+    !validLine(e.natural)||!validRange(e.natural,e.range,false)||
+    !Array.isArray(e.parents)||e.parents.some(p=>!goodId(p))||new Set(e.parents).size!==e.parents.length)
+    throw Error('현재 의역의 원문 또는 강조 범위를 확인해 주세요.');
+}
+function meaningView(settings){
+  const journal=records(settings,true);
+  const originals=new Map(journal.definitions.map(d=>[d.id,d]));
+  const heads=translationHeads(settings,meaningPrefix,e=>checkMeaning(e,originals.get(e?.target)),
+    (e,p)=>e.target===p.target);
+  for(const versions of heads.values())versions.sort((a,b)=>a.id.localeCompare(b.id));
+  const definitions=journal.definitions.map(d=>{
+    const versions=heads.get(d.id);
+    if(versions?.length!==1||journal.retired.has(d.id))return d;
+    const {natural:ko,range:koRange}=versions[0];
+    // Only update exact generated glosses. Never rewrite authored notes.
+    const label=d.ja.slice(...d.jaRange)+' — ';
+    const gloss=label+d.ko.slice(...d.koRange);
+    const replacement=label+ko.slice(...koRange);
+    let explanation=d.explanation;
+    if(japaneseClassification(explanation).text===gloss){
+      const updated=explanation.slice(0,-gloss.length)+replacement;
+      explanation=updated.length<=500?updated:explanation.slice(0,-gloss.length).trim();
+    }
+    return {...d,ko,koRange,explanation};
+  });
+  return {...journal,definitions,heads,originals};
+}
+function applyMeanings(settings,doc){
+  if(doc?.version!==1||doc.kind!==meaningKind||!Array.isArray(doc.entries)||
+     !doc.entries.length||doc.entries.length>100)throw Error('현재 의역 파일 형식을 확인해 주세요.');
+  const {heads,originals,retired}=meaningView(settings);
+  const next={...settings},seen=new Set(),changed=new Set();
+  for(const e of doc.entries){
+    checkMeaning(e,originals.get(e?.target));
+    if(retired.has(e.target)||seen.has(e.target))throw Error('현재 삭제되었거나 중복된 표현입니다.');
+    seen.add(e.target);
+    const key=meaningPrefix+e.id;
+    if(Object.hasOwn(next,key)){
+      if(JSON.stringify(next[key])!==JSON.stringify(e))throw Error('현재 의역 기록과 충돌합니다.');
+      continue;
+    }
+    const parents=(heads.get(e.target)||[]).map(v=>v.id);
+    if(JSON.stringify(parents)!==JSON.stringify(e.parents))throw Error('현재 의역이 변경되었습니다. 다시 열어서 확인해 주세요.');
+    next[key]=e;changed.add(e.target);
+  }
+  const active=new Map();
+  for(const d of meaningView(next).definitions){
+    if(retired.has(d.id))continue;
+    const key=japaneseSignature(d);
+    if(active.has(key)&&(changed.has(d.id)||changed.has(active.get(key))))throw Error('현재 같은 표현과 뜻이 이미 있습니다.');
+    active.set(key,d.id);
+  }
+  return {settings:changed.size?next:settings,added:changed.size,skipped:seen.size-changed.size};
+}
 const japanese={
+  meaningView,meaningKind,applyMeanings,
   literals:japaneseLiterals,literalKind:japaneseLiteralKind,literalProposal:japaneseLiteralProposal,applyLiterals:applyJapaneseLiterals,
   reviews:japaneseReviews,appendReview:appendJapaneseReview,reviewTypes,reviewStates,
   classification:japaneseClassification,classifiedExplanation:classifiedJapaneseExplanation,matches:japaneseMatches,classificationLabel:japaneseClassificationLabel,
@@ -606,19 +668,19 @@ function validateTranslation(e){
     throw Error('Invalid translation');
 }
 const sameSource=(e,c)=>e.target===c.id&&e.en===c.en&&e.ko===c.ko;
-function translationIndex(settings){
+function translationHeads(settings,eventPrefix,validate,linked){
   const events=new Map(),heads=new Map(),children=new Map(),roots=[];
   for(const [k,e] of Object.entries(settings)){
-    if(!k.startsWith(translationPrefix))continue;
-    validateTranslation(e);
-    if(k!==translationPrefix+e.id)throw Error('Invalid translation identity');
+    if(!k.startsWith(eventPrefix))continue;
+    validate(e);
+    if(k!==eventPrefix+e.id)throw Error('Invalid translation identity');
     events.set(e.id,e);
     if(!e.parents.length)roots.push(e);
   }
   for(const e of events.values()){
     for(const p of e.parents){
       const prev=events.get(p);
-      if(!prev||!sameSource(e,{...prev,id:prev.target}))throw Error('Missing translation parent');
+      if(!prev||!linked(e,prev))throw Error('Missing translation parent');
       if(!children.has(p))children.set(p,[]);
       children.get(p).push(e);
     }
@@ -636,6 +698,11 @@ function translationIndex(settings){
     }
   }
   if(roots.length!==events.size)throw Error('Translation cycle');
+  return heads;
+}
+function translationIndex(settings){
+  const heads=translationHeads(settings,translationPrefix,validateTranslation,
+    (e,prev)=>sameSource(e,{...prev,id:prev.target}));
   return card=>(heads.get(card.id)||[]).filter(e=>sameSource(e,card)).sort((a,b)=>a.id.localeCompare(b.id));
 }
 function applyTranslations(settings,cards,doc){
@@ -659,7 +726,7 @@ function applyTranslations(settings,cards,doc){
   return {settings:next,added};
 }
 const translations={kind:translationKind,index:translationIndex,apply:applyTranslations};
-function validateJournals(settings){translationIndex(settings);records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
+function validateJournals(settings){meaningView(settings);translationIndex(settings);records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
 const api={translations,japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
