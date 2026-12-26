@@ -47,11 +47,13 @@ async function fixture(page,enabled=true,transcript,extra){
 }
 async function importRange(page,target,translation,source=card){
   const entry=await define(source,{en:span(source.en,target),ko:span(source.ko,translation)});
-  await page.locator('#manageWordBtn').click();
+  await page.locator('#tabAdd').click();
+  await page.locator('#addPane > #manageWordBtn:last-child').click();
   await page.locator('#wordQuizImport').setInputFiles({name:'synthetic.json',mimeType:'application/json',
     buffer:Buffer.from(JSON.stringify({kind:'memory-app-word-quiz-range-candidates',version:1,entries:[entry]}))});
   await expect(page.locator('#wordQuizStatus')).toContainText('범위 1개');
   await page.locator('#wordQuizClose').click();
+  await page.locator('#tabQuiz').click();
   return entry;
 }
 async function enterAnswer(page,value){
@@ -103,7 +105,8 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
 test('manual range edit retires the original and delete stops future questions',async({page})=>{
   await fixture(page);
   const entry=await importRange(page,'followed up','후속 조치를 했다');
-  await page.locator('#manageWordBtn').click();
+  await page.locator('#tabAdd').click();
+  await page.locator('#addPane > #manageWordBtn:last-child').click();
   await page.getByRole('button',{name:'선택 범위 수정'}).click();
   await expect(page.locator('#wordQuizSave')).toHaveText('새 범위로 교체');
   await page.locator('#wordQuizSourceEn').evaluate(el=>el.setSelectionRange(3,13));
@@ -115,6 +118,7 @@ test('manual range edit retires the original and delete stops future questions',
   expect((await stored(page)).settings['wordQuiz.v1:retire:'+entry.id]).toBe(true);
   await page.getByRole('button',{name:'삭제',exact:true}).click();
   await page.locator('#wordQuizClose').click();
+  await page.locator('#tabQuiz').click();
   await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('출제할 단어 범위가 없습니다');
 });
@@ -274,7 +278,8 @@ test('reimport skips equivalent ranges without changing existing records',async(
   await importRange(page,'identified','파악하고');
   const before=await stored(page);
   const duplicate=await define(card,{en:span(card.en,'identified'),ko:span(card.ko,'파악하고')});
-  await page.locator('#manageWordBtn').click();
+  await page.locator('#tabAdd').click();
+  await page.locator('#addPane > #manageWordBtn:last-child').click();
   await page.locator('#wordQuizImport').setInputFiles({name:'duplicate.json',mimeType:'application/json',
     buffer:Buffer.from(JSON.stringify({kind:'memory-app-word-quiz-range-candidates',version:1,entries:[duplicate]}))});
   await expect(page.locator('#wordQuizStatus')).toContainText('중복 1개');
@@ -643,7 +648,8 @@ test('the existing private import applies word grades without changing study or 
       id:entry.id,sourceSha256:entry.sourceSha256,priority:null,work:null,grade:'supplementary'
     }]
   }))};
-  await page.locator('#manageWordBtn').click();
+  await page.locator('#tabAdd').click();
+  await page.locator('#addPane > #manageWordBtn:last-child').click();
   await page.locator('#wordQuizImport').setInputFiles(file);
   await expect(page.locator('#wordQuizStatus')).toHaveText('검증된 단어 등급을 저장했습니다.');
   await page.locator('#wordQuizImport').setInputFiles(file);

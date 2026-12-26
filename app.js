@@ -786,7 +786,7 @@ function translationEditor(wrap,c,koInput,enInput){
 }
 loadTranslations();
 on('showEnglishLiteral','change',function(){
-  try{saveTranslationSettings({...readTranslationSettings(),showEnglishLiteral:this.checked});$('translationStatus').textContent='표시 설정을 저장했습니다.';}
+  try{saveTranslationSettings({...readTranslationSettings(),showEnglishLiteral:this.checked});$('translationStatus').textContent='';}
   catch(e){loadTranslations();$('translationStatus').textContent='표시 설정을 저장하지 못했습니다.';}
 });
 window.addEventListener('storage',function(e){if(e.key===SETTINGS_KEY){loadTranslations();renderAllCards();}});
@@ -2862,8 +2862,15 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
 on('checkBtn','click',checkAnswer);on('nextBtn','click',handleResultNext);
 on('markCorrectBtn','click',function(){if(!current||currentIsRetest||!pendingDiff||answerSettled)return;finalizeCorrect(true);});
 on('skipRetestBtn','click',skipRetestCard);
-var cancelStudyId='';
-on('cancelSessionBtn','click',function(){if(!quizIsActive())return;cancelStudyId=studyId;$('cancelModal').classList.add('show');});
+on('cancelSessionBtn','click',function(){
+  if(!quizIsActive()||quizModalOpen())return;
+  endStudySession('cancelled');
+  current=null;pendingDiff=null;
+  TABS.forEach(function(t){$(t.btn).disabled=false;});
+  $('quizScreen').style.display='none';
+  $('setupScreen').style.display='block';
+  refreshSetupInfo();
+});
 
 // 테스트 현황 모달
 on('failAllBtn','click',function(){
@@ -3678,8 +3685,6 @@ on('trendRunBtn','click',function(){
   });
 });
 
-on('cancelModalBack','click',function(){$('cancelModal').classList.remove('show');});
-on('cancelModalConfirm','click',function(){if(!quizIsActive()||cancelStudyId!==studyId||!$('cancelModal').classList.contains('show'))return;endStudySession('cancelled');$('cancelModal').classList.remove('show');current=null;pendingDiff=null;TABS.forEach(function(t){$(t.btn).disabled=false;});$('quizScreen').style.display='none';$('setupScreen').style.display='block';refreshSetupInfo();});
 
 document.addEventListener('keydown',function(e){
   if(e.key!=='Enter')return;

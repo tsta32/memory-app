@@ -33,7 +33,7 @@ async function start(page,practice=false){
   await page.locator(practice?'#practiceBtn':'#startBtn').click();
   await expect(page.locator('#quizScreen')).toBeVisible();
 }
-async function cancel(page){await page.locator('#cancelSessionBtn').click();await page.locator('#cancelModalConfirm').click();}
+async function cancel(page){await page.locator('#cancelSessionBtn').click();}
 
  test('all 200 templates migrate without changing history; context edits persist through backup and restore',async({browser})=>{
   const {page,context,errors,workers}=await openFixture(browser,{all:true});

@@ -32,7 +32,13 @@ test('private translations overlay sentence and word prompts without changing th
   await page.reload();
   await page.locator('#memory-sync-local').click();
   await expect(page.locator('#allCardsPane .fc-ko').first()).toContainText(pair.natural);
-  await page.locator('#showEnglishLiteral').evaluate(el=>el.click());
+  await page.locator('#englishQuizHome #showEnglishLiteral').uncheck();
+  await page.locator('#quizPriorityMode').selectOption('all');
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#japaneseLiteral')).toBeHidden();
+  await page.locator('#wordTranslationHint').click();
+  await expect(page.locator('#japaneseLiteral')).toHaveText('('+pair.literal+')');
+  await page.locator('#wordQuizClose').click();
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#startBtn').click();
   await expect(page.locator('#koreanText')).toHaveText(pair.natural);

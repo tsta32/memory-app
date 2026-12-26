@@ -38,7 +38,7 @@ async function data(page){return page.evaluate(()=>JSON.parse(localStorage.getIt
 async function current(page){return page.evaluate(()=>JSON.parse(localStorage.getItem('memory_study_session_v1')).state);}
 async function answer(page,text){await page.waitForTimeout(320);await page.locator('#answerInput').fill(text);await page.locator('#checkBtn').click();}
 async function restart(page){await page.locator('#restartBtn').click();}
-async function cancel(page){await page.locator('#cancelSessionBtn').click();await page.locator('#cancelModalConfirm').click();}
+async function cancel(page){await page.locator('#cancelSessionBtn').click();}
 async function start(page,mode='translation',practice=false){await page.locator('#quizPromptMode').selectOption(mode);await page.locator(practice?'#practiceBtn':'#startBtn').click();await expect(page.locator('#quizScreen')).toBeVisible();}
 function healthy(app){expect(app.errors).toEqual([]);expect(app.workerRequests).toEqual([]);}
 
