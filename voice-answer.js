@@ -256,9 +256,16 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       showScores(payload.assessment,payload.assessmentError);
       result.hidden=false;
       const comparison=compare(active.transcript,active.reference);
-      if(comparison.pass){
+      let reading='';
+      if(!comparison.pass&&active.language==='ja-JP'&&options.matchReading){
+        status.textContent='일본어 읽기 비교 중…';cancel.hidden=false;
+        reading=await options.matchReading(active.transcript);
+        if(job!==active||!canAnswer(active.reference))return;
+        cancel.hidden=true;
+      }
+      if(comparison.pass||reading){
         job=undefined;mic.hidden=true;
-        status.textContent='음성 답변이 정답과 일치했습니다.';
+        status.textContent=reading?'읽기 일치 · '+active.transcript+' → '+reading:'음성 답변이 정답과 일치했습니다.';
         commit(active.transcript,'match');
         return;
       }

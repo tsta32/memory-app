@@ -60,7 +60,8 @@ function mount(hooks){
     reference:()=>current.prompt.en.target,
     compare:(answer,reference)=>({pass:japanese?jp.grade(answer,current.prompt,true):hooks.grade(answer,reference)}),
     commit:(answer,verdict)=>{if(current){delete current.typedAnswer;current.cause=englishApi.mistakeCause(current.prompt.en.target,answer,japanese);}return finish(verdict==='match'?'correct':verdict==='correct'?'manual':'wrong',verdict==='match');}
-  },{idPrefix:'word-',plainComparison:true,language:()=>japanese?'ja-JP':'en-US',allowManualCorrect:()=>!current?.retest,
+  },{idPrefix:'word-',plainComparison:true,
+    matchReading:answer=>jp.matchSpeechReading(answer,current.prompt),language:()=>japanese?'ja-JP':'en-US',allowManualCorrect:()=>!current?.retest,
     presentText:(container,text)=>{if(japanese)displayJapanese(container,text);else container.textContent=text;}});
   function read(){return JSON.parse(localStorage.getItem(settingsKey)||'{}');}
   function write(changes){
