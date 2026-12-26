@@ -223,3 +223,14 @@ competing changes to a source. New literal revisions preserve the question ID.
 Require CI, isolated hosted mailbox validation, production release and
 reviewed private exporter/publisher pins, then verify complete actual delivery
 via a fresh catalog receipt. Do not publish actual learning data publicly.
+
+### Manual literal import fallback
+
+The owner approved importing the same private literal JSON batches from the
+existing Japanese management file picker. It accepts one or up to eight
+literal JSON files together (unzip archives first). All selected literal
+batches use the existing `applyLiterals` validation, in memory, before one
+settings write; any conflict blocks the entire selection. Identical retries
+are skipped. The normal settings capacity guard, editor-close sync and
+existing journal/identity rules apply. Other proposal types remain single-file.
+No Worker, credential, storage schema or polling changes are required.

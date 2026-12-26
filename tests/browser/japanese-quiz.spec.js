@@ -270,3 +270,37 @@ test('Japanese typed verdicts are large squares with wrong left and correct righ
   await correct.click();
   await expect(page.locator('#wordQuizStatus')).toContainText('수동 정답');
 });
+
+test('manual Japanese literal import is atomic, idempotent and preserves non-literal settings',async({page})=>{
+  await fixture(page);
+  await page.locator('#studyJapanese').click();
+  await page.locator('#tabAdd').click();
+  await page.locator('#manageJapanese').click();
+  const second=jp.define({ja:'少し休んでいます。',ko:'조금 쉬고 있어요.',jaRange:[2,8],koRange:[3,8],priority:'important',createdAt:2});
+  const input=page.locator('#wordQuizImport');
+  const payload=(name,doc)=>({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))});
+  await input.setInputFiles(payload('expression.json',{kind:jp.proposalKind,version:1,entries:[second]}));
+  await expect(page.locator('#wordQuizStatus')).toContainText('표현 1개');
+  const snapshot=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')));
+  const baseline=await snapshot();
+  const row1={id:crypto.randomUUID(),target:item.id,previous:literal.id,ja:item.ja,ko:item.ko,text:'자주 전화로 말을 하고 있어요.'};
+  const row2={id:crypto.randomUUID(),target:second.id,previous:null,ja:second.ja,ko:second.ko,text:'조금 쉬고 있습니다.'};
+  const batch=(name,row)=>payload(name,{kind:jp.literalKind,version:1,entries:[row]});
+  await input.setInputFiles([batch('first.json',row1),batch('stale.json',{...row2,ko:'changed baseline'})]);
+  await expect(page.locator('#wordQuizStatus')).toContainText('아무 직역도 저장하지 않았습니다');
+  expect(await snapshot()).toEqual(baseline);
+  const files=[batch('first.json',row1),batch('second.json',row2)];
+  await input.setInputFiles(files);
+  await expect(page.locator('#wordQuizStatus')).toContainText('직역 2개');
+  const imported=await snapshot();
+  expect(Object.fromEntries(Object.entries(imported).filter(([k])=>!k.startsWith('japaneseLiteral.v1:')))).toEqual(Object.fromEntries(Object.entries(baseline).filter(([k])=>!k.startsWith('japaneseLiteral.v1:'))));
+  expect(jp.literals(imported).get(item.id).text).toBe(row1.text);
+  expect(jp.literals(imported).get(second.id).text).toBe(row2.text);
+  await input.setInputFiles(files);
+  await expect(page.locator('#wordQuizStatus')).toContainText('중복 2개');
+  expect(await snapshot()).toEqual(imported);
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#tabQuiz').click();
+  await page.locator('#startJapanese').click();
+  await expect(page.locator('#japaneseLiteral')).toBeVisible();
+});
