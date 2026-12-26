@@ -128,7 +128,13 @@ test('real UI normalizes case and punctuation, then waits for explicit incorrect
     expect(await negative.page.locator('#diffYour span').count()).toBeGreaterThan(0);
     await expect(negative.page.locator('#nextBtn')).toHaveText('다음 문제');
     await expect(negative.page.locator('#markCorrectBtn')).toHaveText('정답으로 변경');
-    await expect(negative.page.locator('#nextBtn').locator('xpath=..')).toHaveCSS('display', 'flex');
+    await expect(negative.page.locator('#nextBtn').locator('xpath=..')).toHaveCSS('display', 'grid');
+    await expect(negative.page.locator('#nextBtn')).toHaveCSS('background-color','rgb(240, 116, 131)');
+    await expect(negative.page.locator('#markCorrectBtn')).toHaveCSS('background-color','rgb(183, 232, 106)');
+    const left=await negative.page.locator('#nextBtn').boundingBox(),right=await negative.page.locator('#markCorrectBtn').boundingBox();
+    expect(left.x).toBeLessThan(right.x);
+    expect(Math.abs(left.width-left.height)).toBeLessThan(2);
+    expect(Math.abs(right.width-right.height)).toBeLessThan(2);
     const beforeConfirm = await negative.page.evaluate(() => ({
       card: JSON.parse(localStorage.getItem('srs_cards_v2')).cards[0],
       errors: JSON.parse(localStorage.getItem('srs_error_history_v1')).records

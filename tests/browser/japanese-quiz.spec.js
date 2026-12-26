@@ -47,6 +47,7 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await fixture(page);
     const before=await page.evaluate(()=>localStorage.getItem('srs_cards_v2'));
     await page.locator('#studyJapanese').click();
+    await expect(page.locator('#japaneseCount')).toHaveValue('5');
     await expect(page.locator('#tabAllCards')).toBeHidden();
     await expect(page.locator('#tabAllWords')).toHaveText('전체 표현');
     await page.locator('#tabAllWords').click();
@@ -56,6 +57,8 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('이야기하고 있어요');
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveCSS('color','rgb(112, 224, 212)');
     await expect(page.locator('#wordQuizEnglish')).toHaveText('よく電話で＿＿＿＿。');
+    await expect(page.locator('#wordQuizEnglish .ja-kanji').first()).toHaveCSS('color','rgb(128, 216, 255)');
+    await expect(page.locator('#wordQuizEnglish .ja-hiragana').first()).toHaveCSS('color','rgb(255, 209, 122)');
     await expect(page.locator('#word-voiceMic')).toBeVisible();
     await expect(page.locator('#wordQuizInput')).toBeEditable();
     await page.locator('#wordQuizInput').evaluate(el=>{el.value='話してます';});
@@ -63,6 +66,8 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await expect(page.locator('#wordQuizStatus')).toContainText('정답입니다');
     await expect(page.locator('#wordQuizEnglish')).toHaveText(ja);
     await expect(page.locator('#japaneseExplanation')).toContainText(item.explanation);
+    await expect(page.locator('#japaneseExplanation .ja-hiragana').first()).toBeVisible();
+    await expect(page.locator('#japaneseTypedAnswer')).toHaveText('내 답변 · 話してます');
     await page.locator('#wordQuizNext').click();
     await page.locator('#wordQuizDoneBack').click();
     expect(await page.evaluate(()=>localStorage.getItem('srs_cards_v2'))).toBe(before);
@@ -214,6 +219,10 @@ for(const [label,voiceResponse,verdict] of [
       await expect(page.locator('#wordQuizStatus')).toContainText('정답입니다');
     }else if(verdict==='wrong'){
       await expect(page.locator('#word-voiceHeard')).toHaveText(voiceResponse.transcript);
+      await expect(page.locator('#word-voiceHeard .ja-kanji').first()).toHaveCSS('color','rgb(128, 216, 255)');
+      await expect(page.locator('#word-voiceExpected .ja-hiragana').first()).toHaveCSS('color','rgb(255, 209, 122)');
+      await expect(page.locator('#word-voiceWrong')).toHaveCSS('background-color','rgb(240, 116, 131)');
+      await expect(page.locator('#word-voiceCorrect')).toHaveCSS('background-color','rgb(183, 232, 106)');
       await page.locator('#word-voiceWrong').click();
       await expect(page.locator('#wordQuizStatus')).toContainText('오답으로 기록');
     }else{
@@ -225,3 +234,23 @@ for(const [label,voiceResponse,verdict] of [
     if(verdict){expect(attempts[0][0]).toMatch(/^japaneseQuiz.v1:/);expect(attempts[0][1].verdict).toBe(verdict);}
   });
 }
+
+test('Japanese typed verdicts are large squares with wrong left and correct right',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await fixture(page);
+  await page.locator('#studyJapanese').click();
+  await page.locator('#startJapanese').click();
+  await page.locator('#wordQuizInput').fill('間違い');
+  await page.locator('#wordQuizCheck').click();
+  const wrong=page.locator('#wordQuizWrong'),correct=page.locator('#wordQuizManual');
+  await expect(wrong).toHaveCSS('background-color','rgb(240, 116, 131)');
+  await expect(correct).toHaveCSS('background-color','rgb(183, 232, 106)');
+  const l=await wrong.boundingBox(),r=await correct.boundingBox();
+  expect(l.x).toBeLessThan(r.x);
+  expect(Math.abs(l.width-l.height)).toBeLessThan(2);
+  expect(Math.abs(r.width-r.height)).toBeLessThan(2);
+  expect(l.width).toBeGreaterThan(100);
+  await expect(page.locator('#japaneseTypedAnswer')).toHaveText('내 답변 · 間違い');
+  await correct.click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('수동 정답');
+});
