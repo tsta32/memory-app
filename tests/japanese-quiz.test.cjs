@@ -208,3 +208,26 @@ test('ambiguous, unpaired and oversized readings fall back to explicit answers',
   assert.equal(jp.grade('きの木の',many),false);
   assert.ok(jp.grade(many.answers[0],many));
 });
+
+test('speech-only readings load once, fail closed and leave explicit grading unchanged',async t=>{
+  const prompt={en:{target:'公園です'},answers:['こうえんです']};
+  const raw=require('node:fs').readFileSync(require.resolve('../ja-readings-v1.bin'));
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async path=>{
+    calls++;
+    assert.equal(path,'./ja-readings-v1.bin');
+    if(calls===1)throw Error('offline');
+    return new Response(raw);
+  });
+  assert.equal(jp.grade('講演です',prompt),false);
+  assert.equal(jp.grade('公園です',prompt,true),true);
+  assert.equal(calls,0);
+  assert.equal(await jp.matchSpeechReading('講演です',prompt),'');
+  assert.equal(await jp.matchSpeechReading('講演 です。',prompt),'こうえんです');
+  assert.equal(await jp.matchSpeechReading('講演でした',prompt),'');
+  assert.equal(await jp.matchSpeechReading('講演で',prompt),'');
+  assert.equal(await jp.matchSpeechReading('講演です',{en:{target:'公園です'},answers:[]}),'こうえんです');
+  assert.equal(await jp.matchSpeechReading('橋を渡る',{en:{target:'箸を渡る'},answers:[]}),'はしをわたる');
+  assert.equal(await jp.matchSpeechReading('☃',{en:{target:'☂'},answers:[]}),'');
+  assert.equal(calls,2);
+});

@@ -376,3 +376,22 @@ for(const spoken of [false,true])test('mixed Japanese blank via '+(spoken?'voice
   const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')));
   expect(jp.records(data).attempts.map(a=>[a.target,a.verdict])).toEqual([[seed.id,'correct']]);
 });
+
+test('Japanese voice fallback matches readings and displays the original recognition',async({page})=>{
+  const seed=jp.define({ja:'公園です',ko:'공원입니다',jaRange:[0,4],koRange:[0,5],answers:['こうえんです'],priority:'essential'});
+  let downloads=0;
+  page.on('request',req=>{if(req.url().endsWith('/ja-readings-v1.bin'))downloads++;});
+  await fixture(page,{language:'ja-JP',transcript:'講演です',assessment:{accuracy:81,fluency:90}},seed);
+  await page.evaluate(()=>localStorage.setItem('memory-app.voice-token:https://ja-voice.invalid','a'.repeat(64)));
+  await page.locator('#studyJapanese').click();
+  await page.locator('#startJapanese').click();
+  expect(downloads).toBe(0);
+  await page.locator('#word-voiceMic').click();
+  await page.locator('#word-voiceStop').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('정답입니다');
+  await expect(page.locator('#word-voiceStatus')).toContainText('講演です → こうえんです');
+  await expect(page.locator('#word-voiceScores')).toContainText('발음 정확도 81');
+  expect(downloads).toBe(1);
+  const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')));
+  expect(jp.records(data).attempts.map(a=>[a.target,a.verdict])).toEqual([[seed.id,'correct']]);
+});

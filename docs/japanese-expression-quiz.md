@@ -283,3 +283,22 @@ This is a local spelling rule, not a dictionary or semantic check. Exact
 answers remain accepted even when inference is unavailable or exceeds its
 work limit. Speech retains its existing space and punctuation tolerance.
 There is no new journal data, network request or full-deck preprocessing.
+
+### Japanese voice-only dictionary fallback
+
+Keep independent recognition and pronunciation assessment unchanged. After an
+ordinary spoken mismatch, compare complete kana readings on the device. An
+explicit full kana reading after a spelling takes precedence for that pair.
+This can accept homophones with different meanings. Longest-match segmentation
+uses one common reading per entry and cannot resolve every proper noun or
+accent. Unknown characters, unsupported browsers, a failed dictionary load
+or differing readings leave the normal review buttons available. Typed input
+and English use no dictionary. The UI keeps the original transcript visible.
+
+The public static asset ja-readings-v1.bin is a gzip stream fetched on demand
+via the same-origin static cache. No card, transcript or audio is part of this
+request. No sync or quiz journal changes. To rebuild, run
+`python3 scripts/build-ja-readings.py /path/to/ipadic-archive.tar.gz`.
+The script pins the source archive and embeds the redistribution notice
+(also in IPADIC-NOTICE.txt). When updating, version the filename and update
+the row count in readingIndex. Keep the optional asset out of initial precache.

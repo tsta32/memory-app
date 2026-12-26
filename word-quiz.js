@@ -763,7 +763,75 @@ function applyStudyPack(settings,doc){
   if(lit.blocked)fail();
   return {settings:append(lit.settings,changes,true),graded:changes.length,kept,added:added.added,literals:lit.added};
 }
-const japanese={studyPackKind,applyStudyPack,
+// Static, sorted MeCab IPADIC readings. Keep one string plus a line index,
+// not a JS object for every word. No user text leaves the browser here.
+function readingIndex(text){
+  const marker='\n--READINGS--\n',start=text.indexOf(marker);
+  if(start<0||!text.endsWith('\n'))throw Error('Missing reading index');
+  const offsets=new Uint32Array(142057);
+  let count=0;
+  for(let i=start+marker.length;i<text.length;i=text.indexOf('\n',i)+1)offsets[count++]=i;
+  if(count!==offsets.length)throw Error('Incomplete reading index');
+  return word=>{
+    let lo=0,hi=count;
+    while(lo<hi){
+      const mid=(lo+hi)>>>1,begin=offsets[mid],space=text.indexOf(' ',begin);
+      const key=text.slice(begin,space);
+      if(word===key)return text.slice(space+1,text.indexOf('\n',space));
+      if(word<key)hi=mid;
+      else lo=mid+1;
+    }
+    return '';
+  };
+}
+let speechLexicon;
+async function loadSpeechLexicon(){
+  if(speechLexicon)return speechLexicon;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
+  try{
+    const response=await fetch('./ja-readings-v1.bin',{mode:'same-origin',credentials:'omit',redirect:'error',signal:controller.signal});
+    if(!response.ok||!response.body)throw Error('Reading index unavailable');
+    const stream=response.body.pipeThrough(new DecompressionStream('gzip'));
+    speechLexicon=readingIndex(await new Response(stream).text());
+    return speechLexicon;
+  }finally{clearTimeout(timer);}
+}
+function speechKana(text,lookup){
+  const input=normalizeJapanese(text).replace(/[\s、。,.!?！？]/gu,'');
+  if(!input||input.length>200)return '';
+  let kana='';
+  for(let i=0;i<input.length;){
+    const ch=input[i];
+    if(/[ぁ-ゖー]/u.test(ch)){kana+=ch;i++;continue;}
+    if(/[ァ-ヶ]/u.test(ch)){kana+=String.fromCharCode(ch.charCodeAt(0)-96);i++;continue;}
+    if(!/\p{Script=Han}/u.test(ch))return '';
+    let word='',reading='';
+    for(let n=Math.min(10,input.length-i);n>0;n--){
+      word=input.slice(i,i+n);
+      reading=lookup(word);
+      if(reading)break;
+    }
+    if(!reading)return '';
+    kana+=reading;i+=word.length;
+  }
+  return kana;
+}
+async function matchSpeechReading(answer,prompt){
+  const refs=[prompt.en.target,...prompt.answers];
+  if(!answer||answer.length>400)return '';
+  try{
+    const lookup=[answer,...refs].some(v=>/\p{Script=Han}/u.test(v))?await loadSpeechLexicon():()=>'';
+    const spoken=speechKana(answer,lookup);
+    if(!spoken)return '';
+    // A declared full kana reading takes precedence over a guessed kanji reading.
+    for(let i=0;i<refs.length;i++){
+      if(/\p{Script=Han}/u.test(refs[i])&&/^[ぁ-ゖァ-ヶー]+$/u.test(refs[i+1]||''))continue;
+      if(speechKana(refs[i],lookup)===spoken)return spoken;
+    }
+  }catch{ /* Offline, unsupported or invalid dictionary: retain manual review. */ }
+  return '';
+}
+const japanese={matchSpeechReading,studyPackKind,applyStudyPack,
   meaningView,meaningKind,applyMeanings,
   literals:japaneseLiterals,literalKind:japaneseLiteralKind,literalProposal:japaneseLiteralProposal,applyLiterals:applyJapaneseLiterals,
   reviews:japaneseReviews,appendReview:appendJapaneseReview,reviewTypes,reviewStates,
