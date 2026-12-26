@@ -91,7 +91,7 @@ const japanesePrefix='japaneseQuiz.v1:';
 const isEnglishJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix)||key.startsWith(gradePrefix);
 const japaneseReviewPrefix='japaneseReview.v1:';
 const japaneseLiteralPrefix='japaneseLiteral.v1:';
-const isJournalKey=key=>isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix)||key.startsWith(japaneseLiteralPrefix);
+const isJournalKey=key=>key.startsWith(translationPrefix)||isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix)||key.startsWith(japaneseLiteralPrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
 const keyEntry=(type,id)=>type==='grade'?gradePrefix+id:prefix+type+':'+id;
 const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
@@ -593,8 +593,74 @@ const japanese={
   proposalKind:japaneseProposalKind,proposal:japaneseProposal,apply:applyJapanese,signature:japaneseSignature,
   correctionKind:japaneseCorrectionKind,correctionIdentityInput,correctionUuid,correctionIdentity,correctionProposal,applyCorrections:applyJapaneseCorrections
 };
-function validateJournals(settings){records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
-const api={japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
+// Display translations are immutable settings events, never quiz sources.
+const translationPrefix='englishTranslation.v1:';
+const translationKind='memory-app-english-translations';
+const validLine=s=>typeof s==='string'&&s.length<=1000&&!!s.trim()&&s.trim()===s&&!/[\u0000-\u001f\u007f]/u.test(s);
+function validateTranslation(e){
+  if(!e||Object.keys(e).sort().join(',')!=='en,id,ko,literal,natural,parents,target'||
+    !goodId(e.id)||!validateCard({id:e.target,en:e.en,ko:e.ko})||typeof e.target!=='string'||
+    ![e.en,e.ko].every(s=>s.trim()&&s.length<=10000)||
+    !validLine(e.literal)||!validLine(e.natural)||!Array.isArray(e.parents)||
+    e.parents.some(p=>!goodId(p))||new Set(e.parents).size!==e.parents.length)
+    throw Error('Invalid translation');
+}
+const sameSource=(e,c)=>e.target===c.id&&e.en===c.en&&e.ko===c.ko;
+function translationIndex(settings){
+  const events=new Map(),heads=new Map(),children=new Map(),roots=[];
+  for(const [k,e] of Object.entries(settings)){
+    if(!k.startsWith(translationPrefix))continue;
+    validateTranslation(e);
+    if(k!==translationPrefix+e.id)throw Error('Invalid translation identity');
+    events.set(e.id,e);
+    if(!e.parents.length)roots.push(e);
+  }
+  for(const e of events.values()){
+    for(const p of e.parents){
+      const prev=events.get(p);
+      if(!prev||!sameSource(e,{...prev,id:prev.target}))throw Error('Missing translation parent');
+      if(!children.has(p))children.set(p,[]);
+      children.get(p).push(e);
+    }
+  }
+  const pending=new Map();
+  for(const e of roots){
+    for(const child of children.get(e.id)||[]){
+      const left=(pending.get(child.id)??child.parents.length)-1;
+      pending.set(child.id,left);
+      if(!left)roots.push(child);
+    }
+    if(!children.has(e.id)){
+      if(!heads.has(e.target))heads.set(e.target,[]);
+      heads.get(e.target).push(e);
+    }
+  }
+  if(roots.length!==events.size)throw Error('Translation cycle');
+  return card=>(heads.get(card.id)||[]).filter(e=>sameSource(e,card)).sort((a,b)=>a.id.localeCompare(b.id));
+}
+function applyTranslations(settings,cards,doc){
+  if(doc?.kind!==translationKind||doc.version!==1||!Array.isArray(doc.entries)||
+     !doc.entries.length||doc.entries.length>1000)throw Error('Invalid translation file');
+  const byId=new Map(cards.map(c=>[c.id,c])),seen=new Set(),next={...settings},lookup=translationIndex(settings);
+  let added=0;
+  for(const e of doc.entries){
+    validateTranslation(e);
+    const card=byId.get(e.target),key=translationPrefix+e.id;
+    if(!card||!sameSource(e,card)||seen.has(e.target))throw Error('Translation source mismatch');
+    seen.add(e.target);
+    if(Object.hasOwn(next,key)){
+      if(JSON.stringify(e)!==JSON.stringify(next[key]))throw Error('Conflicting translation identity');
+      continue;
+    }
+    if(JSON.stringify(lookup(card).map(x=>x.id))!==JSON.stringify(e.parents))throw Error('Translation changed');
+    next[key]=e;added++;
+  }
+  translationIndex(next);
+  return {settings:next,added};
+}
+const translations={kind:translationKind,index:translationIndex,apply:applyTranslations};
+function validateJournals(settings){translationIndex(settings);records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
+const api={translations,japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);
