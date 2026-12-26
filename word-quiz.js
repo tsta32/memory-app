@@ -643,7 +643,80 @@ function applyMeanings(settings,doc){
   }
   return {settings:changed.size?next:settings,added:changed.size,skipped:seen.size-changed.size};
 }
-const japanese={
+// One estimate per wrong attempt. No transcript or answer is stored here.
+const causes={b:'무응답',a:'관사',p:'전치사',t:'시제·동사 형태',n:'단복수·3인칭',o:'어순',s:'철자',v:'어휘·기타',j:'조사',f:'활용·문장 끝',h:'경어·말투',k:'한자·가나 표기 차이',x:'표현·기타',u:'원인 기록 없음'};
+function mistakeCause(reference,actual,ja=false){
+  if(typeof actual!=='string')return 'u';
+  if(!actual.trim())return 'b';
+  const clean=s=>s.normalize('NFKC').trim().toLowerCase().replace(/[!?.,。、！？]/gu,'');
+  let a=clean(reference),b=clean(actual);
+  if(a===b)return 'u';
+  if(ja){
+    const particles=s=>s.replace(/[はがをにへとでもの]/gu,'');
+    if(particles(a)&&particles(a)===particles(b))return 'j';
+    const polite=s=>s.replace(/(でした|です|だ|ます|ください|下さい|いただけますか|くれる|くれ)$/u,'');
+    if(polite(a)&&polite(a)===polite(b))return 'h';
+    const stem=s=>s.replace(/(ませんでした|ません|ました|ます|なかった|ない|った|って|た|て|る)$/u,'');
+    if(stem(a)&&stem(a)===stem(b))return 'f';
+    let i=0;while(a[i]&&a[i]===b[i])i++;
+    a=a.slice(i);b=b.slice(i);
+    while(a&&b&&a.at(-1)===b.at(-1)){a=a.slice(0,-1);b=b.slice(0,-1);}
+    const script=(x,y)=>/^\p{Script=Han}+$/u.test(x)&&/^[ぁ-ゖ]+$/u.test(y);
+    return script(a,b)||script(b,a)?'k':'x';
+  }
+  const tokens=s=>s.split(/\s+/).filter(Boolean);
+  let x=tokens(a),y=tokens(b);
+  if([...x].sort().join(' ')===[...y].sort().join(' '))return 'o';
+  while(x.length&&x[0]===y[0]){x.shift();y.shift();}
+  while(x.length&&x.at(-1)===y.at(-1)){x.pop();y.pop();}
+  if(x.length>1||y.length>1)return 'v';
+  if([...x,...y].every(w=>/^(a|an|the)$/.test(w)))return 'a';
+  if([...x,...y].every(w=>/^(at|by|on|off|in|out|into|for|of|to|with|from|about|over|under|through|between|during|until|before|after)$/.test(w)))return 'p';
+  if(!x.length||!y.length)return 'v';
+  [a,b]=[x[0],y[0]].sort((m,n)=>m.length-n.length);
+  if([a+'s',a+'es',a.replace(/y$/,'ies')].includes(b))return 'n';
+  if([a+'d',a+'ed',a+'ing',a.replace(/e$/,'')+'ing',a.replace(/y$/,'ied')].includes(b)||
+    ['am is are was were be been','do does did done','has have had','go went gone','take took taken','send sent','make made'].some(group=>[a,b].every(w=>group.split(' ').includes(w))))return 't';
+  if(a.length>=3&&b.length-a.length<=1){
+    let i=0;while(a[i]&&a[i]===b[i])i++;
+    if(a.slice(i+(a.length===b.length?1:0))===b.slice(i+1)||a.slice(i)===b[i+1]+b[i]+b.slice(i+2))return 's';
+  }
+  return 'v';
+}
+function mistakeSummary(events,now=Date.now()){
+  const counts=new Map();
+  for(const e of events){
+    if(e.verdict!=='wrong'||e.retest||!(e.at>=now-30*86400000&&e.at<=now))continue;
+    const key=typeof e.cause==='string'&&Object.hasOwn(causes,e.cause)?e.cause:'u';
+    counts.set(key,(counts.get(key)||0)+1);
+  }
+  return [...counts].sort((a,b)=>b[1]-a[1]).map(([key,n])=>causes[key]+' '+n+'회').join(' · ')||'오답 없음';
+}
+// Import existing journal events atomically. Keep explicit device priorities.
+const studyPackKind='memory-app-japanese-study-pack';
+function applyStudyPack(settings,doc){
+  const fail=()=>{throw Error('기존 표현 또는 등급 자료가 일치하지 않습니다. 저장하지 않았습니다.');};
+  if(doc?.kind!==studyPackKind||doc.version!==1||!Array.isArray(doc.grades)||doc.grades.length>500)fail();
+  const {definitions,management,retired}=records(settings,true);
+  const byId=new Map(definitions.map(d=>[d.id,d])),seen=new Set(),prefs=preferences(management);
+  const changes=[];let kept=0;
+  for(const r of doc.grades){
+    const d=byId.get(r?.target);
+    if(!d||retired.has(d.id)||seen.has(d.id)||d.ja!==r.ja||d.ko!==r.ko||d.priority!==r.from||
+      !['essential','important','supplementary'].includes(r.to))fail();
+    seen.add(d.id);
+    if(prefs.get(d.id)?.priority){kept++;continue;}
+    if(r.to!==d.priority)changes.push(['manage',crypto.randomUUID(),{target:d.id,at:Date.now(),field:'priority',value:r.to}]);
+  }
+  const added=applyJapanese(settings,doc.expressions);
+  if(added.blocked)fail();
+  const ids=new Set(doc.expressions.entries.map(d=>d.id));
+  if(doc.literals?.entries?.length!==ids.size||doc.literals.entries.some(e=>!ids.has(e.target)||e.previous!==null))fail();
+  const lit=applyJapaneseLiterals(added.settings,doc.literals);
+  if(lit.blocked)fail();
+  return {settings:append(lit.settings,changes,true),graded:changes.length,kept,added:added.added,literals:lit.added};
+}
+const japanese={studyPackKind,applyStudyPack,
   meaningView,meaningKind,applyMeanings,
   literals:japaneseLiterals,literalKind:japaneseLiteralKind,literalProposal:japaneseLiteralProposal,applyLiterals:applyJapaneseLiterals,
   reviews:japaneseReviews,appendReview:appendJapaneseReview,reviewTypes,reviewStates,
@@ -727,7 +800,7 @@ function applyTranslations(settings,cards,doc){
 }
 const translations={kind:translationKind,index:translationIndex,apply:applyTranslations};
 function validateJournals(settings){meaningView(settings);translationIndex(settings);records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
-const api={translations,japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
+const api={mistakeCause,mistakeSummary,translations,japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);

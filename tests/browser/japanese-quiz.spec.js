@@ -337,3 +337,21 @@ test('Japanese natural meaning import and editing retain highlights and the orig
   expect(jp.records(state).definitions).toEqual([item]);
   expect(jp.records(state).retired.size).toBe(0);
 });
+
+test('Japanese optional hint and first error summary keep only a cause code',async({page})=>{
+  await fixture(page);
+  await page.locator('#studyJapanese').click();
+  await page.locator('#jpLiteralStart').uncheck();
+  await page.locator('#startJapanese').click();
+  await expect(page.locator('#japaneseLiteral')).toBeHidden();
+  await page.locator('#wordTranslationHint').click();
+  await expect(page.locator('#japaneseLiteral')).toBeVisible();
+  await page.locator('#wordTranslationHint').click();
+  await expect(page.locator('#wordTranslationHint')).toHaveText('話…');
+  await page.locator('#wordQuizInput').fill('話していました');
+  await page.locator('#wordQuizCheck').click();
+  await page.locator('#wordQuizWrong').click();
+  await expect.poll(()=>page.evaluate(()=>Object.entries(JSON.parse(localStorage.getItem('srs_settings_v1'))).find(([k])=>k.includes(':attempt:'))?.[1]?.cause)).toBe('f');
+  await page.evaluate(()=>document.querySelector('#recentMistakes').open=true);
+  await expect(page.locator('#causeSummary')).toContainText('활용·문장 끝 1회');
+});

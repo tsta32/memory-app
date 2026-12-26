@@ -30,4 +30,8 @@ test('private translations overlay sentence and word prompts without changing th
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#startBtn').click();
   await expect(page.locator('#koreanText')).toHaveText(pair.natural);
+  await page.locator('#translationHint').click();
+  await expect(page.locator('#koreanText')).toContainText(pair.literal);
+  await page.locator('#translationHint').click();
+  await expect(page.locator('#hintText')).toBeVisible();
 });
