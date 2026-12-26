@@ -1,10 +1,10 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v143';
+var CACHE_NAME = 'srs-app-v144';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=110',
+  './app.js?v=111',
   './voice-answer.js?v=13',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
@@ -14,8 +14,8 @@ var ASSETS = [
   './sync-delta.js?v=3',
   './sync-merge.js?v=4',
   './word-quiz.js?v=19',
-  './word-quiz-ui.js?v=28',
-  './sync-bootstrap.js?v=119',
+  './word-quiz-ui.js?v=29',
+  './sync-bootstrap.js?v=120',
   './storage-capacity.js?v=1',
   './error-library.js?v=2',
   './card-overrides.js?v=94',

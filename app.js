@@ -397,7 +397,7 @@ function restoreStudySession(record){
     TABS.forEach(function(t){$(t.btn).disabled=t.btn!=='tabQuiz';});
     $('testStatusFailAll').disabled=retestMode;
     updateQuizInspection();
-    $('koreanText').textContent=quizPrompt(current);$('quizMarkCheck').checked=!!quizMarkedIds[current.id];updateQuizBmBtn();
+    renderQuizPrompt(current);$('quizMarkCheck').checked=!!quizMarkedIds[current.id];updateQuizBmBtn();
     var ui=record.ui;
     Object.keys(ui.fields||{}).forEach(function(id){
       if(['boxBadge','diffMessage','footerHint','hintText','hintLabel','diffPanel','diffYour','diffAns','checkBtn','nextBtn','markCorrectBtn','skipRetestBtn'].indexOf(id)===-1)return;
@@ -807,19 +807,23 @@ on('showEnglishLiteral','change',function(){
   catch(e){loadTranslations();$('translationStatus').textContent='표시 설정을 저장하지 못했습니다.';}
 });
 window.addEventListener('storage',function(e){if(e.key===SETTINGS_KEY){loadTranslations();renderAllCards();}});
-function quizPrompt(card){
+function renderQuizPrompt(card,reveal=false){
   var btn=$('translationHint'),pair=card&&!contextMode&&translationFor(translationSource(card));
+  var root=$('koreanText'),visible=showLiteral||reveal;
   btn.hidden=!pair||!!currentIsRetest;
-  btn.textContent=pair&&!showLiteral&&pair.literal!==pair.natural?'직역 힌트':'첫 글자 힌트';
-  return contextMode?card.context:translatedText(card);
+  btn.textContent=pair&&!visible?'직역 힌트':'첫 글자 힌트';
+  root.textContent=contextMode?card.context:pair?pair.natural:card.ko;
+  if(pair&&visible){
+    var line=document.createElement('span');
+    line.className='quiz-literal';line.textContent='('+pair.literal+')';root.append(line);
+  }
 }
 on('translationHint','click',function(){
   if(!current||contextMode||currentIsRetest||answerSettled||pendingDiff)return;
   var pair=translationFor(translationSource(current));
   if(!pair)return;
   if(this.textContent==='직역 힌트'){
-    $('koreanText').textContent=pair.natural+'\n('+pair.literal+')';
-    this.textContent='첫 글자 힌트';
+    renderQuizPrompt(current,true);
   }else{
     showHint(2);this.hidden=true;
   }
@@ -1319,7 +1323,7 @@ function canInspectCard(id){
 function quizModalOpen(){return !!document.querySelector('.modal-overlay.show')||!!$('wordQuizDialog')?.open;}
 function refreshEditedQuiz(){
   if(!quizIsActive()||!current)return;
-  $('koreanText').textContent=quizPrompt(current);
+  renderQuizPrompt(current);
   if(currentIsRetest&&currentRetestStage===1){$('hintText').textContent=buildAnswerSilhouette(current.en);}
   else showHint(hintLevel);
 }
@@ -2160,7 +2164,7 @@ function loadNext(){
   updateQuizBmBtn();
   $('boxBadge').textContent=isRetest?'오답 재출제 · '+currentRetestStage+'단계':isRetry?'재도전':(current.stage===0?'새 카드':'Lv'+current.stage+' · '+STAGE_DAYS[Math.min(current.stage-1,STAGE_DAYS.length-1)]+'일');
   updateQuizInspection();
-  $('koreanText').textContent=quizPrompt(current);showHint(0);
+  renderQuizPrompt(current);showHint(0);
   if(isRetest&&currentRetestStage===1){$('hintText').textContent=buildAnswerSilhouette(current.en);$('hintText').style.display='block';$('hintText').style.color='var(--warning)';$('hintLabel').textContent='영어 실루엣 힌트 · 1단계';$('hintLabel').style.display='block';}
   else if(isRetest){$('hintText').style.display='none';$('hintLabel').style.display='none';}
   updateStats();
@@ -2772,14 +2776,9 @@ var voiceAnswer=window.MemoryVoiceAnswer?.mount({
 });
 if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizUI){
   window.MemoryWordQuizUI.mount({
-    literalHint:function(source){
-      var pair=translationFor(source);
-      return !showLiteral&&pair&&pair.literal!==source.ko&&pair.literal!==pair.natural?pair.literal:'';
-    },
     translation:function(source){
       var pair=translationFor(source);
-      if(!pair)return '';
-      return pair.natural+(showLiteral&&pair.literal!==source.ko&&pair.literal!==pair.natural?'\n('+pair.literal+')':'');
+      return pair?{natural:pair.natural,literal:pair.literal,visible:showLiteral}:null;
     },
     getCards:function(){
       var raw=localStorage.getItem(CARDS_KEY), snapshot=raw?JSON.parse(raw).cards:cards;
