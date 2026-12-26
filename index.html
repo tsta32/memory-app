@@ -153,7 +153,8 @@ html[data-study-language="ja"] #wordQuizInput:disabled{opacity:1;color:var(--tex
 #japaneseReviewContent textarea{width:100%;box-sizing:border-box;padding:10px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;}
 .japanese-review-row{display:grid;gap:8px;border-top:1px solid var(--border);padding:12px 0;}
 .word-source{display:block;margin:4px 0;overflow-wrap:anywhere;}
-.word-source span{display:block;}
+.word-source > span{display:block;}
+.word-source .ja-hiragana,.word-source .ja-kanji{display:inline;}
 .word-priority{margin:4px 0;}
 #wordQuizStatus{margin:10px 0 0;}
 .word-quiz-count-accent{color:var(--info);}

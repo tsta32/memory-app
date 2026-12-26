@@ -52,6 +52,16 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await expect(page.locator('#tabAllWords')).toHaveText('전체 표현');
     await page.locator('#tabAllWords').click();
     await expect(page.locator('#allWordsList')).toContainText('話しています');
+    // Search must keep colored Japanese runs inline inside the source sentence.
+    await page.locator('#allWordsSearch').fill('이야기');
+    const source=page.locator('#allWordsList .word-source > span[lang="ja"]');
+    await expect(source).toHaveText(ja);
+    await expect(source).toHaveCSS('display','block');
+    for(const run of await source.locator('.ja-kanji,.ja-hiragana').all()){
+      await expect(run).toHaveCSS('display','inline');
+    }
+    await expect(source.locator('.ja-kanji').first()).toBeVisible();
+    await page.locator('#allWordsSearch').fill('');
     await page.locator('#tabQuiz').click();
     await page.locator('#startJapanese').click();
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('이야기하고 있어요');
