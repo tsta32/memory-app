@@ -195,13 +195,33 @@ function mount(hooks){
     }catch(error){announce(message(error));}
     finally{if(epoch===token)checking=false;}
   }
-  async function importRanges(file){
-    if(!file||checking)return;
+  async function importRanges(files){
+    if(!files.length||checking)return;
     const token=epoch;
     checking=true;
     try{
-      if(file.size>256*1024)throw Error('Invalid file size');
-      const doc=JSON.parse(await file.text());
+      if(files.length>8||(!japanese&&files.length!==1))throw Error('현재 선택한 파일 수를 확인해 주세요.');
+      const docs=[];
+      for(const file of files){
+        if(file.size>256*1024)throw Error('Invalid file size');
+        docs.push(JSON.parse(await file.text()));
+      }
+      if(!dialog.open||epoch!==token)return;
+      if(japanese&&docs.every(doc=>doc?.kind===jp.literalKind)){
+        // Preflight every selected file against a single candidate. Persist only
+        // after all batches pass, using the normal settings journal and sync.
+        let candidate=read(),added=0,skipped=0;
+        for(const doc of docs){
+          const result=jp.applyLiterals(candidate,doc);
+          if(result.blocked)throw Error('현재 등록된 표현 또는 직역과 충돌합니다. 아무 직역도 저장하지 않았습니다.');
+          candidate=result.settings;added+=result.added;skipped+=result.skipped;
+        }
+        if(added)persist(candidate);
+        announce('직역 '+added+'개를 가져왔습니다. 중복 '+skipped+'개를 제외했습니다.');
+        return;
+      }
+      if(docs.length!==1)throw Error('현재 여러 파일은 일본어 직역만 함께 가져올 수 있습니다.');
+      const doc=docs[0],file=files[0];
       if(japanese){
         if(!dialog.open||epoch!==token)return;
         const result=jp.apply(read(),doc);
@@ -879,7 +899,7 @@ function mount(hooks){
   source.addEventListener('change',()=>{try{refreshEditor();}catch(error){announce(message(error));}});
   get('wordQuizSave').addEventListener('click',editorCommit);
   get('wordQuizImport').addEventListener('change',event=>{
-    const file=event.target.files[0];event.target.value='';importRanges(file);
+    const files=Array.from(event.target.files);event.target.value='';importRanges(files);
   });
   check.addEventListener('click',submit);
   dialog.addEventListener('keydown',event=>{
@@ -953,7 +973,8 @@ function mount(hooks){
     input.placeholder=japanese?'빈칸에 들어갈 일본어를 입력하세요':'빈칸에 들어갈 영어를 입력하세요';
     document.querySelector('label[for="wordQuizSource"]').textContent=japanese?'표현 선택':'기존 문장';
     document.querySelector('label[for="wordQuizSourceEn"]').textContent=japanese?'일본어 원문 · 출제 범위 선택':'영어 출제 범위 선택';
-    document.querySelector('label[for="wordQuizImport"]').textContent=japanese?'비공개 일본어 표현 가져오기':'비공개 출제 범위·단어 등급 가져오기';
+    document.querySelector('label[for="wordQuizImport"]').textContent=japanese?'비공개 일본어 표현·직역 가져오기':'비공개 출제 범위·단어 등급 가져오기';
+    get('wordQuizImport').multiple=japanese;
     for(const [field,label] of [['en','표현'],['sourceEn','원문']]){
       get('wordDisplayOptions').querySelector('[data-field="'+field+'"]').textContent=(japanese?'일본어 ':'영어 ')+label;
     }
