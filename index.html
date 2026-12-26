@@ -131,6 +131,10 @@ html[data-study-language="ja"] #wordQuizInput,#japaneseTypedAnswer{font-size:20p
 html[data-study-language="ja"] #wordQuizInput:disabled{opacity:1;color:var(--text);-webkit-text-fill-color:var(--text);}
 .word-quiz-blank{white-space:pre-wrap;}
 #wordQuizKorean{min-height:0;margin:0 0 10px;overflow-wrap:anywhere;}
+#koreanText{white-space:pre-line;overflow-wrap:anywhere}
+#editCardList details{margin-top:10px}
+#editCardList textarea{display:block;width:100%;font:inherit;background:var(--surface);color:var(--text);margin:6px 0}
+#englishWordTranslation{white-space:pre-line;font-size:18px;font-weight:650;overflow-wrap:anywhere}
 #japaneseLiteral{font-size:16px;font-weight:600;line-height:1.55;color:var(--text-2);margin:0 0 12px;overflow-wrap:anywhere;}
 #wordQuizCheck,#wordQuizNext{width:100%;padding:12px;}
 #wordQuizReview{margin-top:10px;flex-wrap:wrap;}
@@ -535,6 +539,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 
     <!-- SETTINGS PANE -->
     <div class="pane" id="settingsPane">
+      <div class="card">
+        <label><input type="checkbox" id="showEnglishLiteral" checked> 영어 의역 아래에 직역 표시</label>
+        <p class="muted" id="translationStatus" role="status">단어 시험은 기존 한국어 출제 범위를 함께 표시합니다. 번역 파일은 비공개 문장 변경 가져오기에서 추가하세요.</p>
+      </div>
       <div class="card">
         <button type="button" id="chatgptRefreshButton">ChatGPT용 문장 목록 갱신</button>
         <p class="muted" id="chatgptRefreshStatus" role="status"></p>
@@ -1038,6 +1046,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     </div>
     <div class="card" id="wordQuizPrompt" hidden>
       <p id="japanesePromptContext" class="muted" hidden></p>
+      <p id="englishWordTranslation" hidden></p>
       <p id="wordQuizKorean"></p>
       <p id="japaneseLiteral" lang="ko" hidden></p>
       <p id="wordQuizEnglish" lang="en"></p>
@@ -1112,10 +1121,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="word-quiz.js?v=14"></script>
-<script src="word-quiz-ui.js?v=23"></script>
+<script src="word-quiz.js?v=15"></script>
+<script src="word-quiz-ui.js?v=24"></script>
 <script src="sync-merge.js?v=4"></script>
 <script src="voice-answer.js?v=12"></script>
-<script src="sync-bootstrap.js?v=117"></script>
+<script src="sync-bootstrap.js?v=118"></script>
 </body>
 </html>

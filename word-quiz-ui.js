@@ -715,6 +715,12 @@ function mount(hooks){
     updateStats();
     if(!current){showResults();return;}
     current.saved=false;
+    const caption=get('englishWordTranslation');
+    if(caption){
+      const p=current.prompt;
+      caption.textContent=japanese?'':hooks.translation?.({id:p.cardId,en:full(p.en),ko:full(p.ko)})||'';
+      caption.hidden=!caption.textContent;
+    }
     if(japanese){
       const context=jp.classificationLabel(current.prompt.explanation);
       get('japanesePromptContext').textContent=context;

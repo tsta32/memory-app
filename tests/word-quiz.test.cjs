@@ -213,3 +213,32 @@ test('automatic grades produce identical records across replicas and preserve la
   assert.equal((await words.applyGrades(base,new Map(),doc)).blocked,1);
   assert.throws(()=>words.gradeProposal({...doc,entries:[row,row]},true),/Invalid/);
 });
+
+test('display translations preserve word sources and fail closed on stale imports',async()=>{
+  const {translations:t,validateJournals}=require('../word-quiz');
+  const {verifyWordJournal}=require('../sync-merge');
+  const wrap=(...entries)=>({kind:t.kind,version:1,entries});
+  const row={id:crypto.randomUUID(),target:card.id,en:card.en,ko:card.ko,natural:'원인을 찾아 후속 조치를 했습니다.',literal:card.ko,parents:[]};
+  const first=t.apply({volume:42},[card],wrap(row)).settings;
+  assert.equal(first.volume,42);
+  assert.deepEqual(t.index(first)(card),[row]);
+  assert.equal(t.apply(first,[card],wrap(row)).added,0);
+  assert.throws(()=>t.apply({},[card],wrap(row,row)));
+  assert.throws(()=>t.apply({},[card],wrap({...row,ko:'다름'})));
+  assert.throws(()=>t.apply({},[card],wrap({...row,natural:' '})));
+  assert.deepEqual(t.index(first)({...card,en:'Edited'}),[]);
+  const edit={...row,id:crypto.randomUUID(),parents:[row.id],natural:'수정안'};
+  const left=t.apply(first,[card],wrap(edit)).settings;
+  const right=t.apply(first,[card],wrap({...edit,id:crypto.randomUUID(),natural:'다른 수정안'})).settings;
+  verifyWordJournal(left,right);
+  const both={...left,...right},versions=t.index(both)(card);
+  assert.equal(versions.length,2);
+  assert.throws(()=>t.apply(both,[card],wrap({...edit,id:crypto.randomUUID()})));
+  const merged=t.apply(both,[card],wrap({...row,id:crypto.randomUUID(),parents:versions.map(v=>v.id)})).settings;
+  assert.equal(t.index(merged)(card).length,1);
+  const key=Object.keys(first).find(k=>k.endsWith(row.id));
+  assert.throws(()=>verifyWordJournal(first,{[key]:{...row,natural:'충돌'}}));
+  assert.throws(()=>validateJournals({[key]:{...row,parents:[row.id]}}));
+  const range=await define(card,ranges(card,'identified','파악하고'));
+  assert.equal((await resolve(card,range)).ko.target,'파악하고');
+});
