@@ -62,7 +62,7 @@ function mount(hooks){
     reference:()=>current.prompt.en.target,
     compare:(answer,reference)=>({pass:japanese?!!spokenJapanese(answer)&&
       [reference,...current.prompt.answers].some(value=>spokenJapanese(value)===spokenJapanese(answer)):hooks.grade(answer,reference)}),
-    commit:(_,verdict)=>{if(current)delete current.typedAnswer;return finish(verdict==='match'?'correct':verdict==='correct'?'manual':'wrong',verdict==='match');}
+    commit:(answer,verdict)=>{if(current){delete current.typedAnswer;current.cause=englishApi.mistakeCause(current.prompt.en.target,answer,japanese);}return finish(verdict==='match'?'correct':verdict==='correct'?'manual':'wrong',verdict==='match');}
   },{idPrefix:'word-',plainComparison:true,language:()=>japanese?'ja-JP':'en-US',allowManualCorrect:()=>!current?.retest,
     presentText:(container,text)=>{if(japanese)displayJapanese(container,text);else container.textContent=text;}});
   function read(){return JSON.parse(localStorage.getItem(settingsKey)||'{}');}
@@ -256,6 +256,11 @@ function mount(hooks){
       const doc=docs[0],file=files[0];
       if(japanese){
         if(!dialog.open||epoch!==token)return;
+        if(doc?.kind===jp.studyPackKind){
+          const r=jp.applyStudyPack(read(),doc);
+          if(r.added||r.literals||r.graded){persist(r.settings);loadEditor();}
+          announce('표현 '+r.added+'개 · 직역 '+r.literals+'개 · 등급 변경 '+r.graded+'개 · 기존 지정 등급 유지 '+r.kept+'개');return;
+        }
         if(doc?.kind===jp.meaningKind){
           const result=jp.applyMeanings(read(),doc);
           if(result.added){persist(result.settings);loadEditor(source.value);}
@@ -719,6 +724,7 @@ function mount(hooks){
     get('wordQuizClose').parentElement.hidden=true;
     get('wordQuizDoneSummary').textContent=completed+'개 완료 · 정답 '+passed+' · 오답 '+(completed-passed)+
       (retest?' · 오답 재출제 완료':'');
+    get('sessionMistakes').textContent='이번 시험 · 오답 원인 추정  '+englishApi.mistakeSummary(results);
     get('wordQuizDoneCount').textContent=results.length;
     const preferences=api.preferences(api.records(read()).management);
     get('wordQuizDoneList').replaceChildren(...results.map(entry=>resultRow(entry,preferences,true)));
@@ -752,19 +758,38 @@ function mount(hooks){
     updateStats();
     if(!current){showResults();return;}
     current.saved=false;
+    const hint=get('wordTranslationHint'),line=get('japaneseLiteral'),target=current.prompt.en.target;
     const caption=get('englishWordTranslation');
+    let literalText='';
     if(caption){
       const p=current.prompt;
       caption.textContent=japanese?'':hooks.translation?.({id:p.cardId,en:full(p.en),ko:full(p.ko)})||'';
       caption.hidden=!caption.textContent;
+      if(!japanese)literalText=hooks.literalHint?.({id:p.cardId,en:full(p.en),ko:full(p.ko)})||'';
     }
     if(japanese){
       const context=jp.classificationLabel(current.prompt.explanation);
       get('japanesePromptContext').textContent=context;
       get('japanesePromptContext').hidden=!context;
       const literal=jp.literals(read()).get(current.prompt.id);
-      if(literal){get('japaneseLiteral').textContent='('+literal.text+')';get('japaneseLiteral').hidden=false;}
+      if(literal){
+        if(get('jpLiteralStart').checked){line.textContent='('+literal.text+')';line.hidden=false;}
+        else literalText=literal.text;
+      }
     }
+    hint.hidden=!!current.retest||(!literalText&&Array.from(target).length<2);
+    hint.textContent=literalText?'직역 힌트':'첫 글자 힌트';
+    hint.onclick=()=>{
+      if(current.saved||check.hidden)return;
+      if(literalText){
+        line.textContent='('+literalText+')';line.hidden=false;literalText='';
+        hint.textContent='첫 글자 힌트';hint.hidden=Array.from(target).length<2;
+      }else{
+        hint.textContent=Array.from(target)[0]+'…';hint.disabled=true;
+      }
+      input.focus();
+    };
+    hint.disabled=false;
     const prefs=api.preferences(api.records(read()).management).get(current.prompt.id);
     get('wordQuizQuestions').replaceChildren(favoriteButton(current.prompt,prefs,announce),
       ...(japanese?japaneseActions(current.prompt):hooks.questionButtons(current.prompt)),wrongBadge(wrongCounts.get(current.prompt.id)));
@@ -790,6 +815,7 @@ function mount(hooks){
         announce('문장 또는 범위가 변경되어 이 답을 기록하지 않았습니다.');return;
       }
       const attempt={target:active.prompt.id,at:Date.now(),verdict,retest:active.retest||0};
+      if(verdict==='wrong')attempt.cause=active.cause||'u';
       write([['attempt',crypto.randomUUID(),attempt]]);
     }catch(error){if(epoch===token){voice?.reset();announce(message(error));}return;}
     finally{if(epoch===token)checking=false;}
@@ -800,7 +826,7 @@ function mount(hooks){
     }
     get('word-voiceMic')?.setAttribute('hidden','');
     if(!current.retest){
-      results.push({prompt:active.prompt,verdict});
+      results.push({prompt:active.prompt,verdict,cause:active.cause,at:Date.now()});
       completed++;
       if(verdict==='wrong'){streak=0;missed.push(current);}
       else{passed++;streak++;if(verdict==='manual')manualCount++;}
@@ -809,6 +835,7 @@ function mount(hooks){
     else if(current.retest===1)queue.push({...current,retest:2});
     review.hidden=true;check.hidden=true;skip.hidden=true;input.disabled=true;
     showTypedJapaneseAnswer();
+    get('wordTranslationHint').hidden=true;
     api.render(current.prompt,output,true);
     if(japanese){colorJapanese(output.english);displayJapanese(get('japaneseExplanation'),[current.prompt.answers.length?'허용 정답 · '+current.prompt.answers.join(' / '):'',jp.classification(current.prompt.explanation).text].filter(Boolean).join(' · '));get('japaneseExplanation').hidden=!get('japaneseExplanation').textContent;}
     updateStats();
@@ -828,12 +855,14 @@ function mount(hooks){
   function submit(){
     if(!current||current.saved||checking||check.hidden)return;
     voice?.reset();
+    current.cause=englishApi.mistakeCause(current.prompt.en.target,input.value,japanese);
     if(japanese)current.typedAnswer=input.value;
     if(japanese?jp.grade(input.value,current.prompt):hooks.grade(input.value,current.prompt.en.target)){finish('correct');return;}
     voiceHost.hidden=true;
     check.hidden=true;input.disabled=true;review.hidden=false;
     showTypedJapaneseAnswer();
     manual.hidden=!!current.retest;skip.hidden=!current.retest;
+    get('wordTranslationHint').hidden=true;
     api.render(current.prompt,output,true);
     if(japanese){colorJapanese(output.english);displayJapanese(get('japaneseExplanation'),[current.prompt.answers.length?'허용 정답 · '+current.prompt.answers.join(' / '):'',jp.classification(current.prompt.explanation).text].filter(Boolean).join(' · '));get('japaneseExplanation').hidden=!get('japaneseExplanation').textContent;}
     announce(japanese?'입력한 답과 일본어 원문을 비교하고 판정을 선택하세요.':input.value.trim()?'입력한 답과 영어 원문을 비교하고 판정을 선택하세요.':

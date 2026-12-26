@@ -807,7 +807,24 @@ on('showEnglishLiteral','change',function(){
   catch(e){loadTranslations();$('translationStatus').textContent='표시 설정을 저장하지 못했습니다.';}
 });
 window.addEventListener('storage',function(e){if(e.key===SETTINGS_KEY){loadTranslations();renderAllCards();}});
-function quizPrompt(card){return contextMode?card.context:translatedText(card);}
+function quizPrompt(card){
+  var btn=$('translationHint'),pair=card&&!contextMode&&translationFor(translationSource(card));
+  btn.hidden=!pair||!!currentIsRetest;
+  btn.textContent=pair&&!showLiteral&&pair.literal!==pair.natural?'직역 힌트':'첫 글자 힌트';
+  return contextMode?card.context:translatedText(card);
+}
+on('translationHint','click',function(){
+  if(!current||contextMode||currentIsRetest||answerSettled||pendingDiff)return;
+  var pair=translationFor(translationSource(current));
+  if(!pair)return;
+  if(this.textContent==='직역 힌트'){
+    $('koreanText').textContent=pair.natural+'\n('+pair.literal+')';
+    this.textContent='첫 글자 힌트';
+  }else{
+    showHint(2);this.hidden=true;
+  }
+  $('answerInput').focus();
+});
 function updateQuizInspection(){
   var locked=contextMode&&current&&!pendingDiff&&!answerSettled;
   ['editCurrentBtn','quizAskBtn','quizNotesBtn'].forEach(function(id){$(id).disabled=!!locked;});
@@ -1808,7 +1825,23 @@ document.querySelectorAll('[data-grammar-option]').forEach(function(input){
     settings.grammarOptions[key]=input.checked;saveSettings();
   });
 });
+function showRecentMistakes(){
+  var api=window.MemoryWordQuiz,summary=$('causeSummary');
+  try{
+    var data=readTranslationSettings(),events=[];
+    for(var record of errorHistory)for(var item of record.occurrences||[]){
+      if(item.at>=Date.now()-30*86400000)events.push({at:item.at,verdict:'wrong',
+        cause:item.referenceAnswer?api.mistakeCause(item.referenceAnswer,item.actualAnswer):'u'});
+    }
+    summary.textContent=['영어 문장  '+(errorHistoryWritable?api.mistakeSummary(events):'기록 읽기 실패'),
+      '영어 단어  '+api.mistakeSummary(api.records(data).attempts),
+      '일본어 표현  '+api.mistakeSummary(api.japanese.records(data).attempts),
+      '기록된 답안 차이로 추정합니다. 단어·표현 재시험은 제외하며 이전 원인 미기록 건은 따로 표시합니다.'].join('\n');
+  }catch(e){summary.textContent='오답 기록을 읽을 수 없습니다.';}
+}
+on('recentMistakes','toggle',function(){if(this.open)showRecentMistakes();});
 function renderGrammarErrorStats(){
+  if($('recentMistakes')?.open)showRecentMistakes();
   var root=$('grammarErrorStats');if(!root)return;
   root.textContent='';
   if(!errorHistoryWritable){var warning=document.createElement('p');warning.className='muted';warning.textContent='오류 이력 저장소를 읽을 수 없어 기존 내용을 보존하고 새 기록을 저장하지 않았습니다.';root.appendChild(warning);return;}
@@ -2739,6 +2772,10 @@ var voiceAnswer=window.MemoryVoiceAnswer?.mount({
 });
 if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizUI){
   window.MemoryWordQuizUI.mount({
+    literalHint:function(source){
+      var pair=translationFor(source);
+      return !showLiteral&&pair&&pair.literal!==source.ko&&pair.literal!==pair.natural?pair.literal:'';
+    },
     translation:function(source){
       var pair=translationFor(source);
       if(!pair)return '';

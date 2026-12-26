@@ -242,3 +242,30 @@ test('display translations preserve word sources and fail closed on stale import
   const range=await define(card,ranges(card,'identified','파악하고'));
   assert.equal((await resolve(card,range)).ko.target,'파악하고');
 });
+
+test('estimated causes use wrong first attempts only and preserve legacy unknowns',()=>{
+  const {mistakeCause:c,mistakeSummary:summary}=require('../word-quiz');
+  for(const [a,b,k] of [['in','at','p'],['the car','car','a'],['tested','test','t'],['checks','check','n'],['my test','test my','o'],['write','wirte','s']])assert.equal(c(a,b),k);
+  assert.equal(c('町に行く','町へ行く',true),'j');
+  assert.equal(c('町に行く','まちに行く',true),'k');
+  assert.equal(c('行きます','行きました',true),'f');
+  const e={verdict:'wrong',at:1,cause:'p'};
+  assert.equal(summary([e,{...e,cause:null},{...e,verdict:'manual'},{...e,retest:1},{...e,at:0}],30*86400000+1),'전치사 1회 · 원인 기록 없음 1회');
+});
+test('Japanese study pack is atomic, repeatable and respects device priorities and previous attempts',()=>{
+  const j=require('../word-quiz').japanese;
+  const make=ja=>j.define({ja,ko:'도시',jaRange:[0,1],koRange:[0,2]});
+  const d=make('町'),n=make('街'),id=()=>crypto.randomUUID();
+  const before=j.append({},[['definition',d.id,d],['attempt',id(),{at:1,target:d.id,retest:0,verdict:'wrong',cause:'k'}]]);
+  const pack={kind:j.studyPackKind,version:1,grades:[{target:d.id,ja:d.ja,ko:d.ko,from:'important',to:'essential'}],
+    expressions:{kind:j.proposalKind,version:1,entries:[n]},literals:{kind:j.literalKind,version:1,entries:[{target:n.id,ja:n.ja,ko:n.ko,id:id(),previous:null,text:'거리'}]}};
+  const result=j.applyStudyPack(before,pack);
+  assert.equal(result.graded,1);
+  assert.deepEqual(j.records(result.settings).attempts,j.records(before).attempts);
+  assert.deepEqual(j.applyStudyPack(result.settings,pack).settings,result.settings);
+  const custom=j.append(before,[['manage',id(),{target:d.id,at:2,field:'priority',value:'supplementary'}]]);
+  assert.equal(j.applyStudyPack(custom,pack).graded,0);
+  pack.grades[0].ko='다름';
+  assert.throws(()=>j.applyStudyPack(before,pack));
+  assert.equal(j.records(before).definitions.length,1);
+});

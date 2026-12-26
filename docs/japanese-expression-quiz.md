@@ -255,3 +255,19 @@ backup and validation. Older clients show original meanings. Use current
 clients and keep a backup before rollback. No Worker, filtered catalog,
 AI request status, credential, template or sync path changes. The private
 catalog exposes the original ko and cannot prove display overlay delivery.
+
+### Study hints, cause estimates and coordinated import
+
+Toggle 직역 처음부터 표시 for the current Japanese session. English uses the
+existing literal display preference. A first-letter cue follows the optional
+literal cue. Hints leave the scheduling and grading rules intact.
+
+Wrong word and expression attempts may carry one optional cause code for
+on-device summaries. See causes in word-quiz.js. Legacy events remain valid.
+No submitted word or expression is persisted by this feature. Totals exclude
+word retries. Sentence estimates use existing dated error occurrences.
+
+The Japanese file picker accepts a private memory-app-japanese-study-pack
+version 1 JSON with grades (target, ja, ko, from, to), expressions and literals.
+It checks original definitions and standard batches before one settings write.
+Previously assigned priorities win. No change to mailbox or Worker routes.
