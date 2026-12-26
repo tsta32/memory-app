@@ -482,6 +482,26 @@ function mount(hooks){
   }
   let visibleWords=[];
   const report=text=>{wordStatus.textContent=text;};
+  function openWordRange(prompt){
+    try{
+      const card=currentSources().get(prompt.cardId);
+      const {definitions,retired}=api.records(read());
+      const entry=definitions.find(item=>item.id===prompt.id&&!retired.has(item.id));
+      const matches=(range,part)=>range[0]===part.before.length&&range[1]===part.before.length+part.target.length;
+      if(!entry||entry.cardId!==prompt.cardId||card?.en!==full(prompt.en)||card?.ko!==full(prompt.ko)||
+          !matches(entry.en,prompt.en)||!matches(entry.ko,prompt.ko)){
+        report('현재 원문 또는 범위가 변경되었습니다.');return;
+      }
+      if(!open('editor'))return;
+      loadEditor(prompt.cardId);
+      if(source.value!==entry.cardId||en.value!==card.en||ko.value!==card.ko){
+        announce('현재 원문 또는 범위가 변경되었습니다.');return;
+      }
+      edit=entry.id;
+      en.setSelectionRange(...entry.en);ko.setSelectionRange(...entry.ko);
+      get('wordQuizSave').textContent='새 범위로 교체';
+    }catch(error){report(message(error));}
+  }
   function wordRow(prompt,state,preferences,card,grade,reviewRecords){
     const row=document.createElement('div'),body=document.createElement('div'),buttons=document.createElement('div');
     row.className='fc-row';body.className='fc-body';buttons.className='fc-btns';
@@ -518,6 +538,10 @@ function mount(hooks){
     const meta=document.createElement('div');meta.className='fc-meta';
     meta.append(priority,scheduleTag,wrongBadge(state.wrongCount));body.append(meta);
     appendQuestions(body,prompt,card,reviewRecords);
+    if(!japanese){
+      const shortcut=button('출제 범위 편집',()=>openWordRange(prompt));
+      body.querySelector('.word-question-actions').append(shortcut);
+    }
     const schedule=button(state.stage?'Lv'+state.stage:'⏱',()=>{
       hooks.openSchedule({...state,en:prompt.en.target,ko:prompt.ko.target},(value,at)=>{
         try{manageWord(prompt,'schedule',value,at);renderWords();}
@@ -843,7 +867,7 @@ function mount(hooks){
     }).filter(group=>group.children.length)]:
       hooks.getCards().map(card=>new Option(card.ko+' · '+card.en,card.id));
     source.replaceChildren(...options);
-    if(japanese)source.value=selectedId;
+    if(japanese||selectedId)source.value=selectedId;
     try{refreshEditor();}catch(error){announce(message(error));}
   }
   manage.addEventListener('click',()=>{
@@ -963,7 +987,7 @@ function mount(hooks){
     get('wordQuizDoneMissedList').replaceChildren();
     voice?.abandon();
     epoch++;checking=false;current=null;queue=[];missed=[];nextSelection=null;en.value='';ko.value='';
-    if(dirty){dirty=false;hooks.close();}
+    if(dirty){dirty=false;hooks.close();if(get('allWordsPane').classList.contains('active'))renderWords();}
     if(japanese)refreshJapaneseUrgency();
   });
 }
