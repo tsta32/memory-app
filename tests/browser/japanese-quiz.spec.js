@@ -6,14 +6,14 @@ const span=(text,value)=>[text.indexOf(value),text.indexOf(value)+value.length];
 const item=jp.define({ja,ko,jaRange:span(ja,'話しています'),koRange:span(ko,'이야기하고 있어요'),answers:['話してます','はなしています'],explanation:'회화에서는 い를 생략할 수 있다.',priority:'essential',createdAt:1});
 // All independent replicas start with the same immutable annotation event.
 const literal={id:crypto.randomUUID(),target:item.id,previous:null,text:'자주 전화로 이야기하고 있습니다.'};
-async function fixture(page,voiceResponse){
+async function fixture(page,voiceResponse,seed=item){
   await page.addInitScript(({item,literal})=>{
     if(localStorage.getItem('japanese_test_seed'))return;
     localStorage.setItem('japanese_test_seed','1');
     localStorage.setItem('srs_cards_v2',JSON.stringify({cards:[{id:901,chapterId:9,en:'We test a circuit.',ko:'회로를 시험합니다.',stage:3,dueAt:1,everAnswered:true}],nextId:902}));
     localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:9,name:'Synthetic fixture'}],nextId:10}));
     localStorage.setItem('srs_settings_v1',JSON.stringify({volume:0,['japaneseQuiz.v1:definition:'+item.id]:item,['japaneseLiteral.v1:'+literal.id]:{target:literal.target,previous:literal.previous,text:literal.text}}));
-  },{item,literal});
+  },{item:seed,literal:{...literal,target:seed.id}});
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(voiceResponse&&url.pathname.endsWith('/voice-answer.js')){
@@ -30,7 +30,7 @@ async function fixture(page,voiceResponse){
         'Access-Control-Allow-Headers':'Authorization,Content-Type,X-Pronunciation-Reference,X-Pronunciation-Language'};
       if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
       expect(route.request().headers()['x-pronunciation-language']).toBe('ja-JP');
-      expect(decodeURIComponent(route.request().headers()['x-pronunciation-reference'])).toBe('話しています');
+      expect(decodeURIComponent(route.request().headers()['x-pronunciation-reference'])).toBe(seed.ja.slice(...seed.jaRange));
       return route.fulfill({headers,json:voiceResponse});
     }
     return url.hostname.endsWith('workers.dev')?route.abort():route.continue();
@@ -354,4 +354,25 @@ test('Japanese optional hint and first error summary keep only a cause code',asy
   await expect.poll(()=>page.evaluate(()=>Object.entries(JSON.parse(localStorage.getItem('srs_settings_v1'))).find(([k])=>k.includes(':attempt:'))?.[1]?.cause)).toBe('f');
   await page.evaluate(()=>document.querySelector('#recentMistakes').open=true);
   await expect(page.locator('#causeSummary')).toContainText('활용·문장 끝 1회');
+});
+
+for(const spoken of [false,true])test('mixed Japanese blank via '+(spoken?'voice':'keyboard'),async({page})=>{
+  const text='朝に本を読む';
+  const seed=jp.define({ja:text,ko:'아침에 책을 읽다',jaRange:[0,text.length],koRange:[0,9],answers:['あさにほんをよむ'],priority:'essential'});
+  await fixture(page,spoken?{language:'ja-JP',transcript:'朝に ほんを読む。',assessment:{accuracy:88,fluency:90}}:null,seed);
+  await page.evaluate(()=>{
+    localStorage.setItem('memory-app.voice-token:https://ja-voice.invalid','a'.repeat(64));
+  });
+  await page.locator('#studyJapanese').click();
+  await page.locator('#startJapanese').click();
+  if(spoken){
+    await page.locator('#word-voiceMic').click();
+    await page.locator('#word-voiceStop').click();
+  }else{
+    await page.locator('#wordQuizInput').fill('あさに本をよむ');
+    await page.locator('#wordQuizCheck').click();
+  }
+  await expect(page.locator('#wordQuizStatus')).toContainText('정답입니다');
+  const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')));
+  expect(jp.records(data).attempts.map(a=>[a.target,a.verdict])).toEqual([[seed.id,'correct']]);
 });

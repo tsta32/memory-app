@@ -342,9 +342,56 @@ function resolveJapanese(card,entry){
   return {id:entry.id,cardId:entry.id,language:'ja',en:parts(entry.ja,entry.jaRange),
     ko:parts(entry.ko,entry.koRange),answers:entry.answers,explanation:entry.explanation,priority:entry.priority};
 }
-function gradeJapanese(answer,prompt){
-  const normalized=normalizeJapanese(answer);
-  return !!normalized&&[prompt.en.target,...prompt.answers].some(value=>normalizeJapanese(value)===normalized);
+// A spelling and its immediately following full reading form a local pair.
+// Keep compounds intact. Only one alignment of the unchanged kana is safe.
+function mixedReadingMatches(answer,spelling,reading){
+  if(!reading||reading.length>200||spelling.length>200||/[\p{Script=Han}々]/u.test(reading))return false;
+  const chunks=spelling.match(/[\p{Script=Han}々]+|[^\p{Script=Han}々]+/gu)||[];
+  const han=chunks.map(s=>/^\p{Script=Han}/u.test(s));
+  if(han.filter(Boolean).length<2)return false;
+  // Bound ambiguous or adversarial inputs. Never enumerate spelling variants.
+  let budget=2048,unique=null,ambiguous=false;
+  const parts=[];
+  function align(i,offset){
+    if(--budget<0||ambiguous)return;
+    if(i===chunks.length){
+      if(offset===reading.length){
+        if(unique)ambiguous=true;
+        else unique=parts.slice();
+      }
+      return;
+    }
+    if(!han[i]){
+      if(reading.startsWith(chunks[i],offset))align(i+1,offset+chunks[i].length);
+      return;
+    }
+    for(let end=offset;end<reading.length&&budget>0&&!ambiguous;end++){
+      if(!/[ぁ-ゖー]/u.test(reading[end]))break;
+      parts[i]=reading.slice(offset,end+1);
+      align(i+1,end+1);
+    }
+  }
+  align(0,0);
+  if(!unique||ambiguous||budget<=0)return false;
+  let offset=0;
+  for(let i=0;i<chunks.length;i++){
+    const token=han[i]&&!answer.startsWith(chunks[i],offset)?unique[i]:chunks[i];
+    if(!answer.startsWith(token,offset))return false;
+    offset+=token.length;
+  }
+  return offset===answer.length;
+}
+function gradeJapanese(answer,prompt,spoken=false){
+  const normalize=value=>{
+    const s=normalizeJapanese(value);
+    return spoken?s.replace(/[\s、。,.!?！？]/gu,''):s;
+  };
+  const input=normalize(answer);
+  if(!input)return false;
+  const values=[prompt.en.target,...prompt.answers].map(normalize);
+  if(values.includes(input))return true;
+  if(!/\p{Script=Han}/u.test(input))return false;
+  return values.some((source,i)=>mixedReadingMatches(input,source,values[i+1]));
 }
 const japaneseProposalKind='memory-app-japanese-expressions';
 function japaneseProposal(doc){

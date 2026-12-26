@@ -117,7 +117,7 @@ ordinary punctuation only. Do not send answers to the AI evaluation endpoint.
 Pronunciation accuracy and fluency are separate feedback, not correctness;
 no pitch-accent or naturalness score is promised. The existing voice token,
 shared four-hour budget, timeout and fallback apply to both languages.
-Typed grading, review scheduling, and the sync schema remain unchanged.
+Typed and spoken grading share the local reading rule below. Review scheduling and the sync schema remain unchanged.
 Activate only after the voice Worker is verified and approved for deployment.
 
 ## Deferred AI correction requests and questions
@@ -271,3 +271,15 @@ The Japanese file picker accepts a private memory-app-japanese-study-pack
 version 1 JSON with grades (target, ja, ko, from, to), expressions and literals.
 It checks original definitions and standard batches before one settings write.
 Previously assigned priorities win. No change to mailbox or Worker routes.
+
+### Mixed Japanese script answers
+
+The blank followed by the first accepted answer, or a declared variant
+immediately followed by its reading, can supply a spelling/reading pair.
+Place the matching full reading directly after its spelling. Keep katakana,
+particles, endings and punctuation intact. Each uninterrupted Han run
+(including 々) is one unit. Only use pairs with one unambiguous alignment.
+This is a local spelling rule, not a dictionary or semantic check. Exact
+answers remain accepted even when inference is unavailable or exceeds its
+work limit. Speech retains its existing space and punctuation tolerance.
+There is no new journal data, network request or full-deck preprocessing.
