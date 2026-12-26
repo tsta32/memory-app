@@ -134,17 +134,33 @@ html[data-study-language="ja"] #wordQuizInput:disabled{opacity:1;color:var(--tex
 #koreanText{white-space:pre-line;overflow-wrap:anywhere}
 #editCardList details{margin-top:10px}
 #editCardList textarea{display:block;width:100%;font:inherit;background:var(--surface);color:var(--text);margin:6px 0}
-#japaneseQuizHome{padding:18px;}
+#japaneseQuizHome,#englishQuizHome{padding:18px;}
 .jp-setup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px;}
 .jp-field{display:grid;gap:6px;min-width:0;grid-template-columns:minmax(0,1fr);}
 .jp-field:nth-child(3),.jp-literal-choice{grid-column:1/-1;}
 .jp-setup label{font-size:16px;line-height:1.45;font-weight:700;word-break:keep-all;}
-.jp-setup select,#japaneseCount{min-width:0;width:100%;height:46px;padding:0 10px;font-size:16px;font-weight:700;border-radius:14px;background:var(--surface-2);}
+.jp-setup select,#japaneseCount,#customCountInput{min-width:0;width:100%;height:46px;padding:0 10px;font-size:16px;font-weight:700;border-radius:14px;background:var(--surface-2);}
 .jp-literal-choice{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid var(--border);padding-top:10px;}
 #jpLiteralStart{width:21px;height:21px;accent-color:var(--accent);margin:0;}
 .jp-setup button{min-height:50px;font-size:16px;padding:10px 3px;word-break:keep-all;}
 #startJapanese{background:#70e0d4;color:#133a34;border-color:transparent;}
-@media(max-width:360px){#japaneseQuizHome{padding:14px;}.jp-setup{gap:12px 8px;}.jp-setup select,#japaneseCount{padding:0 5px;}}
+@media(max-width:360px){#japaneseQuizHome,#englishQuizHome{padding:14px;}.jp-setup{gap:12px 8px;}.jp-setup select,#japaneseCount,#customCountInput{padding:0 5px;}}
+.setup-wide,#startJapanese{grid-column:1/-1;}
+#englishQuizHome .jp-setup{gap:12px;}
+#englishQuizHome #startBtn,#englishQuizHome #startWordBtn{width:100%;font-size:16px;min-height:50px;padding:10px 2px;margin:0;box-shadow:none;}
+#englishQuizHome #startBtn{background:#70e0d4;color:#133a34;border-color:transparent;}
+#englishQuizHome #startWordBtn{color:#70e0d4;}
+#customCountHint:empty,#ngFilterInfo:empty{display:none;}
+#customCountHint,#ngFilterInfo{margin:0;}
+.study-options{border-top:1px solid var(--border);padding-top:6px;}
+.study-options summary{font-weight:700;padding:8px 0;cursor:pointer;}
+.study-options label,.retry-row,.study-actions{display:flex;align-items:center;gap:8px;min-height:44px;flex-wrap:wrap;}
+.study-options input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--accent);}
+.study-options input[type=number]{width:64px;font-size:16px;height:42px;padding:0 8px;text-align:center;}
+.study-tools{display:grid;gap:12px;margin-top:16px;min-width:0;}
+.study-tools .chapter-select-list{margin-bottom:0;}
+.study-actions button{flex:1;min-height:46px;padding:8px 4px;white-space:nowrap;}
+#bizStartBtn{border-color:var(--warning);color:#ffb750;}
 #koreanText{min-height:0;}
 #wordCue{margin:0 0 8px;font-size:16px;font-weight:700;}
 #wordTranslationHint,#translationHint{margin:10px 0;}
@@ -339,81 +355,52 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
           <div class="jp-field"><label for="japaneseSituation">상황</label><select id="japaneseSituation"><option value="all">전체 상황</option><option value="일상">일상</option><option value="데이트·인간관계">데이트·인간관계</option><option value="감정·뉘앙스">감정·뉘앙스</option><option value="직장">직장</option><option value="친구·농담">친구·농담</option><option value="돌발 상황">돌발 상황</option><option value="unclassified">미분류</option></select></div>
           <div class="jp-field"><label for="japanesePriority">학습 등급</label><select id="japanesePriority"><option value="auto">자동 · 필수 → 중요 (보조 제외)</option><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option><option value="all">전체 등급</option></select></div>
           <div class="jp-field"><label for="japaneseOrder">출제 순서</label><select id="japaneseOrder"><option value="added">추가순</option><option value="reverse">역순</option><option value="alpha">표현순</option><option value="random">랜덤</option></select></div>
-          <div class="jp-field"><label for="japaneseCount">문제 수</label><input id="japaneseCount" inputmode="numeric" type="number" min="1" max="200" value="5" inputmode="numeric"></div>
+          <div class="jp-field"><label for="japaneseCount">문제 수</label><input id="japaneseCount" type="number" min="1" max="200" value="5" inputmode="numeric"></div>
+          <div class="jp-field setup-wide"><label for="jpStudyMode">학습 방식</label><select id="jpStudyMode"><option value="normal">일반 학습</option><option value="due">기한 복습 · 일정 갱신</option><option value="free">자유 복습 · 일정 유지</option></select></div>
           <label class="jp-literal-choice"><input type="checkbox" id="jpLiteralStart" checked>직역 처음부터 표시</label>
           <button type="button" id="startJapanese">표현시험 시작</button>
-          <button type="button" id="reviewJapanese" class="secondary">복습 시작</button>
+          <details class="study-options setup-wide">
+          <summary>출제 필터</summary>
+          <label><input type="checkbox" id="jpFavorite">즐겨찾기만</label>
+          <div class="retry-row"><label><input type="checkbox" id="jpRetry">재도전 누적</label>
+            <input aria-label="최소 재도전 횟수" type="number" id="jpRetryCount" min="1" max="999" value="3" inputmode="numeric">회 이상</div>
+        </details>
         </div>
       </div>
-      <div class="card" style="margin-bottom:12px;">
-
-        <!-- 1. 출제 순서 -->
-        <div style="margin-bottom:14px;">
-          <div style="font-size:12px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">출제 순서</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" id="orderAdded" class="sort-btn active">추가순</button>
-            <button type="button" id="orderReverse" class="sort-btn">역순</button>
-            <button type="button" id="orderAlpha" class="sort-btn">알파벳순</button>
-            <button type="button" id="orderRandom" class="sort-btn">랜덤</button>
-          </div>
+      <div class="card" id="englishQuizHome">
+        <div class="jp-setup">
+          <div class="jp-field"><label for="englishOrder">출제 순서</label><select id="englishOrder"><option value="added">추가순</option><option value="reverse">역순</option><option value="alpha">알파벳순</option><option value="random">랜덤</option></select></div>
+          <div class="jp-field"><label for="customCountInput">문제 수</label><input type="number" id="customCountInput" value="5" min="1" inputmode="numeric"></div>
+          <div class="jp-field"><label for="quizPriorityMode">학습 등급</label><select id="quizPriorityMode"><option value="auto">자동 · 필수 → 중요 (보조 제외)</option><option value="essential">필수 선택 학습</option><option value="important">중요 선택 학습</option><option value="supplementary">보조 선택 학습</option><option value="all">전체 등급 선택 학습</option></select></div>
+          <div class="jp-field"><label for="quizPromptMode">문장시험 유형</label><select id="quizPromptMode"><option value="translation">한국어 번역</option><option value="context">문맥</option></select></div>
+          <div class="jp-field"><label id="wordQuizGroupLabel" for="wordQuizGroup" hidden>단어시험 대상</label><select id="wordQuizGroup" hidden><option value="general">비업무 단어</option><option value="work">업무 단어</option></select></div>
+          <div class="jp-field setup-wide"><label for="enStudyMode">학습 방식</label><select id="enStudyMode"><option value="normal">일반 학습</option><option value="due">기한 복습 · 일정 갱신</option><option value="free">자유 복습 · 일정 유지</option></select></div>
+          <button type="button" id="startBtn">문장시험 시작</button>
+          <button type="button" id="startWordBtn" hidden>단어시험 시작</button>
+          <p class="muted setup-wide" id="customCountHint" role="status"></p>
+          <details class="study-options setup-wide">
+          <summary>추가 옵션</summary>
+          <label><input type="checkbox" id="bmFilterCheck">즐겨찾기만</label>
+          <div class="retry-row"><label><input type="checkbox" id="ngFilterCheck">재도전 누적</label>
+            <input aria-label="최소 재도전 횟수" type="number" id="ngFilterCount" min="1" max="999" value="3" inputmode="numeric">회 이상</div><p class="muted" id="ngFilterInfo"></p>
+        </details>
         </div>
-
-        <label for="quizPromptMode">문제 유형</label>
-        <select id="quizPromptMode" style="margin-bottom:12px;">
-          <option value="translation">한국어 번역 시험</option>
-          <option value="context">문맥 시험 (저장된 문맥)</option>
-        </select>
-        <p class="muted" style="margin-top:0;">문맥 시험은 문맥이 저장된 문장만 출제합니다.</p>
-        <label for="quizPriorityMode">학습 등급</label>
-        <select id="quizPriorityMode"><option value="auto">자동 · 필수 → 중요 (보조 제외)</option><option value="essential">필수 선택 학습</option><option value="important">중요 선택 학습</option><option value="supplementary">보조 선택 학습</option><option value="all">전체 등급 선택 학습</option></select>
-        <p class="muted">등급 선택은 자동 진입 제한을 적용하지 않습니다. 연습 모드에서는 미래 복습 카드도 최초 정답을 확인할 수 있습니다.</p>
-        <div id="priorityProgress" class="hint-box" role="status" style="display:none;white-space:pre-line;"></div>
-        <!-- 2. 시작 버튼 크게 -->
-        <button id="startBtn" style="width:100%;font-weight:800;font-size:18px;padding:16px;margin-bottom:8px;">▶ 시작하기</button>
-        <label id="wordQuizGroupLabel" for="wordQuizGroup" hidden>단어시험 대상</label>
-        <select id="wordQuizGroup" hidden><option value="general">비업무단어 · 학습 등급 적용</option><option value="work">업무단어</option></select>
-        <button type="button" id="startWordBtn" hidden>시작하기 (단어시험)</button>
-        <button type="button" id="startWordReviewBtn" class="secondary" hidden>복습 시작 (단어시험)</button>
-        <button type="button" id="manageWordBtn" hidden>단어시험 출제 범위 관리</button>
-        <button id="practiceBtn" style="width:100%;font-weight:700;margin-bottom:8px;font-size:13px;color:var(--text-2);padding:10px;">🎯 연습 모드 (스케줄 영향 없음)</button>
-        <button id="bizStartBtn" style="width:100%;font-weight:700;margin-bottom:8px;font-size:13px;padding:10px;border-color:var(--warning);color:var(--warning);">💼 실전 테스트 (AI 평가)</button>
-        <details style="margin-bottom:14px;background:var(--surface-2);border:1.5px solid var(--border);border-radius:var(--r-lg);padding:10px 12px;">
-          <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--text-2);">☑ 참조 챕터 설정</summary>
+        <div class="study-tools">
+          <strong>챕터 선택</strong>
+          <div class="chapter-select-list" id="chapterSelectList"></div>
+          <button type="button" id="manageWordBtn" hidden>단어시험 출제 범위 관리</button>
+          <div class="study-actions">
+            <button type="button" id="practiceBtn">문장 연습</button>
+            <button type="button" id="bizStartBtn">실전 테스트 · AI</button>
+          </div>
+          <details style="margin-bottom:14px;background:var(--surface-2);border:1.5px solid var(--border);border-radius:var(--r-lg);padding:10px 12px;">
+          <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--text-2);">실전 테스트 참조 챕터</summary>
           <div id="bizChapterSelectList" class="chapter-select-list" style="margin:10px 0 6px;max-height:150px;"></div>
           <p class="muted" id="bizChapterHint" style="margin:0;"></p>
         </details>
 
-        <!-- 3. 챕터 선택 -->
-        <div style="font-size:12px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">챕터 선택 <span style="font-weight:600;text-transform:none;letter-spacing:0;">(복수 선택 가능)</span></div>
-        <div class="chapter-select-list" id="chapterSelectList"></div>
-
-        <!-- 4. 문제 수 -->
-        <div class="hint-box" id="availInfo" style="margin-bottom:10px;"></div>
-        <div class="count-grid" id="countOptions"></div>
-        <div class="custom-row">
-          <input type="number" id="customCountInput" placeholder="직접 입력" min="1" inputmode="numeric" />
-          <button id="customCountBtn" style="white-space:nowrap;">이 개수로</button>
+        
         </div>
-        <p class="muted" id="customCountHint" style="margin-bottom:6px;"></p>
-        <p class="muted" id="newCardRatioInfo" style="margin-bottom:10px;"></p>
-
-        <!-- 5. 추가 옵션 (접기) -->
-        <details style="margin-top:4px;">
-          <summary style="font-size:13px;font-weight:700;color:var(--text-2);cursor:pointer;padding:6px 0;">추가 옵션 ▾</summary>
-          <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px;">
-            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;flex-wrap:wrap;">
-              <input type="checkbox" id="ngFilterCheck" style="width:auto;height:auto;accent-color:var(--accent);" />
-              재도전 누적
-              <input type="number" id="ngFilterCount" value="3" min="1" max="999" inputmode="numeric" style="width:58px;height:34px;font-size:13px;padding:0 10px;" />
-              회 이상인 문제만 출제
-            </label>
-            <p class="muted" id="ngFilterInfo" style="margin-top:-6px;min-height:14px;"></p>
-            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
-              <input type="checkbox" id="bmFilterCheck" style="width:auto;height:auto;accent-color:var(--accent);" />
-              ★ 즐겨찾기한 카드만 출제
-            </label>
-          </div>
-        </details>
       </div>
     </div>
 
@@ -629,6 +616,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
       <details class="card" id="essentialCoveragePanel" style="margin-bottom:12px;">
         <summary class="essential-coverage-summary"><span>필수 표현 선정 기준 및 커버리지</span><span id="essentialCoverageCount">필수 0개</span></summary>
         <div class="essential-coverage-content">
+          <div id="priorityProgress" class="hint-box" role="status" style="display:none;white-space:pre-line;"></div>
           <p class="muted" id="essentialCoverageSummary"></p>
           <h3 style="font-size:14px;margin:14px 0 6px;">필수 선정 기준</h3>
           <ul id="essentialSelectionCriteria" class="coverage-list"></ul>
@@ -1139,9 +1127,9 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
 <script src="word-quiz.js?v=19"></script>
-<script src="word-quiz-ui.js?v=29"></script>
+<script src="word-quiz-ui.js?v=30"></script>
 <script src="sync-merge.js?v=4"></script>
 <script src="voice-answer.js?v=13"></script>
-<script src="sync-bootstrap.js?v=120"></script>
+<script src="sync-bootstrap.js?v=121"></script>
 </body>
 </html>

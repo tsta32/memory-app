@@ -300,7 +300,8 @@ test('due-only review skips fresh and future targets and accepts punctuation in 
   await fixture(page);
   const target=await importRange(page,'followed up','후속 조치를 했다');
   await importRange(page,'identified','파악하고');
-  await page.locator('#startWordReviewBtn').click();
+  await page.locator('#enStudyMode').selectOption('due');
+  await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
   await page.locator('#wordQuizClose').click();
   await page.evaluate(target=>{
@@ -308,7 +309,8 @@ test('due-only review skips fresh and future targets and accepts punctuation in 
     settings['wordQuiz.v1:attempt:'+crypto.randomUUID()]={target:target.id,at:Date.now()-3600000,verdict:'wrong',retest:0};
     localStorage.setItem('srs_settings_v1',JSON.stringify(settings));
   },target);
-  await page.locator('#startWordReviewBtn').click();
+  await page.locator('#enStudyMode').selectOption('due');
+  await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________ __.');
   await enterAnswer(page,'“Ｆｏｌｌｏｗｅｄ up!”');
   await page.locator('#wordQuizCheck').click();
@@ -320,7 +322,8 @@ test('due-only review skips fresh and future targets and accepts punctuation in 
   await expect(row.locator('.word-source [lang=en]')).toHaveText(card.en);
   await expect(page.locator('#wordQuizDone').getByRole('button',{name:/편집/})).toHaveCount(0);
   await page.locator('#wordQuizDoneBack').click();
-  await page.locator('#startWordReviewBtn').click();
+  await page.locator('#enStudyMode').selectOption('due');
+  await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
 });
 
@@ -355,9 +358,11 @@ test('word management drives quiz scope and review without altering its source c
   await expect(rows).toHaveCount(1);
   expect((await stored(page)).cards).toBe(before.cards);
   await page.locator('#tabQuiz').click();
-  await page.locator('#startWordReviewBtn').click();
+  await page.locator('#enStudyMode').selectOption('due');
+  await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
   await page.locator('#wordQuizClose').click();
+  await page.locator('#enStudyMode').selectOption('normal');
   await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizEnglish')).toHaveText('We __________ the cause and followed up.');
 });
@@ -412,7 +417,6 @@ test('question overlays preserve the word exam and share saved history by source
     return route.fulfill({json:{content:[{text}]}});
   });
   await page.locator('#customCountInput').fill('1');
-  await page.locator('#customCountBtn').click();
   await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizEnglish')).toHaveText('We __________ the cause and followed up.');
   await enterAnswer(page,'identify');
@@ -535,8 +539,9 @@ test('word grades combine filters and keep regular, review and selected sessions
     localStorage.setItem(key,JSON.stringify(MemoryWordQuiz.append(JSON.parse(localStorage.getItem(key)),changes)));
   },{technical,general});
   await page.locator('#quizPriorityMode').selectOption('essential');
-  for(const start of ['#startWordBtn','#startWordReviewBtn']){
-    await page.locator(start).click();
+  for(const mode of ['normal','due']){
+    await page.locator('#enStudyMode').selectOption(mode);
+    await page.locator('#startWordBtn').click();
     await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the output voltage and ______ __.');
     await page.locator('#wordQuizClose').click();
   }
@@ -574,10 +579,11 @@ test('word grades combine filters and keep regular, review and selected sessions
 
   await page.locator('#tabQuiz').click();
   await page.locator('#quizPriorityMode').selectOption('essential');
-  for(const start of ['#startWordBtn','#startWordReviewBtn']){
+  for(const mode of ['normal','due']){
+    await page.locator('#enStudyMode').selectOption(mode);
     await page.locator('#wordQuizGroup').selectOption('general');
-    await page.locator(start).click();
-    if(start==='#startWordReviewBtn'){
+    await page.locator('#startWordBtn').click();
+    if(mode==='due'){
       await expect(page.locator('#wordQuizStatus')).toContainText('복습할 단어가 없습니다');
     }else{
       // The selected session already scheduled the only essential general card.
@@ -585,7 +591,7 @@ test('word grades combine filters and keep regular, review and selected sessions
     }
     await page.locator('#wordQuizClose').click();
     await page.locator('#wordQuizGroup').selectOption('work');
-    await page.locator(start).click();
+    await page.locator('#startWordBtn').click();
     await expect(page.locator('#wordQuizEnglish')).toHaveText('Check the ______ _______ and follow up.');
     await page.locator('#wordQuizClose').click();
   }
@@ -759,4 +765,22 @@ for(const language of ['en','ja'])test('shared correct feedback fires once after
   const events=Object.entries(after.settings).filter(([key])=>key.startsWith(language==='en'?'wordQuiz.v1:attempt:':'japaneseQuiz.v1:attempt:'));
   expect(events).toHaveLength(1);expect(events[0][1].verdict).toBe(language==='en'?'manual':'correct');
   if(language==='ja')await expect(page.locator('#wordQuizNext')).toBeVisible();
+});
+
+test('free word review includes future attempts and skips unseen words without scheduling',async({page})=>{
+  await fixture(page);
+  const target=await importRange(page,'followed up','후속 조치를 했다');
+  await importRange(page,'identified','파악하고');
+  await page.evaluate(id=>{
+    const key='srs_settings_v1',settings=JSON.parse(localStorage.getItem(key));
+    settings['wordQuiz.v1:attempt:'+crypto.randomUUID()]={target:id,at:Date.now(),verdict:'correct',retest:0};
+    localStorage.setItem(key,JSON.stringify(settings));
+  },target.id);
+  await page.locator('#enStudyMode').selectOption('free');
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizEnglish')).toHaveText('We identified the cause and ________ __.');
+  await enterAnswer(page,'followed up');
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizDone')).toBeVisible();
+  expect(attempts(await stored(page))).toHaveLength(1);
 });

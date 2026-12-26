@@ -28,7 +28,7 @@ function mount(hooks){
   // Project only presentation reads. Writes still go through the original journal.
   const jp={...englishApi.japanese,records:englishApi.japanese.meaningView};
   let meaningParents=[];
-  const dialog=get('wordQuizDialog'), start=get('startWordBtn'), dueStart=get('startWordReviewBtn'), manage=get('manageWordBtn');
+  const dialog=get('wordQuizDialog'), start=get('startWordBtn'), manage=get('manageWordBtn');
   const exam=get('wordQuizExam'), editor=get('wordQuizEditor'), status=get('wordQuizStatus');
   const input=get('wordQuizInput'), check=get('wordQuizCheck'), manual=get('wordQuizManual');
   const wrong=get('wordQuizWrong'), next=get('wordQuizNext'), skip=get('wordQuizSkip');
@@ -37,6 +37,7 @@ function mount(hooks){
   const en=get('wordQuizSourceEn'), ko=get('wordQuizSourceKo');
   const output={english:get('wordQuizEnglish'),korean:get('wordQuizKorean')};
   let epoch=0, dirty=false, checking=false, edit=null, current=null, queue=[], missed=[];
+  let freeReview=false;
   let retest=false, completed=0, passed=0, total=0, streak=0, manualCount=0;
   let advanceTimer, advancePending=false, nextSelection=null;
   const checked=new Set();
@@ -845,11 +846,11 @@ function mount(hooks){
       }
       const attempt={target:active.prompt.id,at:Date.now(),verdict,retest:active.retest||0};
       if(verdict==='wrong')attempt.cause=active.cause||'u';
-      write([['attempt',crypto.randomUUID(),attempt]]);
+      if(!freeReview)write([['attempt',crypto.randomUUID(),attempt]]);
     }catch(error){if(epoch===token){voice?.reset();announce(message(error));}return;}
     finally{if(epoch===token)checking=false;}
     current.saved=true;
-    if(verdict==='wrong'){
+    if(!freeReview&&verdict==='wrong'){
       wrongCounts.set(active.prompt.id,(wrongCounts.get(active.prompt.id)||0)+1);
       get('wordQuizQuestions').lastElementChild.replaceWith(wrongBadge(wrongCounts.get(active.prompt.id)));
     }
@@ -872,7 +873,7 @@ function mount(hooks){
       try{hooks.correctFeedback?.(streak,!!current.retest);}
       catch(error){console.warn('[Word quiz] Correct feedback failed.',error);}
     }
-    announce(verdict==='wrong'?'오답으로 기록했습니다.':verdict==='manual'?'수동 정답으로 기록했습니다.':'정답입니다.');
+    announce(freeReview?(verdict==='wrong'?'오답':'정답')+' · 자유 복습 · 일정 유지':verdict==='wrong'?'오답으로 기록했습니다.':verdict==='manual'?'수동 정답으로 기록했습니다.':'정답입니다.');
     next.hidden=false;
     if(japanese||(current.retest&&verdict!=='wrong')){next.focus();return;}
     advanceTimer=setTimeout(()=>{
@@ -898,8 +899,11 @@ function mount(hooks){
       '내 답변: (입력 없음) · 영어 원문을 확인하고 판정을 선택하세요.');
     (current.retest?wrong:manual).focus();
   }
-  async function startExam({dueOnly=false,selected=null,continuing=false}={}){
+  async function startExam({selected=null,continuing=false}={}){
     if(!open('exam',continuing))return;
+    const mode=selected?'normal':get(japanese?'jpStudyMode':'enStudyMode').value;
+    const dueOnly=mode==='due';
+    freeReview=mode==='free';
     const token=epoch;
     let work=!japanese&&(continuing||quizGroup.value==='work');
     const pools={general:[],work:[]};
@@ -909,6 +913,7 @@ function mount(hooks){
     try{
       const {definitions,retired,attempts,management}=api.records(read());
       const preferences=api.preferences(management);
+      const studied=freeReview?new Set(attempts.filter(a=>!a.retest).map(a=>a.target)):null;
       const cards=currentSources(), stats=api.project(attempts,hooks.schedule,management);
       wrongCounts.clear();
       for(const [id,state] of stats)wrongCounts.set(id,state.wrongCount);
@@ -916,16 +921,18 @@ function mount(hooks){
       for(const definition of activeDefinitions){
         if(selected&&!selected.has(definition.id))continue;
         const card=cards.get(definition.cardId),state=stats.get(definition.id);
-        if(!card||(dueOnly&&!hooks.reviewDue(state)))continue;
+        if(!card||(dueOnly&&!hooks.reviewDue(state))||(studied&&!studied.has(definition.id)))continue;
         const prompt=await api.resolve(card,definition);
         if(!prompt)continue;
         const prefs=preferences.get(prompt.id),priority=api.gradeFor(prompt,prefs);
         const group=priority==='work'?'work':'general';
         if(!selected){
           if(japanese){
+            if(get('jpFavorite').checked&&!prefs?.favorite)continue;
+            if(get('jpRetry').checked&&(state?.ngCount||0)<Math.max(1,Number(get('jpRetryCount').value)||3))continue;
             if(!jp.matches(prompt.explanation,get('japaneseRegister').value,get('japaneseSituation').value))continue;
             const filter=get('japanesePriority').value;
-            if(filter==='auto'?priority==='supplementary':filter!=='all'&&priority!==filter)continue;
+            if(filter==='auto'?!freeReview&&priority==='supplementary':filter!=='all'&&priority!==filter)continue;
           }else if((group==='work')!==work||!hooks.scope({chapterId:card.chapterId,priority,bookmarked:prefs?.favorite},work))continue;
         }
         pools[group].push({id:prompt.id,sequence:card.sequence,chapterId:card.chapterId,priority,
@@ -943,13 +950,13 @@ function mount(hooks){
         queue=hooks.select(pool.filter(item=>ids.has(item.id)),work,japanese?{
           count:Math.max(1,Math.min(200,Number(get('japaneseCount').value)||5)),
           order:get('japaneseOrder').value,priority:get('japanesePriority').value
-        }:null);
+        }:null,freeReview);
       }
       total=queue.length;completed=0;passed=0;streak=0;manualCount=0;missed=[];retest=false;current=null;
-      get('wordQuizTitle').textContent=japanese?'일본어 표현시험':work?'단어시험 · 업무':'단어시험 · 비업무';
+      get('wordQuizTitle').textContent=freeReview?'자유 복습 · 일정 유지':japanese?'일본어 표현시험':work?'단어시험 · 업무':'단어시험 · 비업무';
       updateStats();
       if(!total){
-        announce(japanese?'현재 출제할 표현이 없습니다. 카드 관리 또는 출제 설정을 확인하세요.':selected?'현재 출제 가능한 선택 카드가 없습니다.':dueOnly?
+        announce(freeReview?'조건에 맞는 학습 이력이 없습니다.':japanese?'현재 출제할 표현이 없습니다. 카드 관리 또는 출제 설정을 확인하세요.':selected?'현재 출제 가능한 선택 카드가 없습니다.':dueOnly?
           '현재 설정에서 복습할 단어가 없습니다.':activeDefinitions.length?
           '현재 설정에서 출제할 단어 범위가 없습니다. 원문 변경, 출제 설정과 복습 일정을 확인하세요.':
           '출제할 단어 범위가 없습니다. 출제 범위 관리에서 범위를 추가하거나 가져오세요.');
@@ -958,10 +965,9 @@ function mount(hooks){
       showQuestion();
     }catch(error){if(epoch===token)announce(message(error));}
   }
-  start.hidden=false;dueStart.hidden=false;manage.hidden=false;
+  start.hidden=false;manage.hidden=false;
   quizGroup.hidden=false;get('wordQuizGroupLabel').hidden=false;
   start.addEventListener('click',()=>startExam());
-  dueStart.addEventListener('click',()=>startExam({dueOnly:true}));
   nextGroup.addEventListener('click',()=>{if(nextSelection)startExam({selected:nextSelection,continuing:true});});
   get('wordQuizSolved').addEventListener('click',()=>{
     try{
@@ -1096,7 +1102,9 @@ function mount(hooks){
     get('japaneseReset').addEventListener('click',resetJapanese);
     for(const id of ['japaneseRegister','japaneseSituation'])get(id).addEventListener('change',refreshJapaneseUrgency);
     get('japaneseEditorRegister').addEventListener('change',()=>{const unclassified=get('japaneseEditorRegister').value==='unclassified';get('japaneseEditorSituation').disabled=unclassified;if(unclassified)get('japaneseEditorSituation').value='unclassified';});
-    get('reviewJapanese').addEventListener('click',()=>startExam({dueOnly:true}));
+    get('jpStudyMode').addEventListener('change',event=>{
+      get('japanesePriority').options[0].textContent=event.target.value==='free'?'자동 · 전체 등급':'자동 · 필수 → 중요 (보조 제외)';
+    });
     get('manageJapanese').addEventListener('click',()=>{if(open('editor'))loadEditor();});
     get('japaneseDelete').addEventListener('click',()=>{
       if(!japanese||!edit)return;
