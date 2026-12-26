@@ -1,4 +1,6 @@
 const {test,expect}=require('@playwright/test');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
 const {items,previousContexts}=require('../../business-contexts');
 const DATA_KEYS=['srs_cards_v2','srs_chapters_v1','srs_settings_v1','srs_notes_v1','srs_trends_v1','srs_biz_sessions_v1','srs_error_history_v1'];
 function fixture(){
@@ -78,13 +80,23 @@ test.describe('service worker cache migration',()=>{
    await expect.poll(async()=>{try{return await page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.active);}catch{return false;}}).toBe(true);
    await expect.poll(async()=>{try{return await page.evaluate(async()=>await caches.keys());}catch{return ['srs-app-v72'];}}).not.toContain('srs-app-v72');
    await page.reload();await page.locator('#memory-sync-local').click();await expect(page.locator('#chapterSelectList')).toContainText('영어업무(일반)');
-   expect(await page.evaluate(async()=>await caches.keys())).toContain('srs-app-v132');
+   // Read the release's actual cache name and script versions; advancing
+   // a cache version must not require changing these migration assertions.
+   const root=join(__dirname,'../..');
+   const currentCache=readFileSync(join(root,'service-worker.js'),'utf8').match(/var CACHE_NAME = '([^']+)'/)[1];
+   const html=readFileSync(join(root,'index.html'),'utf8');
+   const asset=name=>{
+    const src=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]).find(src=>src.split('?')[0]===name);
+    expect(src).toBeTruthy();return './'+src;
+   };
+   expect((await page.evaluate(async()=>await caches.keys())).filter(name=>name.startsWith('srs-app-v'))).toEqual([currentCache]);
    expect(await page.evaluate(async()=>!!(await caches.match('./japanese-practice.js?v=3')))).toBe(false);
    expect(await page.evaluate(async()=>!!(await caches.match('./japanese-practice-bank.js?v=2')))).toBe(false);
-   expect(await page.evaluate(async()=>!!(await caches.match('./word-quiz-ui.js?v=19')))).toBe(true);
-   expect(await page.evaluate(async()=>!!(await caches.match('./voice-answer.js?v=11')))).toBe(true);
+   for(const name of ['word-quiz-ui.js','voice-answer.js','word-quiz.js','sync-bootstrap.js']){
+    expect(await page.evaluate(async url=>!!(await caches.match(url)),asset(name))).toBe(true);
+   }
    expect(await page.evaluate(async()=>await (await caches.match('./user-note')).text())).toBe('keep');
-   const response=await page.evaluate(async()=>{const r=await caches.match('./business-contexts.js?v=80');return r&&r.text();});expect(response).toContain('업무기한 질문');
+   const response=await page.evaluate(async url=>{const r=await caches.match(url);return r&&r.text();},asset('business-contexts.js'));expect(response).toContain('업무기한 질문');
    await verify(page,cards,data);
   }finally{await context.close();}
  });
