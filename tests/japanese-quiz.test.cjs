@@ -154,3 +154,40 @@ test('Literal annotations preserve definitions, review history and merge safely'
   const invalid=jp.applyLiterals(base,make([row,{...other,ko:'stale'}]));
   assert.equal(invalid.settings,base);
 });
+
+test('Japanese display meanings preserve immutable definitions, literals and progress on import, edit and restore',()=>{
+  const d=example(),id=()=>crypto.randomUUID();
+  const original=jp.apply({},proposal([d])).settings;
+  const literal={id:id(),target:d.id,previous:null,ja:d.ja,ko:d.ko,text:'자주 전화로 이야기하고 있습니다.'};
+  const initial=jp.applyLiterals(original,{kind:jp.literalKind,version:1,entries:[literal]}).settings;
+  const base=jp.append(initial,[['attempt',id(),{target:d.id,at:3,retest:0,verdict:'correct'}],
+    ['manage',id(),{target:d.id,field:'favorite',at:4,value:true}]]);
+  const row={id:id(),target:d.id,ja:d.ja,ko:d.ko,parents:[],natural:'자주 통화해요.',range:[3,7]};
+  const doc=(...entries)=>({kind:jp.meaningKind,version:1,entries});
+  const updated=jp.applyMeanings(base,doc(row)).settings;
+  const view=jp.meaningView(updated);
+  assert.equal(view.definitions[0].ko,row.natural);
+  assert.equal(jp.literals(updated).get(d.id).text,literal.text);
+  assert.deepEqual(jp.records(updated),jp.records(base));
+  assert.deepEqual(jp.applyMeanings(updated,doc(row)).settings,updated);
+  assert.throws(()=>jp.applyMeanings(base,doc(row,{...row,id:id()})));
+  for(const patch of [{ja:'変更'},{ko:'수정'},{range:[1,33]},{parents:[id()]},{target:id()}])
+    assert.throws(()=>jp.applyMeanings(base,doc({...row,...patch})));
+  const retired=jp.append(updated,[['retire',d.id,true]]);
+  assert.throws(()=>jp.applyMeanings(retired,doc(row)));
+  words.validateJournals(retired);
+  const edit={...row,id:id(),parents:[row.id],natural:'자주 전화해요.'};
+  const left=jp.applyMeanings(updated,doc(edit)).settings;
+  assert.equal(jp.applyMeanings(left,doc(row)).settings,left);
+  const right=jp.applyMeanings(updated,doc({...edit,id:id(),natural:'자주 얘기해요.'})).settings;
+  merge.verifyWordJournal(left,right);
+  const both={...left,...right},conflict=jp.meaningView(both);
+  assert.equal(conflict.definitions[0].ko,d.ko);
+  assert.throws(()=>jp.applyMeanings(both,doc({...edit,id:id()})));
+  const resolved=jp.applyMeanings(both,doc({...edit,id:id(),parents:conflict.heads.get(d.id).map(e=>e.id)})).settings;
+  assert.equal(jp.meaningView(resolved).definitions[0].ko,edit.natural);
+  const key='japaneseMeaning.v1:'+row.id;
+  assert.throws(()=>merge.verifyWordJournal(updated,{[key]:{...row,natural:'변경'}}));
+  assert.throws(()=>words.validateJournals({...base,[key]:{...row,parents:[row.id]}}));
+  merge.verifyWordJournal(resolved,base);
+});
