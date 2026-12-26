@@ -134,8 +134,22 @@ html[data-study-language="ja"] #wordQuizInput:disabled{opacity:1;color:var(--tex
 #koreanText{white-space:pre-line;overflow-wrap:anywhere}
 #editCardList details{margin-top:10px}
 #editCardList textarea{display:block;width:100%;font:inherit;background:var(--surface);color:var(--text);margin:6px 0}
-#englishWordTranslation{white-space:pre-line;font-size:18px;font-weight:650;overflow-wrap:anywhere}
-#japaneseLiteral{font-size:16px;font-weight:600;line-height:1.55;color:var(--text-2);margin:0 0 12px;overflow-wrap:anywhere;}
+#japaneseQuizHome{padding:18px;}
+.jp-setup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px;}
+.jp-field{display:grid;gap:6px;min-width:0;grid-template-columns:minmax(0,1fr);}
+.jp-field:nth-child(3),.jp-literal-choice{grid-column:1/-1;}
+.jp-setup label{font-size:16px;line-height:1.45;font-weight:700;word-break:keep-all;}
+.jp-setup select,#japaneseCount{min-width:0;width:100%;height:46px;padding:0 10px;font-size:16px;font-weight:700;border-radius:14px;background:var(--surface-2);}
+.jp-literal-choice{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid var(--border);padding-top:10px;}
+#jpLiteralStart{width:21px;height:21px;accent-color:var(--accent);margin:0;}
+.jp-setup button{min-height:50px;font-size:16px;padding:10px 3px;word-break:keep-all;}
+#startJapanese{background:#70e0d4;color:#133a34;border-color:transparent;}
+@media(max-width:360px){#japaneseQuizHome{padding:14px;}.jp-setup{gap:12px 8px;}.jp-setup select,#japaneseCount{padding:0 5px;}}
+#koreanText{min-height:0;}
+#wordCue{margin:0 0 8px;font-size:16px;font-weight:700;}
+#wordTranslationHint,#translationHint{margin:10px 0;}
+#koreanText .quiz-literal{display:block;margin:10px 0 12px;}
+.quiz-literal{font-size:16px;font-weight:600;line-height:1.55;color:var(--text-2);margin:0 0 12px;overflow-wrap:anywhere;}
 #wordQuizCheck,#wordQuizNext{width:100%;padding:12px;}
 #wordQuizReview{margin-top:10px;flex-wrap:wrap;}
 #wordQuizReview[hidden],#japaneseWordFilters[hidden]{display:none;}
@@ -320,16 +334,16 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <!-- QUIZ PANE -->
     <div class="pane active" id="quizPane">
       <div id="japaneseQuizHome" class="card" hidden>
-        <label for="japaneseRegister">말투</label><select id="japaneseRegister"><option value="all">전체 말투</option><option value="polite">존댓말</option><option value="casual">반말</option><option value="unclassified">미분류</option></select>
-        <label for="japaneseSituation">상황</label><select id="japaneseSituation"><option value="all">전체 상황</option><option value="일상">일상</option><option value="데이트·인간관계">데이트·인간관계</option><option value="감정·뉘앙스">감정·뉘앙스</option><option value="직장">직장</option><option value="친구·농담">친구·농담</option><option value="돌발 상황">돌발 상황</option><option value="unclassified">미분류</option></select>
-        <label><input type="checkbox" id="jpLiteralStart" checked> 직역 처음부터 표시</label><label for="japanesePriority">학습 등급</label>
-        <select id="japanesePriority"><option value="auto">자동 · 필수 → 중요 (보조 제외)</option><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option><option value="all">전체 등급</option></select>
-        <label for="japaneseOrder">출제 순서</label>
-        <select id="japaneseOrder"><option value="added">추가순</option><option value="reverse">역순</option><option value="alpha">표현순</option><option value="random">랜덤</option></select>
-        <label for="japaneseCount">문제 수</label>
-        <input id="japaneseCount" type="number" min="1" max="200" value="5" inputmode="numeric">
-        <button type="button" id="startJapanese">표현시험 시작</button>
-        <button type="button" id="reviewJapanese" class="secondary">복습 시작</button>
+        <div class="jp-setup">
+          <div class="jp-field"><label for="japaneseRegister">말투</label><select id="japaneseRegister"><option value="all">전체 말투</option><option value="polite">존댓말</option><option value="casual">반말</option><option value="unclassified">미분류</option></select></div>
+          <div class="jp-field"><label for="japaneseSituation">상황</label><select id="japaneseSituation"><option value="all">전체 상황</option><option value="일상">일상</option><option value="데이트·인간관계">데이트·인간관계</option><option value="감정·뉘앙스">감정·뉘앙스</option><option value="직장">직장</option><option value="친구·농담">친구·농담</option><option value="돌발 상황">돌발 상황</option><option value="unclassified">미분류</option></select></div>
+          <div class="jp-field"><label for="japanesePriority">학습 등급</label><select id="japanesePriority"><option value="auto">자동 · 필수 → 중요 (보조 제외)</option><option value="essential">필수</option><option value="important">중요</option><option value="supplementary">보조</option><option value="all">전체 등급</option></select></div>
+          <div class="jp-field"><label for="japaneseOrder">출제 순서</label><select id="japaneseOrder"><option value="added">추가순</option><option value="reverse">역순</option><option value="alpha">표현순</option><option value="random">랜덤</option></select></div>
+          <div class="jp-field"><label for="japaneseCount">문제 수</label><input id="japaneseCount" inputmode="numeric" type="number" min="1" max="200" value="5" inputmode="numeric"></div>
+          <label class="jp-literal-choice"><input type="checkbox" id="jpLiteralStart" checked>직역 처음부터 표시</label>
+          <button type="button" id="startJapanese">표현시험 시작</button>
+          <button type="button" id="reviewJapanese" class="secondary">복습 시작</button>
+        </div>
       </div>
       <div class="card" style="margin-bottom:12px;">
 
@@ -541,7 +555,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <div class="pane" id="settingsPane">
       <div class="card">
         <label><input type="checkbox" id="showEnglishLiteral" checked> 영어 의역 아래에 직역 표시</label>
-        <p class="muted" id="translationStatus" role="status">단어 시험은 기존 한국어 출제 범위를 함께 표시합니다. 번역 파일은 비공개 문장 변경 가져오기에서 추가하세요.</p>
+        <p class="muted" id="translationStatus" role="status">단어 시험은 의역에 출제 부분을 강조하고, 위치가 불분명하면 뜻을 따로 표시합니다. 번역 파일은 비공개 문장 변경 가져오기에서 추가하세요.</p>
       </div>
       <div class="card">
         <button type="button" id="chatgptRefreshButton">ChatGPT용 문장 목록 갱신</button>
@@ -1046,9 +1060,9 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     </div>
     <div class="card" id="wordQuizPrompt" hidden>
       <p id="japanesePromptContext" class="muted" hidden></p>
-      <p id="englishWordTranslation" hidden></p>
+      <p id="wordCue" hidden></p>
       <p id="wordQuizKorean"></p>
-      <p id="japaneseLiteral" lang="ko" hidden></p>
+      <p id="japaneseLiteral" class="quiz-literal" lang="ko" hidden></p>
       <p id="wordQuizEnglish" lang="en"></p>
       <p id="japaneseExplanation" class="muted" hidden></p>
       <div class="word-question-actions" id="wordQuizQuestions"></div>
@@ -1125,9 +1139,9 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
 <script src="word-quiz.js?v=19"></script>
-<script src="word-quiz-ui.js?v=28"></script>
+<script src="word-quiz-ui.js?v=29"></script>
 <script src="sync-merge.js?v=4"></script>
 <script src="voice-answer.js?v=13"></script>
-<script src="sync-bootstrap.js?v=119"></script>
+<script src="sync-bootstrap.js?v=120"></script>
 </body>
 </html>

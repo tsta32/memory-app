@@ -21,8 +21,14 @@ test('private translations overlay sentence and word prompts without changing th
   await expect(page.locator('#allCardsPane .fc-ko').first()).toContainText(pair.natural);
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#startWordBtn').click();
-  await expect(page.locator('#englishWordTranslation')).toHaveText(pair.natural);
-  await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('시험합니다');
+  await expect(page.locator('#wordQuizKorean')).toHaveText(pair.natural);
+  await expect(page.locator('#wordQuizKorean')).toHaveCSS('font-size','20px');
+  await expect(page.locator('#japaneseLiteral')).toHaveText('('+pair.literal+')');
+  await expect(page.locator('#japaneseLiteral')).toHaveCSS('font-size','16px');
+  await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('테스트합니다');
+  await page.locator('#wordQuizInput').fill('wrong');
+  await page.locator('#wordQuizCheck').click();
+  await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('테스트합니다');
   await page.reload();
   await page.locator('#memory-sync-local').click();
   await expect(page.locator('#allCardsPane .fc-ko').first()).toContainText(pair.natural);
@@ -31,7 +37,27 @@ test('private translations overlay sentence and word prompts without changing th
   await page.locator('#startBtn').click();
   await expect(page.locator('#koreanText')).toHaveText(pair.natural);
   await page.locator('#translationHint').click();
-  await expect(page.locator('#koreanText')).toContainText(pair.literal);
+  await expect(page.locator('#koreanText .quiz-literal')).toHaveText('('+pair.literal+')');
+  await expect(page.locator('#koreanText .quiz-literal')).toHaveCSS('font-size','16px');
   await page.locator('#translationHint').click();
   await expect(page.locator('#hintText')).toBeVisible();
+});
+
+test('Japanese setup keeps controls on separate rows at phone widths',async({page})=>{
+  await page.route('**/*',r=>new URL(r.request().url()).hostname.endsWith('workers.dev')?r.abort():r.continue());
+  await page.goto('/');
+  await page.locator('#memory-sync-local').click();
+  await page.locator('#studyJapanese').click();
+  for(const width of [320,402]){
+    await page.setViewportSize({width,height:874});
+    const fields=page.locator('#japaneseQuizHome');
+    await expect(fields).toBeVisible();
+    await expect(fields.locator('select').first()).toHaveCSS('font-size','16px');
+    expect(await fields.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    const [first,second,priority,order,count]=await fields.locator('.jp-field').evaluateAll(items=>items.map(el=>el.getBoundingClientRect().top));
+    expect(first).toBe(second);
+    expect(priority).toBeGreaterThan(first);
+    expect(order).toBeGreaterThan(priority);
+    expect(order).toBe(count);
+  }
 });
