@@ -48,7 +48,7 @@ for(const mode of ['translation','context']){
     const prompt=c=>mode==='context'?c.context:c.ko;
     try{
       await page.locator('#quizPromptMode').selectOption(mode);
-      await page.locator('#customCountInput').fill('2');await page.locator('#customCountBtn').click();
+      await page.locator('#customCountInput').fill('2');
       await page.locator('#startBtn').click();
       for(const c of sample.slice(0,2)){await expect(page.locator('#koreanText')).toHaveText(prompt(c));await submit(page,'Original wrong answer.');await page.locator('#nextBtn').click();}
       await expect(page.locator('#boxBadge')).toHaveText('오답 재출제 · 1단계');

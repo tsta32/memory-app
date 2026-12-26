@@ -73,7 +73,7 @@ function openAICompatRequest(maxTokens, messages, systemPrompt, signal){
 var quizMarkedIds={}; // 퀴즈 중 질문 표시한 카드 id
 var askTargetCardId=null; // 현재 질문 모달 대상 카드
 var selectedChapterIds={};
-var chosenCount=10;
+var chosenCount=5;
 
 function now(){return Date.now();}
 var $=function(id){return document.getElementById(id);};
@@ -636,8 +636,12 @@ function renderChapterSelector(){
   var el=$('chapterSelectList');el.innerHTML='';
   if(chapters.length===0){el.innerHTML='<p class="muted" style="padding:8px 0;">챕터 없음 — 설정 탭에서 만들어주세요.</p>';return;}
   var t=now();
-  function availCount(chId){return cards.filter(function(c){return c.chapterId===chId&&c.dueAt<=t;}).length;}
-  var totalAvail=cards.filter(function(c){return c.dueAt<=t;}).length;
+  function eligible(c){
+    var mode=$('enStudyMode').value;
+    return mode==='free'?c.everAnswered:mode==='due'?c.everAnswered&&c.dueAt<=t:c.dueAt<=t;
+  }
+  function availCount(chId){return cards.filter(function(c){return c.chapterId===chId&&eligible(c);}).length;}
+  var totalAvail=cards.filter(eligible).length;
   var allSel=Object.keys(selectedChapterIds).length===0;
   var allRow=document.createElement('label');allRow.className='chapter-select-row';
   var allCb=document.createElement('input');allCb.type='checkbox';allCb.checked=allSel;
@@ -679,12 +683,8 @@ row.appendChild(count);
 function refreshSetupInfo(){
   var selIds=Object.keys(selectedChapterIds).map(Number);
   var avail=setupAvailableCards(selIds.length?selIds:null);
-  var dueNew=avail.filter(function(c){return!c.everAnswered;}).length;
-  $('availInfo').textContent='지금 풀 수 있는 카드: '+avail.length+'개 (복습 '+(avail.length-dueNew)+' / 새 카드 '+dueNew+')';
-  buildCountOptions(avail.length);
-  $('customCountHint').textContent='전체 저장된 문장: '+cards.length+'개';
-  var orderLabel={'added':'추가순','reverse':'역순','alpha':'알파벳순','random':'랜덤'}[quizOrder]||quizOrder;
-  $('newCardRatioInfo').textContent='복습 카드는 기한 임박순 · 새 카드는 '+orderLabel+' · '+(settings.newCardRatio||5)+'문제당 1개 섞기';
+  $('startBtn').disabled=avail.length===0;
+  $('customCountHint').textContent=avail.length?'':'조건에 맞는 문장이 없습니다.';
   refreshNgFilterInfo();refreshUrgency();renderPriorityProgress();
 }
 function refreshNgFilterInfo(){
@@ -694,40 +694,23 @@ function refreshNgFilterInfo(){
   var n=cards.filter(function(c){return(c.ngCount||0)>=min;}).length;
   el.textContent='해당 카드: '+n+'개';el.style.color=n>0?'var(--success-text)':'var(--danger-text)';
 }
-function buildCountOptions(maxAvail){
-  var wrap=$('countOptions');wrap.innerHTML='';
-  [5,10,20,30,50].forEach(function(n){
-    var b=document.createElement('button');b.type='button';b.className='count-btn';b.textContent=n+'문제';b.style.fontWeight='500';
-    var dis=n>maxAvail;if(dis)b.disabled=true;
-    b.addEventListener('click',function(){if(dis)return;chosenCount=n;Array.from(wrap.children).forEach(function(el){el.classList.remove('active');});b.classList.add('active');$('startBtn').disabled=false;});
-    wrap.appendChild(b);
-  });
-  var first=Array.from(wrap.children).find(function(el){return!el.disabled;});if(first)first.click();
-  $('startBtn').disabled=maxAvail===0;
+function readQuizCount(){
+  chosenCount=Math.max(1,Math.floor(Number($('customCountInput').value)||5));
 }
-on('customCountBtn','click',function(){
-  var v=parseInt($('customCountInput').value,10);
-  var selIds=Object.keys(selectedChapterIds).map(Number);
-  var avail=setupAvailableCards(selIds.length?selIds:null);
-  if(!v||v<1){$('customCountInput').style.borderColor='var(--danger)';return;}
-  if(v>cards.length){$('customCountInput').style.borderColor='var(--danger)';$('customCountHint').textContent='저장된 문장보다 많이 입력할 수 없어요';$('customCountHint').style.color='var(--danger-text)';return;}
-  $('customCountInput').style.borderColor='';$('customCountHint').style.color='';
-  chosenCount=Math.min(v,avail.length);
-  Array.from($('countOptions').children).forEach(function(el){el.classList.remove('active');});
-  $('startBtn').disabled=avail.length===0;
-  $('customCountHint').textContent=v>avail.length?'풀 수 있는 카드는 '+avail.length+'개라 그만큼만 출제돼요':v+'문제로 시작합니다';
+on('customCountInput','input',readQuizCount);
+on('customCountInput','change',function(){readQuizCount();this.value=chosenCount;});
+on('enStudyMode','change',function(){
+  renderChapterSelector();
+  $('quizPriorityMode').options[0].textContent=this.value==='free'?'자동 · 전체 등급':'자동 · 필수 → 중요 (보조 제외)';
+  refreshSetupInfo();
 });
 on('ngFilterCheck','change',function(){refreshSetupInfo();});
 on('ngFilterCount','input',function(){if($('ngFilterCheck').checked)refreshSetupInfo();});
 on('bmFilterCheck','change',function(){quizBmOnly=$('bmFilterCheck').checked;refreshSetupInfo();});
-['orderAdded','orderReverse','orderAlpha','orderRandom'].forEach(function(id){
-  on(id,'click',function(){
-    quizOrder=id.replace('order','').toLowerCase();
-    ['orderAdded','orderReverse','orderAlpha','orderRandom'].forEach(function(bid){$(bid).classList.remove('active');});
-    $(id).classList.add('active');
-    saveSettings();
-    refreshSetupInfo();
-  });
+on('englishOrder','change',function(){
+  quizOrder=this.value;
+  saveSettings();
+  refreshSetupInfo();
 });
 
 // practice mode flag - when true, correct answers do NOT update schedules
@@ -873,7 +856,9 @@ function buildSession(n,chIds){
 }
 function setupAvailableCards(chIds){
   var oldContext=contextMode,oldPractice=practiceMode;contextMode=$('quizPromptMode').value==='context';practiceMode=false;
-  try{return $('ngFilterCheck').checked?buildNgSession(parseInt($('ngFilterCount').value,10)||1,cards.length,chIds):buildSession(cards.length,chIds);}
+  try{
+    if($('enStudyMode').value!=='normal')return reviewPool(chIds);
+    return $('ngFilterCheck').checked?buildNgSession(parseInt($('ngFilterCount').value,10)||1,cards.length,chIds):buildSession(cards.length,chIds);}
   finally{contextMode=oldContext;practiceMode=oldPractice;}
 }
 on('quizPriorityMode','change',refreshSetupInfo);on('quizPromptMode','change',refreshSetupInfo);
@@ -937,12 +922,26 @@ function buildNgSession(min,n,chIds){
   if(quizPriorityMode()==='auto'&&window.BusinessPriority)return applyPriorityPlan(f,n,sorted);
   return sorted(f,n);
 }
+function reviewPool(chIds){
+  var free=$('enStudyMode').value==='free',t=now();
+  var min=$('ngFilterCheck').checked?Number($('ngFilterCount').value)||1:0;
+  var pool=sessionScope(chIds).filter(function(c){
+    return c.everAnswered&&(free||c.dueAt<=t)&&(!contextMode||hasContext(c))&&(c.ngCount||0)>=min;
+  });
+  if(free){
+    if(quizOrder==='added')return pool.sort(function(a,b){return a.id-b.id;});
+    return sortPriorityNew(pool);
+  }
+  if(quizPriorityMode()==='auto'&&window.BusinessPriority)
+    return applyPriorityPlan(pool,pool.length,function(list){return list.sort(function(a,b){return a.dueAt-b.dueAt;});});
+  return pool.sort(function(a,b){return a.dueAt-b.dueAt;});
+}
 on('startBtn','click',function(){
-  practiceMode=false;
-  startSessionWith(false);
+  var mode=$('enStudyMode').value;
+  startSessionWith(mode==='free',null,mode);
 });
 
-function startSessionWith(isPractice,explicitIds){
+function startSessionWith(isPractice,explicitIds,mode='normal'){
   if(quizIsActive())return;
   current=null;
   practiceMode=isPractice;
@@ -953,6 +952,8 @@ function startSessionWith(isPractice,explicitIds){
   var chosen;
   if(explicitIds&&explicitIds.length){
     chosen=explicitIds.map(findCard).filter(Boolean);
+  }else if(mode!=='normal'){
+    chosen=reviewPool(selIds).slice(0,chosenCount);
   }else if(useNg){
     chosen=buildNgSession(minNg,chosenCount,selIds.length?selIds:null);
     if(selIds.length) {
@@ -2627,8 +2628,8 @@ function finalizeCorrect(manual,voice){
   if(practiceMode&&firstPass)saveCards();
   if(manual){manualCorrectEvents=manualCorrectEvents.concat(crypto.randomUUID());manualCorrectTotalCount++;settings.manualCorrectTotal=manualCorrectTotalCount;saveSettings();if($('footerHint')){$('footerHint').textContent='수동판정정답으로 기록했습니다.';$('footerHint').style.color='var(--success-text)';}}
   var cls=hintLevel>=2?'hard':'easy';
-  current.lastTestedAt=now();
   if(!practiceMode){
+    current.lastTestedAt=now();
     if(cls==='hard'){
       // ngCount는 이 세션에서 이 카드가 첫 오답일 때만 +1 (재도전에서 또 틀려도 추가 안 됨)
       var alreadyMissed=sessionMissedIds.indexOf(current.id)!==-1;
@@ -2817,10 +2818,10 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
       showQuestionOverlay('testStatusModal');
     },
     reviewDue:function(state){return !!state?.everAnswered&&state.dueAt<=now();},
-    select:function(pool,work,japanese){
+    select:function(pool,work,japanese,free=false){
       var n=japanese?japanese.count:Math.max(1,chosenCount);
       var minimum=!japanese&&$('ngFilterCheck').checked?parseInt($('ngFilterCount').value,10)||1:0;
-      if(minimum)pool=pool.filter(function(card){return card.ngCount>=minimum&&card.dueAt<=now();});
+      if(minimum)pool=pool.filter(function(card){return card.ngCount>=minimum&&(free||card.dueAt<=now());});
       function order(items){
         items=items.slice();
         var orderMode=japanese?japanese.order:quizOrder;
@@ -2829,6 +2830,7 @@ if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizU
         if(orderMode==='random')shuffleArray(items);
         return items;
       }
+      if(free)return order(pool).slice(0,n);
       var taken=[], plan=!japanese&&!work&&quizPriorityMode()==='auto'?window.BusinessPriority.plan(pool,chapters,now()):null;
       if(plan){
         plan.tiers.forEach(function(tier){taken=taken.concat(tier.review?tier.cards:order(tier.cards));});
@@ -2940,7 +2942,7 @@ on('testStatusFailAll','click',function(){
   if(current&&sessionCompletedIds.indexOf(current.id)===-1) remaining.push(current.id);
   sessionQueue.forEach(function(id){if(remaining.indexOf(id)===-1)remaining.push(id);});
   retryQueue.forEach(function(id){if(remaining.indexOf(id)===-1)remaining.push(id);});
-  remaining.forEach(function(id){
+  if(!practiceMode)remaining.forEach(function(id){
     var c=findCard(id);if(!c)return;
     // ngCount 되돌리기 (이 세션에서 증가했으면)
     if(sessionMissedIds.indexOf(id)!==-1){
@@ -2963,7 +2965,7 @@ on('failAllConfirm','click',function(){
   sessionQueue.forEach(function(id){remaining.push(id);});
   retryQueue.forEach(function(id){if(remaining.indexOf(id)===-1)remaining.push(id);});
   var now_=now();
-  remaining.forEach(function(id){
+  if(!practiceMode)remaining.forEach(function(id){
     var c=findCard(id);if(!c)return;
     if(sessionMissedIds.indexOf(id)===-1) c.ngCount=(c.ngCount||0)+1;
     sessionMissedIds.push(id);
@@ -3784,8 +3786,7 @@ if(window.BusinessContexts&&window.BusinessContexts.fillMissing(cards,chapters))
   var sortBtns={added:'sortAdded',ng:'sortNg',alpha:'sortAlpha',random:'sortRandom'};
   Object.keys(sortBtns).forEach(function(k){if($( sortBtns[k]))$(sortBtns[k]).classList.toggle('active',acSort===k);});
   // 출제순서
-  var orderBtns={added:'orderAdded',reverse:'orderReverse',alpha:'orderAlpha',random:'orderRandom'};
-  Object.keys(orderBtns).forEach(function(k){if($(orderBtns[k]))$(orderBtns[k]).classList.toggle('active',quizOrder===k);});
+  $('englishOrder').value=quizOrder;
 })();
 renderChapterSelector();renderBizChapterSelector();refreshAddSelects();renderAcFilter();
 refreshSetupInfo();renderAllCards();

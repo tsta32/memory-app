@@ -395,3 +395,28 @@ test('Japanese voice fallback matches readings and displays the original recogni
   const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_settings_v1')));
   expect(jp.records(data).attempts.map(a=>[a.target,a.verdict])).toEqual([[seed.id,'correct']]);
 });
+
+test('Japanese replay combines favorite and retry filters and preserves attempts',async({page})=>{
+  await fixture(page);
+  await page.evaluate(target=>{
+    const key='srs_settings_v1',s=JSON.parse(localStorage.getItem(key));
+    const events=[['manage',crypto.randomUUID(),{target,field:'favorite',value:true,at:Date.now()}]];
+    for(let i=0;i<3;i++)events.push(['attempt',crypto.randomUUID(),{target,at:Date.now()-100+i,verdict:'wrong',retest:0}]);
+    localStorage.setItem(key,JSON.stringify(MemoryWordQuiz.japanese.append(s,events)));
+  },item.id);
+  await page.locator('#studyJapanese').click();
+  await page.locator('#jpStudyMode').selectOption('free');
+  await page.locator('#japaneseQuizHome summary').click();
+  await page.locator('#jpFavorite').check();
+  await page.locator('#jpRetry').check();
+  await page.locator('#jpRetryCount').fill('4');
+  await page.locator('#startJapanese').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('조건에 맞는 학습 이력이 없습니다');
+  await page.locator('#wordQuizClose').click();
+  await page.locator('#jpRetryCount').fill('3');
+  await page.locator('#startJapanese').click();
+  await page.locator('#wordQuizInput').fill('話しています');
+  await page.locator('#wordQuizCheck').click();
+  await page.locator('#wordQuizNext').click();
+  expect(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('srs_settings_v1'))).filter(k=>k.startsWith('japaneseQuiz.v1:attempt:')).length)).toBe(3);
+});

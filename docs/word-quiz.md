@@ -117,3 +117,12 @@ review of actual account usage against free-tier limits. For rollback,
 disable word writes first and preserve a current backup from an updated client.
 If an older restore loses word records, restore that backup using the updated
 client and verify the journal before reconnecting sync.
+
+### 학습 화면에서 복습 선택
+
+영어 문장·단어와 일본어 표현은 학습 방식을 선택한 뒤 같은 시험 시작 버튼을 사용한다.
+
+- 일반 학습은 기존 출제 규칙과 일정을 따른다. 기한 복습은 복습 시점에 도달한 카드만 출제하고 일정을 갱신한다.
+- 자유 복습은 선택한 범위에서 풀이 이력이 있는 카드만 기한과 관계없이 출제한다. 자동 등급은 이때 보조도 포함한다. 다음 복습일과 단계는 유지된다.
+- 영어 문장은 기존 연습 처리로 최초 정답과 오류 통계를 유지한다. 영어 단어와 일본어 표현은 시도 기록으로 일정을 계산하므로 자유 복습 결과를 해당 회차에만 표시한다.
+- 일본어 출제 필터에서 즐겨찾기와 누적 재도전 기준(기본 3회)을 동시에 적용할 수 있다. 재시험 오답은 기준에 중복 합산하지 않는다.

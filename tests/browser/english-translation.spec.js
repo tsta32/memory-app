@@ -47,6 +47,8 @@ test('Japanese setup keeps controls on separate rows at phone widths',async({pag
   await page.route('**/*',r=>new URL(r.request().url()).hostname.endsWith('workers.dev')?r.abort():r.continue());
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
+  await page.setViewportSize({width:402,height:874});
+  await expect(page.locator('#startWordBtn')).toBeInViewport({ratio:1});
   await page.locator('#studyJapanese').click();
   for(const width of [320,402]){
     await page.setViewportSize({width,height:874});
@@ -60,4 +62,24 @@ test('Japanese setup keeps controls on separate rows at phone widths',async({pag
     expect(order).toBeGreaterThan(priority);
     expect(order).toBe(count);
   }
+});
+
+test('sentence replay excludes unseen cards and keeps future schedules',async({page})=>{
+  const dueAt=Date.now()+86400000;
+  await page.route('**/*',r=>new URL(r.request().url()).hostname.endsWith('workers.dev')?r.abort():r.continue());
+  await page.addInitScript(dueAt=>{
+    localStorage.setItem('srs_cards_v2',JSON.stringify({cards:[
+      {id:900,chapterId:9,en:'New.',ko:'새 문장',stage:0,dueAt:1},
+      {id:901,chapterId:9,en:'We test a circuit.',ko:'회로를 시험합니다.',stage:3,dueAt,everAnswered:true}
+    ],nextId:902}));
+    localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:9,name:'Fixture'}],nextId:10}));
+  },dueAt);
+  await page.goto('/');
+  await page.locator('#memory-sync-local').click();
+  await page.locator('#enStudyMode').selectOption('free');
+  await page.locator('#startBtn').click();
+  await expect(page.locator('#koreanText')).toHaveText('회로를 시험합니다.');
+  await page.locator('#answerInput').fill('We test a circuit.');
+  await page.locator('#checkBtn').click();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_cards_v2')).cards.find(c=>c.id===901))).toMatchObject({stage:3,dueAt});
 });
