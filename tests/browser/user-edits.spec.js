@@ -402,7 +402,6 @@ test('storage capacity checks Worker only in settings and reports thresholds and
   await page.evaluate(()=>memoryShowStorageCapacity());
   expect(reads).toBe(counted);
   await page.locator('#cancelSessionBtn').click();
-  await page.locator('#cancelModalConfirm').click();
   server.capacityHeaders['x-memory-sync-max-chars']=String(Math.ceil(base/.95));
   await page.locator('#tabSettings').click();
   await expect(page.locator('#syncCapacityTotal')).toContainText('경고 · Worker 저장본');

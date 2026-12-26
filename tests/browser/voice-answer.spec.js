@@ -120,7 +120,6 @@ test('a delayed response cannot commit after the quiz is cancelled',async({page}
   await open(page,{transcript:answer,wait:()=>{started();return pending;}});
   await stop(page);await begun;
   await page.locator('#cancelSessionBtn').click();
-  await page.locator('#cancelModalConfirm').click();
   reply();
   await expect(page.locator('#quizScreen')).toBeHidden();
   expect(await page.evaluate(()=>window.voiceReleased)).toBe(1);

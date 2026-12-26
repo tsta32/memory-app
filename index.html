@@ -141,7 +141,7 @@ html[data-study-language="ja"] #wordQuizInput:disabled{opacity:1;color:var(--tex
 .jp-setup label{font-size:16px;line-height:1.45;font-weight:700;word-break:keep-all;}
 .jp-setup select,#japaneseCount,#customCountInput{min-width:0;width:100%;height:46px;padding:0 10px;font-size:16px;font-weight:700;border-radius:14px;background:var(--surface-2);}
 .jp-literal-choice{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid var(--border);padding-top:10px;}
-#jpLiteralStart{width:21px;height:21px;accent-color:var(--accent);margin:0;}
+.jp-literal-choice input{width:21px;height:21px;accent-color:var(--accent);margin:0;}
 .jp-setup button{min-height:50px;font-size:16px;padding:10px 3px;word-break:keep-all;}
 #startJapanese{background:#70e0d4;color:#133a34;border-color:transparent;}
 @media(max-width:360px){#japaneseQuizHome,#englishQuizHome{padding:14px;}.jp-setup{gap:12px 8px;}.jp-setup select,#japaneseCount,#customCountInput{padding:0 5px;}}
@@ -150,7 +150,7 @@ html[data-study-language="ja"] #wordQuizInput:disabled{opacity:1;color:var(--tex
 #englishQuizHome #startBtn,#englishQuizHome #startWordBtn{width:100%;font-size:16px;min-height:50px;padding:10px 2px;margin:0;box-shadow:none;}
 #englishQuizHome #startBtn{background:#70e0d4;color:#133a34;border-color:transparent;}
 #englishQuizHome #startWordBtn{color:#70e0d4;}
-#customCountHint:empty,#ngFilterInfo:empty{display:none;}
+#translationStatus:empty,#customCountHint:empty,#ngFilterInfo:empty{display:none;}
 #customCountHint,#ngFilterInfo{margin:0;}
 .study-options{border-top:1px solid var(--border);padding-top:6px;}
 .study-options summary{font-weight:700;padding:8px 0;cursor:pointer;}
@@ -375,8 +375,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
           <div class="jp-field"><label for="quizPromptMode">문장시험 유형</label><select id="quizPromptMode"><option value="translation">한국어 번역</option><option value="context">문맥</option></select></div>
           <div class="jp-field"><label id="wordQuizGroupLabel" for="wordQuizGroup" hidden>단어시험 대상</label><select id="wordQuizGroup" hidden><option value="general">비업무 단어</option><option value="work">업무 단어</option></select></div>
           <div class="jp-field setup-wide"><label for="enStudyMode">학습 방식</label><select id="enStudyMode"><option value="normal">일반 학습</option><option value="due">기한 복습 · 일정 갱신</option><option value="free">자유 복습 · 일정 유지</option></select></div>
+          <label class="jp-literal-choice"><input type="checkbox" id="showEnglishLiteral" checked>직역 처음부터 표시</label>
           <button type="button" id="startBtn">문장시험 시작</button>
           <button type="button" id="startWordBtn" hidden>단어시험 시작</button>
+          <p class="muted setup-wide" id="translationStatus" role="status"></p>
           <p class="muted setup-wide" id="customCountHint" role="status"></p>
           <details class="study-options setup-wide">
           <summary>추가 옵션</summary>
@@ -388,7 +390,6 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
         <div class="study-tools">
           <strong>챕터 선택</strong>
           <div class="chapter-select-list" id="chapterSelectList"></div>
-          <button type="button" id="manageWordBtn" hidden>단어시험 출제 범위 관리</button>
           <div class="study-actions">
             <button type="button" id="practiceBtn">문장 연습</button>
             <button type="button" id="bizStartBtn">실전 테스트 · AI</button>
@@ -536,14 +537,11 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
           <p class="muted" id="exportCopyFeedback" style="margin-top:6px;min-height:16px;"></p>
         </div>
       </div>
+      <button type="button" id="manageWordBtn" hidden style="width:100%;margin-top:12px">단어시험 출제 범위 관리</button>
     </div>
 
     <!-- SETTINGS PANE -->
     <div class="pane" id="settingsPane">
-      <div class="card">
-        <label><input type="checkbox" id="showEnglishLiteral" checked> 영어 의역 아래에 직역 표시</label>
-        <p class="muted" id="translationStatus" role="status">단어 시험은 의역에 출제 부분을 강조하고, 위치가 불분명하면 뜻을 따로 표시합니다. 번역 파일은 비공개 문장 변경 가져오기에서 추가하세요.</p>
-      </div>
       <div class="card">
         <button type="button" id="chatgptRefreshButton">ChatGPT용 문장 목록 갱신</button>
         <p class="muted" id="chatgptRefreshStatus" role="status"></p>
@@ -795,17 +793,6 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 </div><!-- end appOuter -->
 
 <!-- modals -->
-<div class="modal-overlay" id="cancelModal">
-  <div class="modal-box">
-    <h3>세션을 취소할까요?</h3>
-    <p>지금까지 결과가 나온 문제들은 각자의 복습 일정에 반영됩니다. 아직 풀지 않은 나머지 문제들은 원래 복습 일정 그대로 유지됩니다.</p>
-    <div class="modal-actions">
-      <button type="button" id="cancelModalBack">계속 풀기</button>
-      <button type="button" id="cancelModalConfirm" class="modal-danger">취소하고 홈으로</button>
-    </div>
-  </div>
-</div>
-
 <!-- edit modal -->
 <!-- ===== QA MODALS ===== -->
 
@@ -1130,6 +1117,6 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="word-quiz-ui.js?v=30"></script>
 <script src="sync-merge.js?v=4"></script>
 <script src="voice-answer.js?v=13"></script>
-<script src="sync-bootstrap.js?v=121"></script>
+<script src="sync-bootstrap.js?v=122"></script>
 </body>
 </html>

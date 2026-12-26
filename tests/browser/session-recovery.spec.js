@@ -177,20 +177,20 @@ test('background, offline sync, touch scrolling, and composition events cannot s
   }finally{await app.context.close();}
 });
 
-test('cancel requires visible confirmation and invalidates old callbacks before a new session',async({browser})=>{
+test('cancel returns home immediately and invalidates old callbacks before a new session',async({browser})=>{
   const app=await fixture(browser);const {page}=app;
   try{
     await page.locator('#startBtn').click();await page.locator('#answerInput').fill('cancel draft');
-    await page.evaluate(()=>{document.getElementById('cancelModalConfirm').click();document.getElementById('restartBtn').click();document.getElementById('failAllConfirm').click();});
+    await page.evaluate(()=>{document.getElementById('restartBtn').click();document.getElementById('failAllConfirm').click();});
     await expect(page.locator('#quizScreen')).toBeVisible();
-    await page.locator('#cancelSessionBtn').click();await page.locator('#cancelModalBack').click();await expect(page.locator('#answerInput')).toHaveValue('cancel draft');
+    await expect(page.locator('#answerInput')).toHaveValue('cancel draft');
     await page.evaluate(()=>{const original=window.setTimeout;window.setTimeout=function(fn,ms,...args){if(ms===150){window.__oldAdvance=fn;return 999;}return original(fn,ms,...args);};});
     await submit(page,'Answer 1.');
-    await page.locator('#cancelSessionBtn').click();await page.locator('#cancelModalConfirm').click();await expect(page.locator('#setupScreen')).toBeVisible();
+    await page.locator('#cancelSessionBtn').click();await expect(page.locator('#setupScreen')).toBeVisible();
     await page.locator('#practiceBtn').click();const current=await page.locator('#koreanText').innerText();
     await page.locator('#answerInput').fill('new session draft');await page.evaluate(()=>window.__oldAdvance());
     await expect(page.locator('#koreanText')).toHaveText(current);await expect(page.locator('#answerInput')).toHaveValue('new session draft');
-    await page.locator('#cancelSessionBtn').click();await page.locator('#cancelModalConfirm').click();
+    await page.locator('#cancelSessionBtn').click();
     await page.reload();if(await page.locator('#memory-sync-local').isVisible())await page.locator('#memory-sync-local').click();
     await expect(page.locator('#setupScreen')).toBeVisible();await expect(page.locator('#quizScreen')).toBeHidden();
   }finally{await app.context.close();}
