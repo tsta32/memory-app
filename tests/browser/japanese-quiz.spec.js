@@ -4,8 +4,9 @@ const jp=words.japanese;
 const ja='よく電話で話しています。',ko='자주 전화로 이야기하고 있어요.';
 const span=(text,value)=>[text.indexOf(value),text.indexOf(value)+value.length];
 const item=jp.define({ja,ko,jaRange:span(ja,'話しています'),koRange:span(ko,'이야기하고 있어요'),answers:['話してます','はなしています'],explanation:'회화에서는 い를 생략할 수 있다.',priority:'essential',createdAt:1});
+// All independent replicas start with the same immutable annotation event.
+const literal={id:crypto.randomUUID(),target:item.id,previous:null,text:'자주 전화로 이야기하고 있습니다.'};
 async function fixture(page,voiceResponse){
-  const literal={id:crypto.randomUUID(),target:item.id,previous:null,text:'자주 전화로 이야기하고 있습니다.'};
   await page.addInitScript(({item,literal})=>{
     if(localStorage.getItem('japanese_test_seed'))return;
     localStorage.setItem('japanese_test_seed','1');
@@ -163,9 +164,10 @@ test('Japanese backup restores an offline Japanese attempt while retaining an in
     await expect(receiver.locator('#memory-sync-local')).toBeVisible();
     await receiver.locator('#memory-sync-local').click();
     await expect(receiver.locator('#startWordBtn')).toBeVisible();
-    const state=await receiver.evaluate(()=>{const data=MemoryWordQuiz.japanese.records(JSON.parse(localStorage.getItem('srs_settings_v1')));return {ids:data.definitions.map(d=>d.id),attempts:data.attempts};});
+    const state=await receiver.evaluate(()=>{const data=MemoryWordQuiz.japanese.records(JSON.parse(localStorage.getItem('srs_settings_v1')));return {ids:data.definitions.map(d=>d.id),attempts:data.attempts,literals:[...MemoryWordQuiz.japanese.literals(JSON.parse(localStorage.getItem('srs_settings_v1'))).values()]};});
     expect(state.ids.sort()).toEqual([item.id,independent.id].sort());
     expect(state.attempts.map(a=>[a.target,a.verdict])).toEqual([[item.id,'correct']]);
+    expect(state.literals).toEqual([literal]);
   }finally{await context.close();}
 });
 
