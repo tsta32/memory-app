@@ -191,3 +191,20 @@ test('Japanese display meanings preserve immutable definitions, literals and pro
   assert.throws(()=>words.validateJournals({...base,[key]:{...row,parents:[row.id]}}));
   merge.verifyWordJournal(resolved,base);
 });
+
+test('Japanese mixed spellings keep compounds, kana anchors and variant boundaries',()=>{
+  const p={en:{target:'今日の朝に行く'},answers:['きょうのあさにいく','明日の夜に帰る','あしたのよるにかえる']};
+  for(const a of ['今日のあさに行く','きょうの朝にいく','今日の朝にいく','あしたの夜に帰る'])assert.ok(jp.grade(a,p),a);
+  for(const a of ['今ょうの朝に行く','今日のあさへ行く','今日のあさに帰る','今日のよるに行く','きょうの朝にいった','きょうの 朝にいく。'])assert.equal(jp.grade(a,p),false,a);
+  assert.ok(jp.grade('きょうの 朝にいく。',p,true));
+  assert.ok(jp.grade('コーヒーをのんで帰る',{en:{target:'コーヒーを飲んで帰る'},answers:['コーヒーをのんでかえる']}));
+});
+test('ambiguous, unpaired and oversized readings fall back to explicit answers',()=>{
+  const p={en:{target:'花の色'},answers:['はなののいろ']};
+  assert.equal(jp.grade('花のいろ',p),false);
+  assert.ok(jp.grade('はなののいろ',p));
+  assert.equal(jp.grade('はなの色',{...p,answers:[]}),false);
+  const many={en:{target:'木の'.repeat(60)},answers:['の'.repeat(190)]};
+  assert.equal(jp.grade('きの木の',many),false);
+  assert.ok(jp.grade(many.answers[0],many));
+});

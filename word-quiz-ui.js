@@ -23,8 +23,6 @@ function colorJapanese(container){
   }
 }
 function displayJapanese(container,text){container.textContent=text;colorJapanese(container);}
-// Speech recognition inserts spacing and punctuation. Keep typed grading unchanged.
-const spokenJapanese=value=>String(value??'').normalize('NFKC').replace(/[\s、。,.!?！？]/gu,'');
 function mount(hooks){
   let japanese=false,api=englishApi;
   // Project only presentation reads. Writes still go through the original journal.
@@ -60,8 +58,7 @@ function mount(hooks){
     canAnswer:reference=>dialog.open&&!exam.hidden&&current&&!current.saved&&!checking&&
       !check.hidden&&(reference===undefined||reference===current.prompt.en.target),
     reference:()=>current.prompt.en.target,
-    compare:(answer,reference)=>({pass:japanese?!!spokenJapanese(answer)&&
-      [reference,...current.prompt.answers].some(value=>spokenJapanese(value)===spokenJapanese(answer)):hooks.grade(answer,reference)}),
+    compare:(answer,reference)=>({pass:japanese?jp.grade(answer,current.prompt,true):hooks.grade(answer,reference)}),
     commit:(answer,verdict)=>{if(current){delete current.typedAnswer;current.cause=englishApi.mistakeCause(current.prompt.en.target,answer,japanese);}return finish(verdict==='match'?'correct':verdict==='correct'?'manual':'wrong',verdict==='match');}
   },{idPrefix:'word-',plainComparison:true,language:()=>japanese?'ja-JP':'en-US',allowManualCorrect:()=>!current?.retest,
     presentText:(container,text)=>{if(japanese)displayJapanese(container,text);else container.textContent=text;}});
