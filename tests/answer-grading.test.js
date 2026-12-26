@@ -15,7 +15,11 @@ function source(name) {
 }
 const context = { GRAMMAR_OPTION_DEFAULTS: { article: true }, ARTICLE_WORDS: { a: 1, an: 1, the: 1 } };
 context.esc = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+context.window={CardOverrides:{key:c=>c.id}};
+context.translationLookup=()=>[];
+context.showLiteral=true;
 vm.createContext(context);
+vm.runInContext(['translationSource','translationFor','translatedText','translatedHTML'].map(source).join('\n'),context);
 vm.runInContext([source('expandContractions'), source('answerTokens'), source('answerTokensWithoutContractionExpansion'), source('articleFiltered'), source('deterministicGrade'), source('normalizeGrammarOptions'), source('diffTokenRecords'), source('alignDiffTokens'), source('renderDiffText'), source('diffHL'), source('buildAnswerSilhouette'), source('zeroNgCounts'), source('hasContext'), source('cardContextHTML'), source('cardDetailsHTML'), source('priorityLabel'), source('priorityBadge')].join('\n'), context);
 for (const missing of [undefined, null, '', '   ']) {
   const html=context.cardDetailsHTML({context:missing,ko:'원래 번역',en:'Original answer.'});
