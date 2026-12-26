@@ -497,6 +497,9 @@ function mount(hooks){
     const meta=document.createElement('div');meta.className='fc-meta';
     meta.append(priority,scheduleTag,wrongBadge(state.wrongCount));body.append(meta);
     appendQuestions(body,prompt,card,reviewRecords);
+    if(!japanese)body.append(button('출제 범위 편집',()=>{
+      if(open('editor'))loadEditor(prompt.cardId,prompt.id);
+    }));
     const schedule=button(state.stage?'Lv'+state.stage:'⏱',()=>{
       hooks.openSchedule({...state,en:prompt.en.target,ko:prompt.ko.target},(value,at)=>{
         try{manageWord(prompt,'schedule',value,at);renderWords();}
@@ -801,7 +804,7 @@ function mount(hooks){
       hooks.showSolved(rows);
     }catch(error){announce(message(error));}
   });
-  function loadEditor(selectedId=''){
+  function loadEditor(selectedId='',targetId=''){
     const jpData=japanese?jp.records(read()):null;
     const options=japanese?[new Option('새 표현',''),...['polite','casual','unclassified'].map(register=>{
       const group=document.createElement('optgroup');
@@ -813,8 +816,21 @@ function mount(hooks){
     }).filter(group=>group.children.length)]:
       hooks.getCards().map(card=>new Option(card.ko+' · '+card.en,card.id));
     source.replaceChildren(...options);
-    if(japanese)source.value=selectedId;
-    try{refreshEditor();}catch(error){announce(message(error));}
+    if(japanese||selectedId)source.value=selectedId;
+    try{
+      refreshEditor();
+      if(!japanese&&targetId){
+        const {definitions,retired}=api.records(read());
+        const entry=definitions.find(item=>item.id===targetId&&item.cardId===source.value&&!retired.has(item.id));
+        if(entry){
+          const token=epoch,card=currentSources().get(source.value);
+          api.resolve(card,entry).then(active=>{
+            if(!dialog.open||epoch!==token||source.value!==entry.cardId||edit!==null)return;
+            if(active){edit=entry.id;en.setSelectionRange(...entry.en);ko.setSelectionRange(...entry.ko);get('wordQuizSave').textContent='새 범위로 교체';}
+          }).catch(error=>announce(message(error)));
+        }
+      }
+    }catch(error){announce(message(error));}
   }
   manage.addEventListener('click',()=>{
     if(open('editor'))loadEditor();
