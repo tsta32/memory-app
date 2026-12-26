@@ -188,7 +188,8 @@ function mount({canAnswer,reference,compare,commit},options={}) {
       const item=document.createElement('div');
       item.className='voice-score-word';
       const label=document.createElement('strong');
-      label.textContent=word.word+' '+display(word.accuracy);
+      const text=word.word+' '+display(word.accuracy);
+      if(options.presentText)options.presentText(label,text);else label.textContent=text;
       if(Number.isFinite(word.accuracy)&&word.accuracy<70)label.className='voice-low';
       item.append(label);
       if(word.phonemes?.length){
@@ -262,8 +263,8 @@ function mount({canAnswer,reference,compare,commit},options={}) {
         return;
       }
       if(options.plainComparison){
-        heard.textContent=active.transcript;
-        expected.textContent=active.reference;
+        if(options.presentText){options.presentText(heard,active.transcript);options.presentText(expected,active.reference);}
+        else {heard.textContent=active.transcript;expected.textContent=active.reference;}
       }else{
         heard.innerHTML=comparison.y;
         expected.innerHTML=comparison.a;

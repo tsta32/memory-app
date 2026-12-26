@@ -120,6 +120,40 @@ test('manual range edit retires the original and delete stops future questions',
 });
 
 
+test('word list range shortcut selects the exact target and source, without writing until save',async({page})=>{
+  const second={id:'id:number:902',en:'We checked the board and measured the voltage.',ko:'기판을 확인하고 전압을 측정했다.'};
+  await fixture(page,true,undefined,second);
+  const first=await importRange(page,'identified','파악하고');
+  const other=await importRange(page,'checked','확인하고',second);
+  const target=await importRange(page,'measured','측정했다',second);
+  const before=await stored(page);
+  await page.locator('#tabAllWords').click();
+  const row=page.locator('#allWordsList .fc-row').filter({has:page.locator('.fc-en',{hasText:'measured'})});
+  await row.getByRole('button',{name:'출제 범위 편집'}).click();
+  await expect(page.locator('#wordQuizSource')).toHaveValue(second.id);
+  await expect(page.locator('#wordQuizSourceEn')).toHaveValue(second.en);
+  await expect(page.locator('#wordQuizSourceKo')).toHaveValue(second.ko);
+  await expect(page.locator('#wordQuizSave')).toHaveText('새 범위로 교체');
+  expect(await page.locator('#wordQuizSourceEn').evaluate(el=>[el.selectionStart,el.selectionEnd])).toEqual(target.en);
+  expect(await page.locator('#wordQuizSourceKo').evaluate(el=>[el.selectionStart,el.selectionEnd])).toEqual(target.ko);
+  expect(await stored(page)).toEqual(before);
+  await page.locator('#wordQuizClose').click();
+  expect(await stored(page)).toEqual(before);
+  await row.getByRole('button',{name:'출제 범위 편집'}).click();
+  await page.locator('#wordQuizSourceEn').evaluate((el,range)=>el.setSelectionRange(...range),span(second.en,'the voltage'));
+  await page.locator('#wordQuizSourceKo').evaluate((el,range)=>el.setSelectionRange(...range),span(second.ko,'전압을'));
+  await page.locator('#wordQuizSave').click();
+  await expect(page.locator('#wordQuizStatus')).toContainText('교체');
+  const after=await stored(page);
+  expect(after.settings['wordQuiz.v1:retire:'+target.id]).toBe(true);
+  expect(after.settings['wordQuiz.v1:retire:'+first.id]).toBeUndefined();
+  expect(after.settings['wordQuiz.v1:retire:'+other.id]).toBeUndefined();
+  expect(after.cards).toBe(before.cards);
+  await page.locator('#wordQuizClose').click();
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('#allWordsList .fc-row').filter({has:page.locator('.fc-en',{hasText:'the voltage'})})).toHaveCount(1);
+});
+
 test('confirmed misses produce a word-only two-stage retest',async({page})=>{
   await fixture(page);
   await importRange(page,'followed up','후속 조치를 했다');
@@ -644,13 +678,19 @@ for(const theme of ['light','dark']){
     await k.press('Enter');
     const manual=page.locator('#wordQuizManual'), wrong=page.locator('#wordQuizWrong');
     await expect(manual).toBeFocused();
-    await k.press('Tab');
+    await expect(manual).toHaveCSS('background-color','rgb(183, 232, 106)');
+    await expect(wrong).toHaveCSS('background-color','rgb(240, 116, 131)');
+    const l=await wrong.boundingBox(),r=await manual.boundingBox();
+    expect(l.x).toBeLessThan(r.x);
+    expect(Math.abs(l.width-l.height)).toBeLessThan(2);
+    expect(Math.abs(r.width-r.height)).toBeLessThan(2);
+    await k.press('Shift+Tab');
     await expect(wrong).toBeFocused();
     await expect(wrong).toHaveCSS('outline-style','solid');
     await expect(wrong).toHaveCSS('outline-width','3px');
-    await k.press('Shift+Tab');
-    await expect(manual).toBeFocused();
     await k.press('Tab');
+    await expect(manual).toBeFocused();
+    await k.press('Shift+Tab');
     await k.press('Enter');
     await expect(page.locator('#wordQuizStatus')).toContainText('오답 재출제 · 1단계');
     expect(attempts(await stored(page)).map(record=>record.verdict)).toEqual(['wrong']);

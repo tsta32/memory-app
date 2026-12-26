@@ -403,6 +403,7 @@ function restoreStudySession(record){
       if(['boxBadge','diffMessage','footerHint','hintText','hintLabel','diffPanel','diffYour','diffAns','checkBtn','nextBtn','markCorrectBtn','skipRetestBtn'].indexOf(id)===-1)return;
       var el=$(id),f=ui.fields[id];if(!f||typeof f.text!=='string')return;if(id!=='diffPanel')el.textContent=f.text;el.style.display=f.display;el.style.color=f.color;
     });
+    $('nextBtn').classList.toggle('btn-ng',!!pendingDiff&&!retestCorrectWaiting);
     if(pendingDiff){var d=diffHL(pendingDiff.y,pendingDiff.a,settings.grammarOptions);
       $('diffYour').innerHTML='내 답변: '+(pendingDiff.y.trim()?d.y:'(입력 없음)');$('diffAns').innerHTML='모범 답안: '+d.a;
     }
@@ -2503,7 +2504,7 @@ function finalizeCorrect(manual,voice){
     }
     $('markCorrectBtn').style.display='none';
     $('skipRetestBtn').style.display='none';
-    $('nextBtn').textContent='다음 문제';$('nextBtn').style.display='block';$('diffPanel').style.display='block';
+    $('nextBtn').classList.remove('btn-ng');$('nextBtn').textContent='다음 문제';$('nextBtn').style.display='block';$('diffPanel').style.display='block';
     $('footerHint').textContent='결과 확인 후 Enter 또는 다음 문제를 누르세요.';
     retestCorrectWaiting=true;updateStats();
     if(!quizModalOpen())$('nextBtn').focus();
@@ -2547,7 +2548,7 @@ function showDiff(y,a){
   $('diffMessage').textContent=currentIsRetest
     ?(currentRetestStage===1?'실루엣 단계 오답입니다. 답을 확인한 뒤 1단계를 다시 진행하세요.':'2단계 오답입니다. 답을 확인한 뒤 실루엣 단계부터 다시 진행하세요.')
     :'오답입니다. 답을 확인한 뒤 다음 문제로 이동하거나 정답으로 변경하세요.';
-  $('markCorrectBtn').style.display=currentIsRetest?'none':'block';$('skipRetestBtn').style.display=currentIsRetest?'block':'none';$('nextBtn').textContent='다음 문제';
+  $('markCorrectBtn').style.display=currentIsRetest?'none':'block';$('skipRetestBtn').style.display=currentIsRetest?'block':'none';$('nextBtn').classList.add('btn-ng');$('nextBtn').textContent='다음 문제';
   $('diffPanel').style.display='block';$('checkBtn').style.display='none';$('nextBtn').style.display='block';$('answerInput').disabled=true;
   if(!quizModalOpen())$('nextBtn').focus();
 }

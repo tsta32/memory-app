@@ -91,6 +91,12 @@ for(const verdict of ['Correct','Wrong']){
     expect(await page.evaluate(()=>window.voiceReleased)).toBe(1);
     await stop(page);
     await expect(page.locator('#voiceReview')).toBeVisible();
+    await expect(page.locator('#voiceWrong')).toHaveCSS('background-color','rgb(240, 116, 131)');
+    await expect(page.locator('#voiceCorrect')).toHaveCSS('background-color','rgb(183, 232, 106)');
+    const left=await page.locator('#voiceWrong').boundingBox(),right=await page.locator('#voiceCorrect').boundingBox();
+    expect(left.x).toBeLessThan(right.x);
+    expect(Math.abs(left.width-left.height)).toBeLessThan(2);
+    expect(Math.abs(right.width-right.height)).toBeLessThan(2);
     await page.locator('#voice'+verdict).evaluate(button=>{button.click();button.click();});
     await expect(page.locator('#progressCount')).toHaveText('1/1');
     expect((await card(page)).ngCount).toBe(verdict==='Wrong'?1:0);
