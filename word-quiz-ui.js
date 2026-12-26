@@ -742,7 +742,7 @@ function mount(hooks){
     displayJapanese(answer,'내 답변 · '+current.typedAnswer);answer.hidden=false;input.hidden=true;
   }
   // Match the saved Korean span on the display text without changing the quiz source.
-  function naturalSpan(ko,text){
+  function literalSpan(ko,text){
     const {before,target,after}=ko;
     const pos=text.indexOf(target);
     if(text===full(ko))return ko;
@@ -750,9 +750,17 @@ function mount(hooks){
       return {before:text.slice(0,pos),target,after:text.slice(pos+target.length)};
     }
     // A single reworded phrase between unchanged neighboring words.
-    const left=before.match(/\S+\s*$/u)?.[0]||'';
+    let left=before.match(/\S+\s*$/u)?.[0]||'';
     const right=after.match(/^\s*\S+/u)?.[0]||'';
     const unique=key=>!key||(text.includes(key)&&text.indexOf(key)===text.lastIndexOf(key));
+    // A rewritten verb can change the particle on the preceding noun.
+    if(left&&!text.includes(left)){
+      const noun=left.match(/^([가-힣]{2,}?)(?:으로|에서|에게|을|를|에|이|가|은|는|로)\s+$/u)?.[1];
+      if(!noun||!unique(noun))return null;
+      const neighbor=text.slice(text.indexOf(noun)).match(/^[가-힣]+?\s+/u)?.[0];
+      if(!neighbor||!/^(?:으로|에서|에게|을|를|에|이|가|은|는|로)\s+$/u.test(neighbor.slice(noun.length)))return null;
+      left=neighbor;
+    }
     if(!unique(left)||!unique(right)||![left,right].some(x=>/[가-힣A-Za-z0-9]{2}/u.test(x)))return null;
     const start=left?text.indexOf(left)+left.length:0,end=right?text.indexOf(right):text.length;
     const middle=text.slice(start,end);
@@ -763,13 +771,17 @@ function mount(hooks){
   function renderQuestion(revealed,clue){
     const p=current.prompt;
     if(!current.pair){api.render(p,output,revealed,clue);return;}
-    const span=naturalSpan(p.ko,current.pair.natural);
-    api.render(span?{...p,ko:span}:p,output,revealed,clue);
-    if(!span){
-      output.korean.textContent=current.pair.natural;
-      const cue=get('wordCue'),mark=document.createElement('span');
-      mark.className='word-quiz-highlight';mark.textContent=p.ko.target;
-      cue.replaceChildren('출제 뜻 · ',mark);cue.hidden=false;
+    const {natural,literal}=current.pair;
+    const line=get('japaneseLiteral');
+    const span=literalSpan(p.ko,literal);
+    api.render(p,output,revealed,clue);
+    output.korean.textContent=natural;
+    if(!line.hidden){
+      if(!span){line.textContent='('+literal+')';return;}
+      const mark=document.createElement('span');
+      mark.className='word-quiz-highlight';
+      mark.textContent=span.target;
+      line.replaceChildren('('+span.before,mark,span.after+')');
     }
   }
   function showQuestion(){
@@ -789,12 +801,11 @@ function mount(hooks){
     if(!current){showResults();return;}
     current.saved=false;
     const hint=get('wordTranslationHint'),line=get('japaneseLiteral'),target=current.prompt.en.target;
-    get('wordCue').hidden=true;
     let literalText='';
     const p=current.prompt;
     current.pair=japanese?null:hooks.translation?.({id:p.cardId,en:full(p.en),ko:full(p.ko)});
     if(current.pair){
-      if(current.pair.visible){line.textContent='('+current.pair.literal+')';line.hidden=false;}
+      if(current.pair.visible)line.hidden=false;
       else literalText=current.pair.literal;
     }
     if(japanese){
@@ -812,7 +823,10 @@ function mount(hooks){
     hint.onclick=()=>{
       if(current.saved||check.hidden)return;
       if(literalText){
-        line.textContent='('+literalText+')';line.hidden=false;literalText='';
+        line.hidden=false;
+        if(japanese)line.textContent='('+literalText+')';
+        else renderQuestion(false,hooks.silhouette(target,true));
+        literalText='';
         hint.textContent='첫 글자 힌트';hint.hidden=Array.from(target).length<2;
       }else{
         hint.textContent=Array.from(target)[0]+'…';hint.disabled=true;

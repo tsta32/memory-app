@@ -4,10 +4,11 @@ The original English and Korean strings stay authoritative for grading, ranges,
 history, exports and AI context. The sentence prompt (including speech), list
 and editor can display natural and literal translations. Context mode never
 reveals translations. Both quiz views use the large natural line and a smaller parenthesized
-literal controlled by the existing preference and hint. Word prompts project
-the original range onto a unique matching phrase or a short replacement
-between unchanged anchors. If the range cannot be located, show the saved
-cue separately. These display spans never replace the stored ranges. The editor saves the
+literal controlled by the existing preference and hint. English word prompts highlight the literal line only,
+including when opened by hint. Match a unique phrase or a bounded replacement
+between neighboring words, allowing a changed Korean particle. When unsure,
+leave the literal plain without adding a separate cue. A single source without
+a translation pair keeps its original highlight. These display spans never replace the stored ranges. The editor saves the
 two display fields together independently of the original sentence editor.
 
 Use the existing private sentence import in Settings with version 1 kind

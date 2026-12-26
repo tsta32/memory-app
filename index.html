@@ -162,7 +162,6 @@ html[data-study-language="ja"] #wordQuizInput:disabled{opacity:1;color:var(--tex
 .study-actions button{flex:1;min-height:46px;padding:8px 4px;white-space:nowrap;}
 #bizStartBtn{border-color:var(--warning);color:#ffb750;}
 #koreanText{min-height:0;}
-#wordCue{margin:0 0 8px;font-size:16px;font-weight:700;}
 #wordTranslationHint,#translationHint{margin:10px 0;}
 #koreanText .quiz-literal{display:block;margin:10px 0 12px;}
 .quiz-literal{font-size:16px;font-weight:600;line-height:1.55;color:var(--text-2);margin:0 0 12px;overflow-wrap:anywhere;}
@@ -1035,7 +1034,6 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     </div>
     <div class="card" id="wordQuizPrompt" hidden>
       <p id="japanesePromptContext" class="muted" hidden></p>
-      <p id="wordCue" hidden></p>
       <p id="wordQuizKorean"></p>
       <p id="japaneseLiteral" class="quiz-literal" lang="ko" hidden></p>
       <p id="wordQuizEnglish" lang="en"></p>
@@ -1114,7 +1112,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
 <script src="word-quiz.js?v=19"></script>
-<script src="word-quiz-ui.js?v=30"></script>
+<script src="word-quiz-ui.js?v=31"></script>
 <script src="sync-merge.js?v=4"></script>
 <script src="voice-answer.js?v=13"></script>
 <script src="sync-bootstrap.js?v=122"></script>

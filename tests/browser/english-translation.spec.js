@@ -25,10 +25,12 @@ test('private translations overlay sentence and word prompts without changing th
   await expect(page.locator('#wordQuizKorean')).toHaveCSS('font-size','20px');
   await expect(page.locator('#japaneseLiteral')).toHaveText('('+pair.literal+')');
   await expect(page.locator('#japaneseLiteral')).toHaveCSS('font-size','16px');
-  await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('테스트합니다');
+  await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveCount(0);
+  await expect(page.locator('#japaneseLiteral .word-quiz-highlight')).toHaveText('시험합니다');
   await page.locator('#wordQuizInput').fill('wrong');
   await page.locator('#wordQuizCheck').click();
-  await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('테스트합니다');
+  await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveCount(0);
+  await expect(page.locator('#japaneseLiteral .word-quiz-highlight')).toHaveText('시험합니다');
   await page.reload();
   await page.locator('#memory-sync-local').click();
   await expect(page.locator('#allCardsPane .fc-ko').first()).toContainText(pair.natural);
@@ -38,6 +40,7 @@ test('private translations overlay sentence and word prompts without changing th
   await expect(page.locator('#japaneseLiteral')).toBeHidden();
   await page.locator('#wordTranslationHint').click();
   await expect(page.locator('#japaneseLiteral')).toHaveText('('+pair.literal+')');
+  await expect(page.locator('#japaneseLiteral .word-quiz-highlight')).toHaveText('시험합니다');
   await page.locator('#wordQuizClose').click();
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#startBtn').click();
@@ -88,4 +91,24 @@ test('sentence replay excludes unseen cards and keeps future schedules',async({p
   await page.locator('#answerInput').fill('We test a circuit.');
   await page.locator('#checkBtn').click();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('srs_cards_v2')).cards.find(c=>c.id===901))).toMatchObject({stage:3,dueAt});
+});
+
+test('word prompt highlights a rephrased literal after a changed particle',async({page})=>{
+  const source={id:'id:number:901',en:'We inspect the circuit.',ko:'회로를 검사합니다.'};
+  const entry=await words.define(source,{en:[3,10],ko:[4,9]});
+  const pair={id:crypto.randomUUID(),target:source.id,en:source.en,ko:source.ko,
+    natural:'회로 상태를 살펴봐요.',literal:'우리는 회로에 검사를 실시합니다.',parents:[]};
+  await page.route('**/*',r=>new URL(r.request().url()).hostname.endsWith('workers.dev')?r.abort():r.continue());
+  await page.addInitScript(({source,entry,pair})=>{
+    localStorage.setItem('srs_cards_v2',JSON.stringify({cards:[{...source,id:901,chapterId:9,stage:0,dueAt:1}],nextId:902}));
+    localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:9,name:'Fixture'}],nextId:10}));
+    localStorage.setItem('srs_settings_v1',JSON.stringify({volume:0,['wordQuiz.v1:definition:'+entry.id]:entry,['englishTranslation.v1:'+pair.id]:pair}));
+  },{source,entry,pair});
+  await page.goto('/');
+  await page.locator('#memory-sync-local').click();
+  await page.locator('#quizPriorityMode').selectOption('all');
+  await page.locator('#startWordBtn').click();
+  await expect(page.locator('#wordQuizKorean')).toHaveText(pair.natural);
+  await expect(page.locator('#wordQuizPrompt')).not.toContainText('출제 뜻');
+  await expect(page.locator('#japaneseLiteral .word-quiz-highlight')).toHaveText('검사를 실시합니다');
 });
