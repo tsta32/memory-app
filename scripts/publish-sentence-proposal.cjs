@@ -18,7 +18,7 @@ async function main() {
   if (process.env.GITHUB_REPOSITORY !== 'tsta32/memory-app-private' ||
       process.env.GITHUB_REF !== 'refs/heads/main' || !directory ||
       !/^[a-f0-9]{40}$/.test(revision || '') ||
-      !/^memory-library\/(?:proposals|word-quiz-ranges|word-quiz-grades|japanese-expressions|japanese-corrections)-[0-9]+(?:-[0-9]+)?\.json$/.test(file || '') ||
+      !/^memory-library\/(?:proposals|word-quiz-ranges|word-quiz-grades|japanese-expressions|japanese-corrections|japanese-literals)-[0-9]+(?:-[0-9]+)?\.json$/.test(file || '') ||
       !/^[0-9]+$/.test(runId || '') || !/^[A-Za-z0-9_-]{12,80}$/.test(code || '')) {
     throw Error('Invalid private workflow inputs');
   }
@@ -40,9 +40,19 @@ async function main() {
   const grades=file.startsWith('memory-library/word-quiz-grades-');
   const japanese=file.startsWith('memory-library/japanese-expressions-');
   const corrections=file.startsWith('memory-library/japanese-corrections-');
-  if (corrections || japanese || grades || file.startsWith('memory-library/word-quiz-ranges-')) {
-    proposal = corrections ? await wordQuiz.japanese.correctionProposal(proposal) : japanese ? wordQuiz.japanese.proposal(proposal) : grades ? wordQuiz.gradeProposal(proposal,true) : wordQuiz.rangeProposal(proposal);
-    if (!grades&&!japanese&&!corrections) {
+  const literals=file.startsWith('memory-library/japanese-literals-');
+  if (literals || corrections || japanese || grades || file.startsWith('memory-library/word-quiz-ranges-')) {
+    proposal = literals ? wordQuiz.japanese.literalProposal(proposal) : corrections ? await wordQuiz.japanese.correctionProposal(proposal) : japanese ? wordQuiz.japanese.proposal(proposal) : grades ? wordQuiz.gradeProposal(proposal,true) : wordQuiz.rangeProposal(proposal);
+    if(literals){
+      if(!Array.isArray(catalog.japaneseExpressions))throw Error('Japanese literal export missing');
+      const rows=new Map(catalog.japaneseExpressions.map(row=>[row.id,row]));
+      for(const entry of proposal.entries){
+        const row=rows.get(entry.target);
+        if(!row||row.ja!==entry.ja||row.ko!==entry.ko||
+           (row.literalId!==entry.previous&&(row.literalId!==entry.id||row.literal!==entry.text)))throw Error('Stale Japanese literal catalog');
+      }
+    }
+    if (!grades&&!japanese&&!corrections&&!literals) {
       const catalogCards = new Map(catalog.cards.map(card => [card.id, card]));
       for (const entry of proposal.entries) {
         if (!await wordQuiz.resolve(catalogCards.get(entry.cardId), entry)) throw Error('Stale catalog range');
@@ -56,7 +66,7 @@ async function main() {
     }
     const cards = new Map(JSON.parse(snapshot.srs_cards_v2).cards.map(card => [key(card), {...card, id:key(card)}]));
     const settings=JSON.parse(snapshot.srs_settings_v1);
-    const result=corrections?await wordQuiz.japanese.applyCorrections(settings,proposal):japanese?wordQuiz.japanese.apply(settings,proposal):grades?await wordQuiz.applyGrades(settings,cards,proposal):await wordQuiz.applyRanges(settings,cards,proposal);
+    const result=literals?wordQuiz.japanese.applyLiterals(settings,proposal):corrections?await wordQuiz.japanese.applyCorrections(settings,proposal):japanese?wordQuiz.japanese.apply(settings,proposal):grades?await wordQuiz.applyGrades(settings,cards,proposal):await wordQuiz.applyRanges(settings,cards,proposal);
     if (result.blocked) throw Error('Word proposal preflight is blocked');
     if (!result.changed&&!result.added) {
       console.log('All requested word changes are already present in the verified Worker profile.');

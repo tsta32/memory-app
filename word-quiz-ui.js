@@ -687,6 +687,7 @@ function mount(hooks){
     voice?.reset();
     voiceHost.hidden=!voice;
     get('japaneseExplanation').hidden=true;get('japanesePromptContext').hidden=true;
+    get('japaneseLiteral').hidden=true;get('japaneseLiteral').textContent='';
     current=queue.shift()||null;
     promptBox.hidden=!current;review.hidden=true;
     input.disabled=false;input.hidden=false;input.value='';get('japaneseTypedAnswer').hidden=true;check.hidden=false;next.hidden=true;skip.hidden=true;
@@ -698,6 +699,8 @@ function mount(hooks){
       const context=jp.classificationLabel(current.prompt.explanation);
       get('japanesePromptContext').textContent=context;
       get('japanesePromptContext').hidden=!context;
+      const literal=jp.literals(read()).get(current.prompt.id);
+      if(literal){get('japaneseLiteral').textContent='('+literal.text+')';get('japaneseLiteral').hidden=false;}
     }
     const prefs=api.preferences(api.records(read()).management).get(current.prompt.id);
     get('wordQuizQuestions').replaceChildren(favoriteButton(current.prompt,prefs,announce),

@@ -75,8 +75,11 @@ function catalog(snapshot, forbidden = []) {
   const settings=JSON.parse(snapshot.srs_settings_v1||'{}');
   const jp=require('../word-quiz').japanese;
   const {requests}=jp.reviews(settings);
+  const {definitions,retired,management}=jp.records(settings);
+  const literals=jp.literals(settings);
+  // Owner-approved filtered export of active source texts and display annotations only.
+  result.japaneseExpressions=definitions.filter(d=>!retired.has(d.id)).map(({id,ja,ko})=>({id,ja,ko,literal:literals.get(id)?.text??null,literalId:literals.get(id)?.id??null})).sort((a,b)=>a.id.localeCompare(b.id));
   if(requests.length){
-    const {definitions,retired,management}=jp.records(settings);
     const preferences=jp.preferences(management);
     const byId=new Map(definitions.map(entry=>[entry.id,entry]));
     // Export only explicitly requested expression baselines and review metadata,

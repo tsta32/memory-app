@@ -90,7 +90,8 @@ const gradePrefix='wordQuizGrade.v1:';
 const japanesePrefix='japaneseQuiz.v1:';
 const isEnglishJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPrefix)||key.startsWith(gradePrefix);
 const japaneseReviewPrefix='japaneseReview.v1:';
-const isJournalKey=key=>isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix);
+const japaneseLiteralPrefix='japaneseLiteral.v1:';
+const isJournalKey=key=>isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix)||key.startsWith(japaneseLiteralPrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
 const keyEntry=(type,id)=>type==='grade'?gradePrefix+id:prefix+type+':'+id;
 const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
@@ -512,7 +513,77 @@ async function applyJapaneseCorrections(settings,document){
   }
   return {settings:next,added,skipped,blocked:0};
 }
+// Display annotations are immutable events, separate from quiz definitions and attempts.
+const japaneseLiteralKind='memory-app-japanese-literals';
+const validLiteralText=text=>typeof text==='string'&&text.length>0&&text.length<=1000&&text===text.trim()&&!/[\u0000-\u001f\u007f]/u.test(text);
+function japaneseLiterals(settings){
+  const known=new Set(records(settings,true).definitions.map(d=>d.id));
+  const events=new Map(),children=new Map(),byTarget=new Map();
+  for(const [key,value] of Object.entries(settings)){
+    if(!key.startsWith(japaneseLiteralPrefix))continue;
+    const id=key.slice(japaneseLiteralPrefix.length);
+    if(!goodId(id)||!value||Object.keys(value).sort().join(',')!=='previous,target,text'||
+       !known.has(value.target)||!validLiteralText(value.text)||
+       !(value.previous===null||goodId(value.previous)))throw Error('Invalid Japanese literal annotation');
+    events.set(id,{id,...value});
+  }
+  for(const event of events.values()){
+    const parent=event.previous===null?'root:'+event.target:event.previous;
+    if(children.has(parent))throw Error('Conflicting Japanese literal annotations');
+    if(event.previous!==null&&events.get(event.previous)?.target!==event.target)throw Error('Incomplete Japanese literal chain');
+    children.set(parent,event);
+  }
+  const visited=new Set();
+  for(const target of known){
+    let event=children.get('root:'+target);
+    while(event){
+      if(visited.has(event.id))throw Error('Cyclic Japanese literal chain');
+      visited.add(event.id);byTarget.set(target,event);event=children.get(event.id);
+    }
+  }
+  if(visited.size!==events.size)throw Error('Incomplete Japanese literal chain');
+  return byTarget;
+}
+function japaneseLiteralProposal(doc){
+  if(doc?.kind!==japaneseLiteralKind||doc.version!==1||!Array.isArray(doc.entries)||
+      !doc.entries.length||doc.entries.length>100)throw Error('Invalid Japanese literal proposal');
+  const ids=new Set(),targets=new Set();
+  const entries=doc.entries.map(row=>{
+    if(!row||!goodId(row.id)||!goodId(row.target)||ids.has(row.id)||targets.has(row.target)||
+       !(row.previous===null||goodId(row.previous))||row.previous===row.id||
+       typeof row.ja!=='string'||!row.ja.trim()||row.ja.length>2000||
+       typeof row.ko!=='string'||!row.ko.trim()||row.ko.length>2000||!validLiteralText(row.text))throw Error('Invalid Japanese literal proposal entry');
+    ids.add(row.id);targets.add(row.target);
+    return {id:row.id,target:row.target,previous:row.previous,ja:row.ja,ko:row.ko,text:row.text};
+  });
+  return {kind:japaneseLiteralKind,version:1,entries};
+}
+function applyJapaneseLiterals(settings,document){
+  const {definitions,retired}=records(settings,true);
+  const byId=new Map(definitions.map(d=>[d.id,d]));
+  const literals=japaneseLiterals(settings);
+  const next={...settings};let added=0,skipped=0;
+  const blocked=()=>({settings,added:0,skipped:0,blocked:1});
+  for(const row of japaneseLiteralProposal(document).entries){
+    const source=byId.get(row.target);
+    if(!source||source.ja!==row.ja||source.ko!==row.ko||retired.has(row.target))return blocked();
+    const key=japaneseLiteralPrefix+row.id;
+    const value={target:row.target,previous:row.previous,text:row.text};
+    if(Object.hasOwn(settings,key)){
+      const old=settings[key];
+      if(old.target!==value.target||old.previous!==value.previous||old.text!==value.text)return blocked();
+      skipped++;continue;
+    }
+    const current=literals.get(row.target);
+    if((current?.id??null)!==row.previous)return blocked();
+    if(current?.text===row.text){skipped++;continue;}
+    next[key]=value;added++;
+  }
+  japaneseLiterals(next);
+  return {settings:added?next:settings,added,skipped,blocked:0};
+}
 const japanese={
+  literals:japaneseLiterals,literalKind:japaneseLiteralKind,literalProposal:japaneseLiteralProposal,applyLiterals:applyJapaneseLiterals,
   reviews:japaneseReviews,appendReview:appendJapaneseReview,reviewTypes,reviewStates,
   classification:japaneseClassification,classifiedExplanation:classifiedJapaneseExplanation,matches:japaneseMatches,classificationLabel:japaneseClassificationLabel,
   records:settings=>records(settings,true),append:(settings,changes)=>append(settings,changes,true),
@@ -522,7 +593,7 @@ const japanese={
   proposalKind:japaneseProposalKind,proposal:japaneseProposal,apply:applyJapanese,signature:japaneseSignature,
   correctionKind:japaneseCorrectionKind,correctionIdentityInput,correctionUuid,correctionIdentity,correctionProposal,applyCorrections:applyJapaneseCorrections
 };
-function validateJournals(settings){records(settings);japaneseReviews(settings);}
+function validateJournals(settings){records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
 const api={japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
