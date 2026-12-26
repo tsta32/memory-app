@@ -132,7 +132,7 @@ merge/restore. Independent device requests survive union; status advances
 monotonically from pending to reviewed to applied. The latter is available
 after the old expression is retired and the owner confirms actual application.
 The list includes retired baselines; direct editing uses the existing new-ID
-editor. No automatic approval or replacement is implied.
+editor. Saving a request does not automatically approve or replace an expression.
 
 The explicit Question button uses the existing AI Worker (not the correction
 request button). Only the chosen expression and submitted question are sent;
@@ -145,7 +145,45 @@ and the corresponding immutable Japanese definition in an optional
 japaneseReviewRequests field of the hash-verified catalog. It does not
 export question/answer conversations or attempt history. The existing
 credential filters and private destination check apply. Refresh the catalog
-before preparing approved edits and apply via the existing editor (new ID,
-retained history). Do not treat status as proof of proposal delivery.
+before preparing approved edits. The existing editor (new ID, retained history)
+remains the manual fallback. Do not treat status alone as proof of proposal delivery.
 Update the actual private workflow's reviewed exporter pin and verify a
 fresh production receipt before declaring private export available.
+
+## Owner-approved automatic correction delivery
+
+The owner approved extending the existing private proposal mailbox to deliver
+approved Japanese corrections. No additional service, credential, snapshot
+entry or polling interval is required. The private publisher accepts
+`memory-library/japanese-corrections-YYYYMMDD-N.json` with kind
+`memory-app-japanese-corrections`, version 1, entries containing the full
+immutable `before` definition, the full `after` definition, and an array of
+approved review request IDs for that source. Use one entry per source,
+a fixed approval timestamp in after.createdAt, and the ID returned by
+`await wordQuiz.japanese.correctionIdentity('definition', before.id)`
+for both after.id and after.cardId. Preserve the effective current priority.
+Review and approve the concrete before/after changes before publishing;
+validate the complete fresh Worker snapshot, including all Japanese definitions.
+Keep the same payload on retry. Only clients advertising
+`japanese-corrections=1` receive these batches.
+
+The existing device lock, delta merge, and mailbox are reused. A batch
+preflights exact immutable baselines, request IDs, active duplicate signatures,
+effective priority and retired identities, then appends the new definition,
+old retirement and deterministic applied statuses in a single settings write.
+A repeated identical delivery is a no-op. Competing automatic replacements
+of the same source use the same definition ID and cannot silently merge;
+a conflicting journal is held by the established integrity checks. Do not
+queue competing edits or publish while a related offline edit is pending.
+Concurrent offline manual edits cannot be excluded by KV; verify both devices
+when a replacement conflicts or parity is required. Do not transfer attempts
+or schedules to the new question. The private receipt includes the requested
+baseline and, for a verified automatic application, the linked replacement
+definition and retirement state. Question/answer conversations and attempts
+remain excluded. No actual learner changes are used in public fixtures.
+
+Enable delivery only after CI, isolated hosted mailbox validation, production
+Worker release and current client compatibility are verified. Update the
+actual private exporter and publisher pins to the reviewed commit and verify
+a fresh production catalog and actual approved delivery. Until then use the
+existing editor; no new recurring jobs or billing changes.

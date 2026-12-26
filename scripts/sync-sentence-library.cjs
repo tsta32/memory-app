@@ -76,13 +76,23 @@ function catalog(snapshot, forbidden = []) {
   const jp=require('../word-quiz').japanese;
   const {requests}=jp.reviews(settings);
   if(requests.length){
-    const {definitions,retired}=jp.records(settings);
+    const {definitions,retired,management}=jp.records(settings);
+    const preferences=jp.preferences(management);
     const byId=new Map(definitions.map(entry=>[entry.id,entry]));
     // Export only explicitly requested expression baselines and review metadata,
     // never question/answer conversations, study attempts or unrelated settings.
-    result.japaneseReviewRequests=requests.map(({id,target,type,memo,at,status})=>({
-      id,target,type,memo,at,status,retired:retired.has(target),definition:byId.get(target)
-    }));
+    const correctionId=(kind,id)=>jp.correctionUuid(createHash('sha256').update(jp.correctionIdentityInput(kind,id)).digest('hex'));
+    result.japaneseReviewRequests=requests.map(({id,target,type,memo,at,status})=>{
+      const row={id,target,type,memo,at,status,retired:retired.has(target),definition:byId.get(target)};
+      const event=settings['japaneseReview.v1:status:'+correctionId('status',id)];
+      const replacement=byId.get(correctionId('definition',target));
+      if(status==='applied'&&row.retired&&event?.request===id&&event.status==='applied'&&replacement&&event.at===replacement.createdAt){
+        row.replacement=replacement;
+        row.replacementRetired=retired.has(replacement.id);
+      }
+      row.effectivePriority=preferences.get(target)?.priority??row.definition.priority;
+      return row;
+    });
   }
   const output = JSON.stringify(result, null, 2) + '\n';
   if (forbidden.some(secret => secret && output.includes(secret)) ||

@@ -229,6 +229,18 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
   const loadedJapanese=await (await post('proposals/read/'+jpDigest+'?japanese-expressions=1',device)).json();
   assert.deepEqual(loadedJapanese,jpBatch);
   assert.equal((await post('proposals/publish',auth,JSON.stringify({revision,proposal:{...jpBatch.proposal,entries:[{...jpEntry,jaRange:[-1,2]}]}}))).status,400);
+  const corrected=jp.define({...jpEntry,explanation:'synthetic correction',createdAt:3},await jp.correctionIdentity('definition',jpEntry.id));
+  const requestId=randomUUID();
+  const correction={revision,proposal:{kind:jp.correctionKind,version:1,entries:[{before:jpEntry,after:corrected,requests:[requestId]}]}};
+  const correctionResponse=await post('proposals/publish',auth,JSON.stringify(correction));
+  assert.equal(correctionResponse.status,201);
+  const {id:correctionDigest}=await correctionResponse.json();
+  assert.ok(!(await (await post('proposals/list?japanese-expressions=1',device)).json()).batches.includes(correctionDigest));
+  assert.equal((await post('proposals/read/'+correctionDigest+'?japanese-expressions=1',device)).status,404);
+  assert.ok((await (await post('proposals/list?japanese-corrections=1',device)).json()).batches.includes(correctionDigest));
+  const loadedCorrection=await (await post('proposals/read/'+correctionDigest+'?japanese-corrections=1',device)).json();
+  assert.deepEqual(loadedCorrection,correction);
+  assert.deepEqual(await (await post('proposals/publish',auth,JSON.stringify(correction))).json(),{id:correctionDigest});
   const transport=Delta.transport(endpoint,code,devices[0],keys,send);
   const get=async()=> (await post('compact',{},JSON.stringify({code,action:'get',device:devices[0]}))).json();
   async function attempt(writeAllowed){
@@ -256,6 +268,12 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
   await other.write({slot:1,sequence:1,revisions:{srs_settings_v1:[2,1]},
     data:{...local,srs_settings_v1:JSON.stringify(jp.apply(words.settings,loadedJapanese.proposal).settings)}},generation,view.sources.get(1),()=>true);
   const saved=await catalogExport.getSnapshot(code,send);
+  const settings=JSON.parse(saved.srs_settings_v1);
+  const withRequest=jp.appendReview(settings,'request',{target:jpEntry.id,type:'explanation',memo:'fixture',at:2},requestId);
+  const appliedCorrection=await jp.applyCorrections(withRequest,loadedCorrection.proposal);
+  assert.equal(appliedCorrection.added,1);
+  assert.ok(jp.records(appliedCorrection.settings).retired.has(jpEntry.id));
+  assert.equal(jp.reviews(appliedCorrection.settings).requests[0].status,'applied');
   assert.deepEqual(WordQuiz.records(JSON.parse(saved.srs_settings_v1)).definitions,[entry]);
   assert.deepEqual(jp.records(JSON.parse(saved.srs_settings_v1)).definitions,[jpEntry]);
   assert.equal((await WordQuiz.applyRanges(JSON.parse(saved.srs_settings_v1),sources,loadedWords.proposal)).added,0);
@@ -264,4 +282,20 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
   assert.equal(cards[0].en,proposal.changes[0].after.en);
   assert.equal(cards[0].dueAt,1);
   assert.equal(saved.srs_notes_v1,initial.srs_notes_v1);
+  // Commit the user's request first, then apply on the other enrolled slot.
+  const requestView=await otherGet();
+  await other.write({slot:1,sequence:2,revisions:{srs_settings_v1:[3,1]},
+    data:{...saved,srs_settings_v1:JSON.stringify(withRequest)}},generation,requestView.sources.get(1),()=>true);
+  const correctionView=await transport.resolve(await get());
+  const correctionLocal=Merge.create(keys,Overrides).compactSnapshots(correctionView.result.slots);
+  const correctionResult=await jp.applyCorrections(JSON.parse(correctionLocal.srs_settings_v1),loadedCorrection.proposal);
+  assert.equal(correctionResult.added,1);
+  await transport.write({slot:0,sequence:2,revisions:{srs_settings_v1:[4,0]},
+    data:{...correctionLocal,srs_settings_v1:JSON.stringify(correctionResult.settings)}},generation,correctionView.sources.get(0),()=>true);
+  const refreshed=await catalogExport.getSnapshot(code,send);
+  const receipt=JSON.parse(catalogExport.catalog(refreshed).output).japaneseReviewRequests[0];
+  assert.deepEqual(receipt.replacement,corrected);
+  assert.equal(receipt.status,'applied');
+  assert.equal(receipt.retired,true);
+  assert.equal((await jp.applyCorrections(JSON.parse(refreshed.srs_settings_v1),loadedCorrection.proposal)).skipped,1);
 });

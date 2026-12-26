@@ -18,7 +18,7 @@ async function main() {
   if (process.env.GITHUB_REPOSITORY !== 'tsta32/memory-app-private' ||
       process.env.GITHUB_REF !== 'refs/heads/main' || !directory ||
       !/^[a-f0-9]{40}$/.test(revision || '') ||
-      !/^memory-library\/(?:proposals|word-quiz-ranges|word-quiz-grades|japanese-expressions)-[0-9]+(?:-[0-9]+)?\.json$/.test(file || '') ||
+      !/^memory-library\/(?:proposals|word-quiz-ranges|word-quiz-grades|japanese-expressions|japanese-corrections)-[0-9]+(?:-[0-9]+)?\.json$/.test(file || '') ||
       !/^[0-9]+$/.test(runId || '') || !/^[A-Za-z0-9_-]{12,80}$/.test(code || '')) {
     throw Error('Invalid private workflow inputs');
   }
@@ -39,9 +39,10 @@ async function main() {
   let proposal = JSON.parse(execFileSync('git', ['show', revision + ':' + file], { cwd: directory, stdio: ['ignore','pipe','ignore'] }));
   const grades=file.startsWith('memory-library/word-quiz-grades-');
   const japanese=file.startsWith('memory-library/japanese-expressions-');
-  if (japanese || grades || file.startsWith('memory-library/word-quiz-ranges-')) {
-    proposal = japanese ? wordQuiz.japanese.proposal(proposal) : grades ? wordQuiz.gradeProposal(proposal,true) : wordQuiz.rangeProposal(proposal);
-    if (!grades&&!japanese) {
+  const corrections=file.startsWith('memory-library/japanese-corrections-');
+  if (corrections || japanese || grades || file.startsWith('memory-library/word-quiz-ranges-')) {
+    proposal = corrections ? await wordQuiz.japanese.correctionProposal(proposal) : japanese ? wordQuiz.japanese.proposal(proposal) : grades ? wordQuiz.gradeProposal(proposal,true) : wordQuiz.rangeProposal(proposal);
+    if (!grades&&!japanese&&!corrections) {
       const catalogCards = new Map(catalog.cards.map(card => [card.id, card]));
       for (const entry of proposal.entries) {
         if (!await wordQuiz.resolve(catalogCards.get(entry.cardId), entry)) throw Error('Stale catalog range');
@@ -55,7 +56,7 @@ async function main() {
     }
     const cards = new Map(JSON.parse(snapshot.srs_cards_v2).cards.map(card => [key(card), {...card, id:key(card)}]));
     const settings=JSON.parse(snapshot.srs_settings_v1);
-    const result=japanese?wordQuiz.japanese.apply(settings,proposal):grades?await wordQuiz.applyGrades(settings,cards,proposal):await wordQuiz.applyRanges(settings,cards,proposal);
+    const result=corrections?await wordQuiz.japanese.applyCorrections(settings,proposal):japanese?wordQuiz.japanese.apply(settings,proposal):grades?await wordQuiz.applyGrades(settings,cards,proposal):await wordQuiz.applyRanges(settings,cards,proposal);
     if (result.blocked) throw Error('Word proposal preflight is blocked');
     if (!result.changed&&!result.added) {
       console.log('All requested word changes are already present in the verified Worker profile.');

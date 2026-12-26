@@ -36,7 +36,7 @@ for (const omitted of ['private-device-marker','private-wrong-answer','private-s
   assert.equal(exported.output.includes(omitted),false);
 }
 const jp=require('../word-quiz').japanese;
-const entry=jp.define({ja:'電話する。',ko:'전화한다.',jaRange:[0,4],koRange:[0,4]});
+const entry=jp.define({ja:'電話する。',ko:'전화한다.',jaRange:[0,4],koRange:[0,4],createdAt:1});
 let reviewSettings=jp.append({},[['definition',entry.id,entry]]);
 reviewSettings=jp.appendReview(reviewSettings,'request',{target:entry.id,type:'meaning',memo:'synthetic memo',at:2});
 reviewSettings=jp.appendReview(reviewSettings,'question',{target:entry.id,question:'private question',answer:'private response',at:3});
@@ -76,6 +76,15 @@ assert.equal(library.importChanges(baseline,chapters,duplicate,overrides,200).du
 assert.equal(library.importChanges(baseline,chapters,document,overrides,100).state.cards[0].ko,'저장소 한국어');
 
 (async()=>{
+  const request=jp.reviews(reviewSettings).requests[0];
+  const replacement=jp.define({...entry,explanation:'synthetic revised',createdAt:4},await jp.correctionIdentity('definition',entry.id));
+  const applied=await jp.applyCorrections(reviewSettings,{kind:jp.correctionKind,version:1,entries:[{before:entry,after:replacement,requests:[request.id]}]});
+  assert.equal(applied.added,1);
+  const correctionExport=JSON.parse(catalog({...reviewSnapshot,srs_settings_v1:JSON.stringify(applied.settings)}).output).japaneseReviewRequests[0];
+  assert.deepEqual(correctionExport.replacement,replacement);
+  assert.equal(correctionExport.replacementRetired,false);
+  assert.equal(correctionExport.retired,true);
+  assert.equal(correctionExport.status,'applied');
   const repo = fs.mkdtempSync(path.join(os.tmpdir(),'private-catalog-fixture-'));
   const env = {GH_TOKEN:'synthetic-github-token',MEMORY_APP_SYNC_CODE:confusableCode};
   try {
