@@ -4,14 +4,16 @@ const jp=words.japanese;
 const ja='よく電話で話しています。',ko='자주 전화로 이야기하고 있어요.';
 const span=(text,value)=>[text.indexOf(value),text.indexOf(value)+value.length];
 const item=jp.define({ja,ko,jaRange:span(ja,'話しています'),koRange:span(ko,'이야기하고 있어요'),answers:['話してます','はなしています'],explanation:'회화에서는 い를 생략할 수 있다.',priority:'essential',createdAt:1});
+// All independent replicas start with the same immutable annotation event.
+const literal={id:crypto.randomUUID(),target:item.id,previous:null,text:'자주 전화로 이야기하고 있습니다.'};
 async function fixture(page,voiceResponse){
-  await page.addInitScript(({item})=>{
+  await page.addInitScript(({item,literal})=>{
     if(localStorage.getItem('japanese_test_seed'))return;
     localStorage.setItem('japanese_test_seed','1');
     localStorage.setItem('srs_cards_v2',JSON.stringify({cards:[{id:901,chapterId:9,en:'We test a circuit.',ko:'회로를 시험합니다.',stage:3,dueAt:1,everAnswered:true}],nextId:902}));
     localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:9,name:'Synthetic fixture'}],nextId:10}));
-    localStorage.setItem('srs_settings_v1',JSON.stringify({volume:0,['japaneseQuiz.v1:definition:'+item.id]:item}));
-  },{item});
+    localStorage.setItem('srs_settings_v1',JSON.stringify({volume:0,['japaneseQuiz.v1:definition:'+item.id]:item,['japaneseLiteral.v1:'+literal.id]:{target:literal.target,previous:literal.previous,text:literal.text}}));
+  },{item,literal});
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(voiceResponse&&url.pathname.endsWith('/voice-answer.js')){
@@ -65,6 +67,8 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await page.locator('#tabQuiz').click();
     await page.locator('#startJapanese').click();
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveText('이야기하고 있어요');
+    await expect(page.locator('#japaneseLiteral')).toHaveText('(자주 전화로 이야기하고 있습니다.)');
+    await expect(page.locator('#japaneseLiteral')).toBeVisible();
     await expect(page.locator('#wordQuizKorean .word-quiz-highlight')).toHaveCSS('color','rgb(112, 224, 212)');
     await expect(page.locator('#wordQuizEnglish')).toHaveText('よく電話で＿＿＿＿。');
     await expect(page.locator('#wordQuizEnglish .ja-kanji').first()).toHaveCSS('color','rgb(128, 216, 255)');
@@ -75,6 +79,7 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await page.locator('#wordQuizCheck').click();
     await expect(page.locator('#wordQuizStatus')).toContainText('정답입니다');
     await expect(page.locator('#wordQuizEnglish')).toHaveText(ja);
+    await expect(page.locator('#japaneseLiteral')).toBeVisible();
     await expect(page.locator('#japaneseExplanation')).toContainText(item.explanation);
     await expect(page.locator('#japaneseExplanation .ja-hiragana').first()).toBeVisible();
     await expect(page.locator('#japaneseTypedAnswer')).toHaveText('내 답변 · 話してます');
@@ -159,9 +164,10 @@ test('Japanese backup restores an offline Japanese attempt while retaining an in
     await expect(receiver.locator('#memory-sync-local')).toBeVisible();
     await receiver.locator('#memory-sync-local').click();
     await expect(receiver.locator('#startWordBtn')).toBeVisible();
-    const state=await receiver.evaluate(()=>{const data=MemoryWordQuiz.japanese.records(JSON.parse(localStorage.getItem('srs_settings_v1')));return {ids:data.definitions.map(d=>d.id),attempts:data.attempts};});
+    const state=await receiver.evaluate(()=>{const data=MemoryWordQuiz.japanese.records(JSON.parse(localStorage.getItem('srs_settings_v1')));return {ids:data.definitions.map(d=>d.id),attempts:data.attempts,literals:[...MemoryWordQuiz.japanese.literals(JSON.parse(localStorage.getItem('srs_settings_v1'))).values()]};});
     expect(state.ids.sort()).toEqual([item.id,independent.id].sort());
     expect(state.attempts.map(a=>[a.target,a.verdict])).toEqual([[item.id,'correct']]);
+    expect(state.literals).toEqual([literal]);
   }finally{await context.close();}
 });
 

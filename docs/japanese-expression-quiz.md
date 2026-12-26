@@ -187,3 +187,39 @@ Worker release and current client compatibility are verified. Update the
 actual private exporter and publisher pins to the reviewed commit and verify
 a fresh production catalog and actual approved delivery. Until then use the
 existing editor; no new recurring jobs or billing changes.
+
+## Optional literal Korean displays (owner approved)
+
+Keep the original Korean sentence, blank highlight, immutable definition ID,
+attempts and schedule unchanged. The Japanese quiz displays an optional literal
+Korean translation in parentheses below the existing Korean prompt before and
+after grading. Missing annotations are hidden. English is unaffected.
+
+Store independent immutable `japaneseLiteral.v1:<uuid>` events with only
+`target` (definition UUID), `previous` (previous annotation UUID or null),
+and `text` in the existing settings snapshot. Validate complete chains, reject
+forks, stale baselines and conflicting event identities; retain retired
+annotations with history but never display on a different or replacement ID.
+No new credentials, storage key, service or polling interval.
+
+The existing filtered private export additionally contains
+`japaneseExpressions`: active definition ID, Japanese source, existing Korean
+meaning and current literal text/annotation ID (null if missing). It includes
+no attempts, questions, schedules or retired expressions in this field.
+Use the existing private destination and fresh hash-verified catalog workflow.
+The owner approved reviewing all active sources and adding literal renderings.
+Check source meaning individually rather than mechanically rewriting the
+existing Korean wording.
+
+Deliver using the existing private proposal mailbox, file
+`memory-library/japanese-literals-YYYYMMDD-N.json`, kind
+`memory-app-japanese-literals`, version 1, entries with one stable UUID
+`id`, `target`, prior annotation UUID `previous` (null initially), exact
+`ja` and `ko` baselines, and `text`. Keep batches under the existing
+100-entry and 32 KiB limits. A whole batch preflights against active source
+texts and previous annotation identity; retry identical payloads safely.
+Only clients advertising `japanese-literals=1` can list/read it. Do not queue
+competing changes to a source. New literal revisions preserve the question ID.
+Require CI, isolated hosted mailbox validation, production release and
+reviewed private exporter/publisher pins, then verify complete actual delivery
+via a fresh catalog receipt. Do not publish actual learning data publicly.

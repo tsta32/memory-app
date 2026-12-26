@@ -40,8 +40,12 @@ const entry=jp.define({ja:'電話する。',ko:'전화한다.',jaRange:[0,4],koR
 let reviewSettings=jp.append({},[['definition',entry.id,entry]]);
 reviewSettings=jp.appendReview(reviewSettings,'request',{target:entry.id,type:'meaning',memo:'synthetic memo',at:2});
 reviewSettings=jp.appendReview(reviewSettings,'question',{target:entry.id,question:'private question',answer:'private response',at:3});
+const literal={id:require('node:crypto').randomUUID(),target:entry.id,previous:null,ja:entry.ja,ko:entry.ko,text:'전화를 한다.'};
+reviewSettings=jp.applyLiterals(reviewSettings,{kind:jp.literalKind,version:1,entries:[literal]}).settings;
 const reviewSnapshot={...snapshot,srs_settings_v1:JSON.stringify(reviewSettings)};
 const reviewExport=catalog(reviewSnapshot);
+assert.deepEqual(JSON.parse(reviewExport.output).japaneseExpressions,[{id:entry.id,ja:entry.ja,ko:entry.ko,literal:literal.text,literalId:literal.id}]);
+assert.deepEqual(JSON.parse(catalog({...snapshot,srs_settings_v1:JSON.stringify(jp.append(reviewSettings,[['retire',entry.id,true]]))}).output).japaneseExpressions,[]);
 assert.equal(JSON.parse(reviewExport.output).japaneseReviewRequests[0].memo,'synthetic memo');
 assert.equal(JSON.parse(reviewExport.output).japaneseReviewRequests[0].definition.id,entry.id);
 assert.equal(reviewExport.output.includes('private response'),false);

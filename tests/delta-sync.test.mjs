@@ -241,6 +241,16 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
   const loadedCorrection=await (await post('proposals/read/'+correctionDigest+'?japanese-corrections=1',device)).json();
   assert.deepEqual(loadedCorrection,correction);
   assert.deepEqual(await (await post('proposals/publish',auth,JSON.stringify(correction))).json(),{id:correctionDigest});
+  const literalRow={id:randomUUID(),target:jpEntry.id,previous:null,ja:jpEntry.ja,ko:jpEntry.ko,text:'이야기를 하고 있습니다.'};
+  const literalBatch={revision,proposal:{kind:jp.literalKind,version:1,entries:[literalRow]}};
+  const literalResponse=await post('proposals/publish',auth,JSON.stringify(literalBatch));
+  assert.equal(literalResponse.status,201);
+  const {id:literalDigest}=await literalResponse.json();
+  assert.ok(!(await (await post('proposals/list?japanese-expressions=1&japanese-corrections=1',device)).json()).batches.includes(literalDigest));
+  assert.equal((await post('proposals/read/'+literalDigest,device)).status,404);
+  assert.ok((await (await post('proposals/list?japanese-literals=1',device)).json()).batches.includes(literalDigest));
+  const loadedLiteral=await (await post('proposals/read/'+literalDigest+'?japanese-literals=1',device)).json();
+  assert.deepEqual(loadedLiteral,literalBatch);
   const transport=Delta.transport(endpoint,code,devices[0],keys,send);
   const get=async()=> (await post('compact',{},JSON.stringify({code,action:'get',device:devices[0]}))).json();
   async function attempt(writeAllowed){
@@ -265,10 +275,14 @@ test('proposal mailbox stays separate from Delta slots; enrolled device commits 
   const sources=new Map([[wordCard.id,wordCard]]);
   const words=await WordQuiz.applyRanges(JSON.parse(local.srs_settings_v1),sources,loadedWords.proposal);
   assert.equal(words.added,1);
+  const withLiteral=jp.applyLiterals(jp.apply(words.settings,loadedJapanese.proposal).settings,loadedLiteral.proposal);
+  assert.equal(withLiteral.added,1);
   await other.write({slot:1,sequence:1,revisions:{srs_settings_v1:[2,1]},
-    data:{...local,srs_settings_v1:JSON.stringify(jp.apply(words.settings,loadedJapanese.proposal).settings)}},generation,view.sources.get(1),()=>true);
+    data:{...local,srs_settings_v1:JSON.stringify(withLiteral.settings)}},generation,view.sources.get(1),()=>true);
   const saved=await catalogExport.getSnapshot(code,send);
   const settings=JSON.parse(saved.srs_settings_v1);
+  assert.equal(jp.literals(settings).get(jpEntry.id).text,literalRow.text);
+  assert.equal(JSON.parse(catalogExport.catalog(saved).output).japaneseExpressions[0].literal,literalRow.text);
   const withRequest=jp.appendReview(settings,'request',{target:jpEntry.id,type:'explanation',memo:'fixture',at:2},requestId);
   const appliedCorrection=await jp.applyCorrections(withRequest,loadedCorrection.proposal);
   assert.equal(appliedCorrection.added,1);

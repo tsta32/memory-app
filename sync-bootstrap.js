@@ -350,6 +350,7 @@ async function checkProposals(received, expected){
     var japaneseEnabled=document.documentElement.dataset.japaneseQuiz==='enabled';
     var jpQuery=japaneseEnabled?'&japanese-expressions=1':'';
     if(japaneseEnabled&&window.MemoryWordQuiz?.japanese?.correctionKind)jpQuery+='&japanese-corrections=1';
+    if(japaneseEnabled&&window.MemoryWordQuiz?.japanese?.literalKind)jpQuery+='&japanese-literals=1';
     var listing=await proposalRequest('list?word-ranges=1&word-grades=1'+jpQuery,generation);
     if(!Array.isArray(listing.batches)||listing.batches.length>8||
       listing.batches.some(function(id){return !/^[a-f0-9]{64}$/.test(id);}))throw Error('Invalid proposal inbox');
@@ -375,8 +376,10 @@ async function checkProposals(received, expected){
       var candidate=snapshotData(current.data);
       var cards=JSON.parse(candidate.srs_cards_v2), changedKey, updated;
       var wordQuiz=window.MemoryWordQuiz;
-      if(japaneseEnabled&&[wordQuiz?.japanese?.proposalKind,wordQuiz?.japanese?.correctionKind].includes(batch.proposal.kind)){
-        var jpResult=batch.proposal.kind===wordQuiz.japanese.correctionKind
+      if(japaneseEnabled&&[wordQuiz?.japanese?.proposalKind,wordQuiz?.japanese?.correctionKind,wordQuiz?.japanese?.literalKind].includes(batch.proposal.kind)){
+        var jpResult=batch.proposal.kind===wordQuiz.japanese.literalKind
+          ?wordQuiz.japanese.applyLiterals(JSON.parse(candidate.srs_settings_v1),batch.proposal)
+          :batch.proposal.kind===wordQuiz.japanese.correctionKind
           ?await wordQuiz.japanese.applyCorrections(JSON.parse(candidate.srs_settings_v1),batch.proposal)
           :wordQuiz.japanese.apply(JSON.parse(candidate.srs_settings_v1),batch.proposal);
         if(jpResult.blocked||!jpResult.added)continue;

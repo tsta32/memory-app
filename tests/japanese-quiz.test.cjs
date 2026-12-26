@@ -126,3 +126,31 @@ test('approved corrections atomically retire the source and preserve attempts, a
   assert.equal((await jp.applyCorrections(base,batch)).settings,base);
   await assert.rejects(jp.correctionProposal({...doc,entries:[{...row,after:{...after,id:before.id,cardId:before.id}}]}),/Invalid/);
 });
+
+test('Literal annotations preserve definitions, review history and merge safely',()=>{
+  const entry=example(), second=jp.define({ja:'毎日休んでいます。',ko:'매일 쉬고 있어요.',jaRange:[2,8],koRange:[3,8],createdAt:1});
+  const initial=jp.apply({},proposal([entry,second])).settings;
+  const base=jp.append(initial,[['attempt',crypto.randomUUID(),{target:entry.id,at:2,verdict:'correct',retest:0}]]);
+  const row={id:crypto.randomUUID(),target:entry.id,previous:null,ja:entry.ja,ko:entry.ko,text:'자주 전화로 이야기를 하고 있습니다.'};
+  const make=entries=>({kind:jp.literalKind,version:1,entries});
+  const first=jp.applyLiterals(base,make([row]));
+  assert.equal(first.added,1);
+  assert.deepEqual(jp.records(first.settings),jp.records(base));
+  assert.equal(jp.literals(first.settings).get(entry.id).text,row.text);
+  assert.equal(jp.applyLiterals(first.settings,make([row])).skipped,1);
+  assert.equal(jp.applyLiterals(base,make([{...row,ja:'stale source'}])).blocked,1);
+  assert.equal(jp.applyLiterals(jp.append(base,[['retire',entry.id,true]]),make([row])).blocked,1);
+  const later={...row,id:crypto.randomUUID(),previous:row.id,text:'자주 전화로 이야기하고 있습니다.'};
+  const revised=jp.applyLiterals(first.settings,make([later]));
+  assert.equal(jp.literals(revised.settings).get(entry.id).text,later.text);
+  assert.equal(jp.applyLiterals(revised.settings,make([{...row,id:crypto.randomUUID()}])).blocked,1);
+  const other={id:crypto.randomUUID(),target:second.id,previous:null,ja:second.ja,ko:second.ko,text:'매일 쉬고 있습니다.'};
+  const independent=jp.applyLiterals(base,make([other])).settings;
+  merge.verifyWordJournal(first.settings,independent);
+  assert.equal(jp.literals({...first.settings,...independent}).size,2);
+  const competing=jp.applyLiterals(base,make([{...row,id:crypto.randomUUID(),text:'다른 직역'}])).settings;
+  assert.throws(()=>merge.verifyWordJournal(first.settings,competing),/Conflicting Japanese literal/);
+  assert.throws(()=>words.validateJournals({...base,['japaneseLiteral.v1:'+row.id]:{target:entry.id,previous:later.id,text:row.text}}),/Incomplete/);
+  const invalid=jp.applyLiterals(base,make([row,{...other,ko:'stale'}]));
+  assert.equal(invalid.settings,base);
+});

@@ -131,6 +131,7 @@ html[data-study-language="ja"] #wordQuizInput,#japaneseTypedAnswer{font-size:20p
 html[data-study-language="ja"] #wordQuizInput:disabled{opacity:1;color:var(--text);-webkit-text-fill-color:var(--text);}
 .word-quiz-blank{white-space:pre-wrap;}
 #wordQuizKorean{min-height:0;margin:0 0 10px;overflow-wrap:anywhere;}
+#japaneseLiteral{font-size:16px;font-weight:600;line-height:1.55;color:var(--text-2);margin:0 0 12px;overflow-wrap:anywhere;}
 #wordQuizCheck,#wordQuizNext{width:100%;padding:12px;}
 #wordQuizReview{margin-top:10px;flex-wrap:wrap;}
 #wordQuizReview[hidden],#japaneseWordFilters[hidden]{display:none;}
@@ -1038,6 +1039,7 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
     <div class="card" id="wordQuizPrompt" hidden>
       <p id="japanesePromptContext" class="muted" hidden></p>
       <p id="wordQuizKorean"></p>
+      <p id="japaneseLiteral" lang="ko" hidden></p>
       <p id="wordQuizEnglish" lang="en"></p>
       <p id="japaneseExplanation" class="muted" hidden></p>
       <div class="word-question-actions" id="wordQuizQuestions"></div>
@@ -1110,10 +1112,10 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="word-quiz.js?v=13"></script>
-<script src="word-quiz-ui.js?v=21"></script>
+<script src="word-quiz.js?v=14"></script>
+<script src="word-quiz-ui.js?v=22"></script>
 <script src="sync-merge.js?v=4"></script>
 <script src="voice-answer.js?v=12"></script>
-<script src="sync-bootstrap.js?v=116"></script>
+<script src="sync-bootstrap.js?v=117"></script>
 </body>
 </html>
