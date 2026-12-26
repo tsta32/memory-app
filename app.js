@@ -733,7 +733,81 @@ on('bmFilterCheck','change',function(){quizBmOnly=$('bmFilterCheck').checked;ref
 // practice mode flag - when true, correct answers do NOT update schedules
 var practiceMode=false;
 var contextMode=false;
-function quizPrompt(card){return contextMode?card.context:card.ko;}
+// The original en/ko pair remains authoritative for word ranges and grading.
+var translations=window.MemoryWordQuiz.translations;
+function readTranslationSettings(){
+  var state=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}');
+  if(!state||Array.isArray(state)||typeof state!=='object')throw Error('Invalid settings');
+  return state;
+}
+var translationLookup,showLiteral=true;
+function loadTranslations(){
+  translationLookup=()=>[];
+  try{
+    var state=readTranslationSettings();
+    translationLookup=translations.index(state);
+    showLiteral=state.showEnglishLiteral!==false;
+  }catch(e){$('translationStatus').textContent='번역 데이터를 확인해 주세요. 기존 뜻을 표시합니다.';}
+  $('showEnglishLiteral').checked=showLiteral;
+}
+function translationSource(c){return {id:window.CardOverrides.key(c),en:c.en,ko:c.ko};}
+function translationFor(source){
+  var matches=translationLookup(source);
+  return matches.length===1?matches[0]:null;
+}
+function translatedText(card){
+  var pair=translationFor(translationSource(card));
+  return pair?pair.natural+(showLiteral&&pair.literal!==pair.natural?'\n('+pair.literal+')':''):card.ko;
+}
+function translatedHTML(card){return esc(translatedText(card)||'').replace(/\n/g,'<br>');}
+function saveTranslationSettings(state){
+  if(window.memoryStudySession.isActive())throw Error('Study active');
+  var raw=JSON.stringify(state),before=localStorage.getItem(SETTINGS_KEY)||'{}';
+  if(Math.max(0,raw.length-before.length)*2+32768>window.MemoryStorageCapacity.local(localStorage).remaining)
+    throw Error('저장 공간이 부족합니다.');
+  if(!studyWriteData(SETTINGS_KEY,raw))throw Error('저장하지 못했습니다.');
+  loadTranslations();renderAllCards();window.memorySyncFlush?.();
+}
+function importTranslations(doc){
+  var latest=JSON.parse(localStorage.getItem(CARDS_KEY)||'{}').cards||cards;
+  var result=translations.apply(readTranslationSettings(),latest.map(translationSource),doc);
+  if(result.added)saveTranslationSettings(result.settings);
+  return '영어 번역 '+result.added+'개 저장 · 기존 '+(doc.entries.length-result.added)+'개 유지';
+}
+function translationEditor(wrap,c,koInput,enInput){
+  var source=translationSource(c),versions=translationLookup(source);
+  var box=document.createElement('details'),summary=document.createElement('summary');
+  summary.textContent=versions.length>1?'번역 충돌 · 비교 후 저장':'의역과 직역 편집';
+  box.append(summary);
+  function field(label,value){
+    var el=document.createElement('label'),input=document.createElement('textarea');
+    el.textContent=label;input.value=value;input.rows=2;input.maxLength=1000;el.append(input);box.append(el);return input;
+  }
+  for(const v of versions.length>1?versions:[]){
+    var p=document.createElement('p');p.textContent=v.natural+' ('+v.literal+')';box.append(p);
+  }
+  var natural=field('의역',versions.length===1?versions[0].natural:'');
+  var literal=field('직역',versions.length===1?versions[0].literal:c.ko);
+  var save=document.createElement('button'),status=document.createElement('p');
+  save.type='button';save.textContent='번역만 저장';status.setAttribute('role','status');
+  status.textContent='영어와 한국어 원문을 바꾸면 이 번역은 숨겨집니다.';
+  save.onclick=function(){
+    if(enInput.value!==source.en||koInput.value!==source.ko){status.textContent='원문 변경을 먼저 저장하고 다시 열어 주세요.';return;}
+    try{
+      var row={id:crypto.randomUUID(),target:source.id,en:source.en,ko:source.ko,natural:natural.value.trim(),literal:literal.value.trim(),parents:versions.map(v=>v.id)};
+      status.textContent=importTranslations({kind:translations.kind,version:1,entries:[row]});
+      versions=[row];summary.textContent='의역과 직역 편집';
+    }catch(e){status.textContent='저장 실패 · 학습 종료 후 원문, 번역 두 칸과 저장 공간을 확인하고 다시 열어 주세요.';}
+  };
+  box.append(save,status);wrap.append(box);
+}
+loadTranslations();
+on('showEnglishLiteral','change',function(){
+  try{saveTranslationSettings({...readTranslationSettings(),showEnglishLiteral:this.checked});$('translationStatus').textContent='표시 설정을 저장했습니다.';}
+  catch(e){loadTranslations();$('translationStatus').textContent='표시 설정을 저장하지 못했습니다.';}
+});
+window.addEventListener('storage',function(e){if(e.key===SETTINGS_KEY){loadTranslations();renderAllCards();}});
+function quizPrompt(card){return contextMode?card.context:translatedText(card);}
 function updateQuizInspection(){
   var locked=contextMode&&current&&!pendingDiff&&!answerSettled;
   ['editCurrentBtn','quizAskBtn','quizNotesBtn'].forEach(function(id){$(id).disabled=!!locked;});
@@ -789,7 +863,7 @@ function cardContextHTML(card,visible){
 }
 function cardDetailsHTML(card){
   return cardContextHTML(card)+
-    '<div class="card-field fc-ko" data-card-field="ko"><span class="card-field-label">한국어</span>'+esc(card.ko||'')+'</div>'+
+    '<div class="card-field fc-ko" data-card-field="ko"><span class="card-field-label">한국어</span>'+translatedHTML(card)+'</div>'+
     '<div class="card-field fc-en" data-card-field="en"><span class="card-field-label">영어</span>'+esc(card.en||'')+'</div>'+priorityBadge(card);
 }
 function hasContext(card){return typeof card.context==='string'&&!!card.context.trim();}
@@ -913,7 +987,7 @@ function renderAllCards(){
     if(acBmOnly&&!c.bookmarked)return false;
     if(acHasNoteOnly&&!(notes[c.id]&&notes[c.id].length))return false;
     if(!q)return true;
-    return (c.context||'').toLowerCase().indexOf(q)!==-1||c.ko.toLowerCase().indexOf(q)!==-1||c.en.toLowerCase().indexOf(q)!==-1;
+    return (c.context||'').toLowerCase().indexOf(q)!==-1||translatedText(c).toLowerCase().includes(q)||c.ko.toLowerCase().indexOf(q)!==-1||c.en.toLowerCase().indexOf(q)!==-1;
   });
   if(acSort==='added')vis.reverse();
   else if(acSort==='ng')vis.sort(function(a,b){return(b.ngCount||0)-(a.ngCount||0);});
@@ -934,7 +1008,7 @@ function renderAllCards(){
     cbDiv.appendChild(cb);
     var body=document.createElement('div');body.className='fc-body';
     body.innerHTML=cardContextHTML(c,acShowContext);
-    body.innerHTML+='<div class="fc-ko card-field" data-card-field="ko" style="color:'+(acShowKo?'':'transparent')+';"><span class="card-field-label">한국어</span>'+esc(c.ko)+'</div>';
+    body.innerHTML+='<div class="fc-ko card-field" data-card-field="ko" style="color:'+(acShowKo?'':'transparent')+';"><span class="card-field-label">한국어</span>'+translatedHTML(c)+'</div>';
     body.innerHTML+='<div class="fc-en card-field" data-card-field="en" style="color:'+(acShowEn?'':'transparent')+';"><span class="card-field-label">영어</span>'+esc(c.en)+'</div>';
     var meta='<div class="fc-meta">'+priorityBadge(c)+'<span class="due-tag '+st.cls+'">'+esc(st.text)+'</span>';
     if(ng>0)meta+='<span class="due-tag ng-badge">재도전 '+ng+'회</span>';
@@ -1002,7 +1076,7 @@ on('selectAllBtn','click',function(){
     if(acChapterFilter!==null&&c.chapterId!==acChapterFilter)return false;
     if(!matchesPriority(c,$('acPriorityFilter').value))return false;
     if(!q)return true;
-    return (c.context||'').toLowerCase().indexOf(q)!==-1||c.ko.toLowerCase().indexOf(q)!==-1||c.en.toLowerCase().indexOf(q)!==-1;
+    return (c.context||'').toLowerCase().indexOf(q)!==-1||translatedText(c).toLowerCase().includes(q)||c.ko.toLowerCase().indexOf(q)!==-1||c.en.toLowerCase().indexOf(q)!==-1;
   }).forEach(function(c){acCheckedIds[c.id]=true;});
   renderAllCards();
 });
@@ -1058,7 +1132,7 @@ function memGetVisible(){
     if(acChapterFilter!==null&&c.chapterId!==acChapterFilter)return false;
     if(!matchesPriority(c,$('acPriorityFilter').value))return false;
     if(!q)return true;
-    return (c.context||'').toLowerCase().indexOf(q)!==-1||c.ko.toLowerCase().indexOf(q)!==-1||c.en.toLowerCase().indexOf(q)!==-1;
+    return (c.context||'').toLowerCase().indexOf(q)!==-1||translatedText(c).toLowerCase().includes(q)||c.ko.toLowerCase().indexOf(q)!==-1||c.en.toLowerCase().indexOf(q)!==-1;
   });
   if(acSort==='added')vis=vis.slice().reverse();
   else if(acSort==='ng')vis=vis.slice().sort(function(a,b){return(b.ngCount||0)-(a.ngCount||0);});
@@ -1086,7 +1160,7 @@ function renderMemCards(vis){
     var body=document.createElement('div');body.className='fc-body';
     var st=reviewStatus(c);
     body.innerHTML=cardContextHTML(c,acShowContext)+
-      '<div class="fc-ko card-field" data-card-field="ko" data-mem="ko" style="color:'+(memShowKo?'':'transparent')+';"><span class="card-field-label">한국어</span>'+esc(c.ko)+'</div>'+
+      '<div class="fc-ko card-field" data-card-field="ko" data-mem="ko" style="color:'+(memShowKo?'':'transparent')+';"><span class="card-field-label">한국어</span>'+translatedHTML(c)+'</div>'+
       '<div class="fc-en card-field" data-card-field="en" data-mem="en" style="color:'+(memShowEn?'var(--text-2)':'transparent')+';"><span class="card-field-label">영어</span>'+esc(c.en)+'</div>'+
       '<div class="fc-meta"><span class="due-tag '+st.cls+'">'+esc(st.text)+'</span>'+(c.ngCount?'<span class="due-tag ng-badge">재도전 '+c.ngCount+'회</span>':'')+'</div>';
 
@@ -1249,7 +1323,7 @@ function openEditModal(ids){
 
     var koLabel=document.createElement('div');
     koLabel.style.cssText='font-size:11px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:5px;';
-    koLabel.textContent='한국어';
+    koLabel.textContent='한국어 원문 · 단어 시험 기준';
 
     var koInput=document.createElement('input');
     koInput.type='text';
@@ -1280,6 +1354,7 @@ function openEditModal(ids){
     wrap.appendChild(contextLabel);wrap.appendChild(contextInput);
     wrap.appendChild(koLabel);wrap.appendChild(koInput);
     wrap.appendChild(enLabel);wrap.appendChild(enInput);
+    if(!quizIsActive())translationEditor(wrap,c,koInput,enInput);
     list.appendChild(wrap);
   });
   $('editModal').classList.add('show');
@@ -2664,6 +2739,11 @@ var voiceAnswer=window.MemoryVoiceAnswer?.mount({
 });
 if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizUI){
   window.MemoryWordQuizUI.mount({
+    translation:function(source){
+      var pair=translationFor(source);
+      if(!pair)return '';
+      return pair.natural+(showLiteral&&pair.literal!==source.ko&&pair.literal!==pair.natural?'\n('+pair.literal+')':'');
+    },
     getCards:function(){
       var raw=localStorage.getItem(CARDS_KEY), snapshot=raw?JSON.parse(raw).cards:cards;
       return snapshot.map(function(card){
@@ -2927,6 +3007,11 @@ on('sentenceProposalFile','change',async function(){
     if(file.size>2*1024*1024)throw new Error('Proposal too large');
     var proposal=JSON.parse(await file.text());
     if(quizIsActive())throw new Error('Study session active');
+    if(proposal?.kind===translations.kind){
+      try{status.textContent=importTranslations(proposal);}
+      catch(error){status.textContent='번역 가져오기 실패 · 원문, 기존 번역, 저장 공간을 확인해 주세요.';}
+      return;
+    }
     var result=window.SentenceLibrary.importChanges(Object.assign({},cardEnvelope,{cards:cards,nextId:nextCardId}),
       chapters,proposal,window.CardOverrides,now(),nextChapterId);
     if(result.changed){
