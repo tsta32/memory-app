@@ -435,6 +435,83 @@ function appendJapaneseReview(settings,type,value,id=crypto.randomUUID()){
   japaneseReviews(next);
   return next;
 }
+// A replacement has one deterministic identity per immutable source; retries
+// on either device are identical and competing replacements cannot silently fork.
+const japaneseCorrectionKind='memory-app-japanese-corrections';
+function correctionIdentityInput(type,id){
+  if(!['definition','status'].includes(type)||!goodId(id))throw Error('Invalid correction identity');
+  return JSON.stringify([japaneseCorrectionKind,type,id.toLowerCase()]);
+}
+function correctionUuid(hash){
+  return hash.slice(0,8)+'-'+hash.slice(8,12)+'-8'+hash.slice(13,16)+'-a'+hash.slice(17,20)+'-'+hash.slice(20,32);
+}
+async function correctionIdentity(type,id){
+  const bytes=new TextEncoder().encode(correctionIdentityInput(type,id));
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+  return correctionUuid(hash);
+}
+async function correctionProposal(doc){
+  if(doc?.kind!==japaneseCorrectionKind||doc.version!==1||
+      Object.keys(doc).sort().join(',')!=='entries,kind,version'||
+      !Array.isArray(doc.entries)||!doc.entries.length||doc.entries.length>100)throw Error('Invalid Japanese correction');
+  const ids=new Set(),requests=new Set();
+  const entries=[];
+  for(const row of doc.entries){
+    if(!row||Object.keys(row).sort().join(',')!=='after,before,requests'||
+       !validJapaneseDefinition(row.before)||!validJapaneseDefinition(row.after)||
+       row.after.id!==await correctionIdentity('definition',row.before.id)||
+       row.before.id===row.after.id||ids.has(row.before.id)||ids.has(row.after.id)||
+       !Array.isArray(row.requests)||!row.requests.length||row.requests.length>100||
+       row.requests.some(id=>!goodId(id)||requests.has(id))||
+       new Set(row.requests).size!==row.requests.length||
+       row.after.createdAt<=row.before.createdAt)throw Error('Invalid Japanese correction entry');
+    ids.add(row.before.id);ids.add(row.after.id);
+    row.requests.forEach(id=>requests.add(id));
+    const before=defineJapanese(row.before,row.before.id),after=defineJapanese(row.after,row.after.id);
+    if(JSON.stringify([before.ja,before.ko,before.jaRange,before.koRange,before.answers,before.explanation])===
+       JSON.stringify([after.ja,after.ko,after.jaRange,after.koRange,after.answers,after.explanation]))throw Error('Unchanged Japanese correction');
+    entries.push({before,after,requests:[...row.requests].sort()});
+  }
+  return {kind:japaneseCorrectionKind,version:1,entries};
+}
+async function applyJapaneseCorrections(settings,document){
+  const proposal=await correctionProposal(document);
+  const journal=records(settings,true);
+  const byId=new Map(journal.definitions.map(entry=>[entry.id,entry]));
+  const review=new Map(japaneseReviews(settings).requests.map(r=>[r.id,r]));
+  const prefs=preferences(journal.management);
+  const active=new Map(journal.definitions.filter(d=>!journal.retired.has(d.id)).map(d=>[d.id,japaneseSignature(d)]));
+  let next=settings,added=0,skipped=0;
+  const blocked=()=>({settings,added:0,skipped:0,blocked:1});
+  const equal=(a,b)=>a&&JSON.stringify(defineJapanese(a,a.id))===JSON.stringify(b);
+  for(const {before,after,requests} of proposal.entries){
+    if(!equal(byId.get(before.id),before))return blocked();
+    const statuses=[];
+    for(const id of requests){
+      const r=review.get(id);
+      if(!r||r.target!==before.id||r.at>after.createdAt)return blocked();
+      const eventId=await correctionIdentity('status',id);
+      const value={request:id,status:'applied',at:after.createdAt};
+      const existing=settings[japaneseReviewPrefix+'status:'+eventId];
+      if(existing&&JSON.stringify(existing)!==JSON.stringify(value))return blocked();
+      statuses.push({id,eventId,value,existing});
+    }
+    if(journal.retired.has(before.id)){
+      if(!equal(byId.get(after.id),after)||journal.retired.has(after.id)||
+         statuses.some(s=>!s.existing))return blocked();
+      skipped++;continue;
+    }
+    if(byId.has(after.id)||statuses.some(s=>s.existing||review.get(s.id).status==='applied')||
+       after.priority!==(prefs.get(before.id)?.priority??before.priority))return blocked();
+    const sig=japaneseSignature(after);
+    if([...active].some(([id,value])=>id!==before.id&&value===sig))return blocked();
+    next=append(next,[['definition',after.id,after],['retire',before.id,true]],true);
+    for(const s of statuses)next=appendJapaneseReview(next,'status',s.value,s.eventId);
+    active.delete(before.id);active.set(after.id,sig);
+    added++;
+  }
+  return {settings:next,added,skipped,blocked:0};
+}
 const japanese={
   reviews:japaneseReviews,appendReview:appendJapaneseReview,reviewTypes,reviewStates,
   classification:japaneseClassification,classifiedExplanation:classifiedJapaneseExplanation,matches:japaneseMatches,classificationLabel:japaneseClassificationLabel,
@@ -442,7 +519,8 @@ const japanese={
   define:defineJapanese,resolve:resolveJapanese,source:japaneseSource,grade:gradeJapanese,
   gradeFor:(prompt,prefs)=>prefs?.priority??prompt.priority,technicalRange:()=>false,gradeChanges,
   preferences,project,render,deduplicate:prompts=>deduplicate(prompts,normalizeJapanese),
-  proposalKind:japaneseProposalKind,proposal:japaneseProposal,apply:applyJapanese,signature:japaneseSignature
+  proposalKind:japaneseProposalKind,proposal:japaneseProposal,apply:applyJapanese,signature:japaneseSignature,
+  correctionKind:japaneseCorrectionKind,correctionIdentityInput,correctionUuid,correctionIdentity,correctionProposal,applyCorrections:applyJapaneseCorrections
 };
 function validateJournals(settings){records(settings);japaneseReviews(settings);}
 const api={japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};

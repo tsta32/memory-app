@@ -54,7 +54,10 @@ The [Japanese expression quiz](japanese-expression-quiz.md) uses the same
 private publisher, authentication, queue, request limit and verification.
 Compatible clients advertise the Japanese capability; older clients never
 receive these batches. Update the reviewed publisher pin after the required
-isolated hosted validation and production release.
+isolated hosted validation and production release. Approved Japanese replacements
+use the separate japanese-corrections capability, deterministic new IDs and the
+same private publisher, as described in the Japanese design. Verify the linked
+replacement and retired baseline in a fresh private catalog; preserve old attempts.
 
 ## API and budget
 
