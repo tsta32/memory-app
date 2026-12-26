@@ -234,3 +234,24 @@ settings write; any conflict blocks the entire selection. Identical retries
 are skipped. The normal settings capacity guard, editor-close sync and
 existing journal/identity rules apply. Other proposal types remain single-file.
 No Worker, credential, storage schema or polling changes are required.
+
+### Editable Korean display meanings
+
+A Korean wording or Korean highlight edit alone keeps the original definition,
+literal chain, accepted answers, attempts and schedule. Use 의역만 저장 in the
+Japanese editor. A change to the Japanese question or accepted answers still
+uses the replacement flow. The original Korean remains the immutable source
+for literal imports, review requests and duplicate delivery checks.
+
+The manual Japanese importer accepts one private version 1 file of kind
+`memory-app-japanese-meanings` with 1–100 entries. Each has a UUID id, target
+definition UUID, exact original ja and ko, natural text, a UTF-16 range in
+natural and a sorted parents array of current event IDs (empty initially).
+All entries are validated before a single settings write. Replaying a file
+does not revert later edits. The editor displays competing versions and saves
+a resolution referencing every head. While unresolved, use the original text.
+The immutable `japaneseMeaning.v1:` events share existing settings merge,
+backup and validation. Older clients show original meanings. Use current
+clients and keep a backup before rollback. No Worker, filtered catalog,
+AI request status, credential, template or sync path changes. The private
+catalog exposes the original ko and cannot prove display overlay delivery.
