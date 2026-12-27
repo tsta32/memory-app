@@ -31,7 +31,9 @@ html[data-study-language=en] .memoryReady{--hero:#2457bc}
 #summary{font:700 15px system-ui;color:var(--pen);border:1px solid #8995a777;background:#8e9cbb18;border-radius:14px;padding:10px 0}
 .launch{display:flex;gap:8px}
 .launch button{flex:1;border-radius:14px;background:var(--hero);border:none;box-shadow:inset 0 -4px #0c213d35;color:white;font:800 18px system-ui;min-height:51px;padding:8px}
-#launchWord{background:#243251;flex:.68}
+#memoryLandscape #startWordBtn{background:#243251;flex:.82;color:#fff;font-size:16px;padding:8px 3px;margin:0}
+html[data-study-language=ja] #memoryLandscape #startWordBtn{display:none}
+#launchWord{grid-column:1/-1}
 .memoryReady:has(#quizPane.active) #urgencyDetails{position:relative;margin:0!important}
 .memoryReady:has(#quizPane.active) .main-tabs{position:fixed;z-index:10;left:50%;transform:translateX(-50%);bottom:0;width:min(100%,512px);margin:0;gap:0;padding:0 0 env(safe-area-inset-bottom);background:var(--paper);border-top:1px solid #94a0bc55}
 .memoryReady:has(#quizPane.active) .main-tab{font:700 12px system-ui;margin:0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;height:var(--nav);gap:5px;padding:0 1px;background:none;border:0;border-radius:0;color:var(--pen)}

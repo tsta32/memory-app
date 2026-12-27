@@ -70,6 +70,7 @@ function decorate(s){
     btn.style.setProperty('--turn',(t-5)*2+'deg');
     btn.dataset.style=modern?'modern':'classic';
     if(id==='tabSettings')btn.textContent='설정';
+    btn.setAttribute('aria-label',btn.textContent.trim());
   }
 }
 function mount(record){
@@ -88,6 +89,12 @@ function mount(record){
   dialog.innerHTML='<form method="dialog"><button>닫기</button></form><article></article>';
   document.body.append(dialog);
   setup.insertBefore(scene,panel);
+  // Keep the native exam control (with its existing handler) in the first viewport.
+  const word=el('startWordBtn'),alternate=el('launchWord');
+  word.before(alternate);
+  scene.querySelector('.launch').append(word);
+  alternate.textContent='설정한 범위로 단어시험 시작';
+  if(!document.documentElement.dataset.studyLanguage)document.documentElement.dataset.studyLanguage='en';
   heading.classList.add('memoryBrand');
   const lang=()=>document.documentElement.dataset.studyLanguage==='ja'?'ja':'en';
   let current;
@@ -115,10 +122,9 @@ function mount(record){
     const count=el(ja?'japaneseCount':'customCountInput').value;
     el('summary').textContent=count+'문제 · '+mode.selectedOptions[0].textContent.split(' ·')[0]+' · '+order.selectedOptions[0].textContent+'  ⌃';
     el('launchMain').textContent=ja?'표현시험 시작 →':'문장시험 시작 →';
-    el('launchWord').hidden=ja||el('startWordBtn').hidden;
+    alternate.hidden=ja||word.hidden;
   }
   function showOptions(){
-    setup.classList.add('optionsOpen');
     panel.scrollIntoView({block:'start'});
   }
   el('summary').onclick=showOptions;
@@ -136,7 +142,7 @@ function mount(record){
   back.type='button';back.id='backToTown';back.textContent='↑ 학습 홈';
   setup.insertBefore(back,panel);
   panel.after(el('urgencyDetails'));
-  back.onclick=()=>{setup.classList.remove('optionsOpen');window.scrollTo(0,0);};
+  back.onclick=()=>{window.scrollTo(0,0);};
   setup.querySelector('.main-tabs').addEventListener('click',back.onclick);
   function render(){
     if(setup.style.display==='none'||!panel.classList.contains('active')||document.hidden||root.memoryStudySession?.isActive())return;
