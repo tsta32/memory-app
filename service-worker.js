@@ -1,6 +1,6 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v150';
+var CACHE_NAME = 'srs-app-v151';
 
 var ASSETS = [
   './index.html',
@@ -23,8 +23,9 @@ var ASSETS = [
   './sentence-proposal.js?v=1',
   './manifest.json',
   './civilization.js?v=1',
-  './memory-home.js?v=2',
-  './memory-home.css?v=2',
+  './memory-home.js?v=3',
+  './memory-home.css?v=3',
+  './crew-0.webp', './crew-1.webp', './crew-2.webp', './crew-3.webp',
   './town-0.webp', './town-1.webp', './town-2.webp', './town-3.webp', './town-4.webp',
   './icons/memory-192-safe.png', './icons/memory-512-safe.png',
   './icons/memory-192.png',
