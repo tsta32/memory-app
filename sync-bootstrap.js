@@ -73,7 +73,8 @@ function currentRevisions(slots){
   return revisions;
 }
 var deltaTransport=null,deltaCode=null;
-function deltaClient(){
+function deltaClient(device){
+  if(device)return window.MemorySyncDelta.transport(API,syncCode,device,DATA_KEYS,fetch,{gate:syncLimits});
   if(deltaCode!==syncCode){
     deltaCode=syncCode;
     deltaTransport=window.MemorySyncDelta.transport(API,syncCode,syncDevice(),DATA_KEYS,fetch,{
@@ -82,7 +83,8 @@ function deltaClient(){
   }
   return deltaTransport;
 }
-async function request(action,data,observeHeaders){
+async function request(action,data,observeHeaders,transfer){
+  assertLive();
   var payload={action:action,code:syncCode},url=API,headers={'Content-Type':'application/json'};
   if(data?.compactWrite){
     url=new URL('compact/write',API).href;
@@ -92,7 +94,8 @@ async function request(action,data,observeHeaders){
     payload=data.compactWrite;
   }else if(action==='get'){
     url=new URL('compact',API).href;
-    if(compactState||localStorage.getItem(DEVICE_KEY))payload.device=syncDevice();
+    if(transfer)payload.device=transfer.device;
+    else if(compactState||localStorage.getItem(DEVICE_KEY))payload.device=syncDevice();
   }else if(action==='set')payload.data=data;
   var direction=action==='get'?'read':'write';
   syncLimits.check(direction);
@@ -113,8 +116,9 @@ async function request(action,data,observeHeaders){
       return result;
     }
     var profile=result.profile,slots=result.slots,deltaSources=null;
+    if(profile.slot===-1&&!compactState&&!transfer)throw Object.assign(Error('Unregistered installation'),{unregistered:profile.generation});
     if(result.delta&&profile.slot>=0){
-      var resolved=await deltaClient().resolve(result);
+      var resolved=await deltaClient(transfer?.device).resolve(result);
       deltaSources=resolved.sources;
     }
     if(profile.slot<0||!Array.isArray(slots)||slots.length!==2||
@@ -123,7 +127,7 @@ async function request(action,data,observeHeaders){
     var state=readLocal(COMPACT_STATE,null);
     if(state&&(state.generation!==profile.generation||state.slot!==profile.slot))throw Error('Compact device changed');
     if(state&&slots.some(function(slot,index){return slot.sequence<(state.seen[index]||0);}))throw Error('Waiting for current KV revision');
-    if(!state)await verifyLegacy(profile);
+    if(!state&&!transfer)await verifyLegacy(profile);
     var revisions=currentRevisions(slots);
     var own=slots[profile.slot];
     return {data:merger.compactSnapshots(slots),compact:{profile:profile,slots:slots,revisions:revisions,deltaSources:deltaSources,proposalInbox:result.proposalInbox===true,
@@ -152,7 +156,8 @@ async function writeCompact(current,local,changedKeys,shouldContinue){
   // Reserve the sequence before sending, including requests whose response is lost.
   persistCompact(Object.assign({},state,{sequence:sequence}));
   var payload={slot:state.slot,sequence:sequence,revisions:revisions,data:snapshotPayload(local)};
-  if(info.deltaSources)await deltaClient().write(payload,state.generation,info.deltaSources.get(state.slot),shouldContinue||function(){return !studyProtected();});
+  assertLive();
+  if(info.deltaSources)await deltaClient().write(payload,state.generation,info.deltaSources.get(state.slot),function(){return !retired()&&(shouldContinue?shouldContinue():!studyProtected());});
   else await request('set',{generation:state.generation,compactWrite:payload});
   var seen=info.slots.map(function(slot){return slot.sequence;});seen[state.slot]=sequence;
   persistCompact(Object.assign({},compactState,{revisions:revisions,seen:seen}));
@@ -474,6 +479,7 @@ function connectAndLoad(){
   var continueProposals=false;
   try{continueProposals=Number(sessionStorage.getItem(proposalContinuationKey))>Date.now();sessionStorage.removeItem(proposalContinuationKey);}catch(e){}
   installStorageHooks();
+  if(!compactState&&readLocal(WAIT,null)){receiveScreen(readLocal(WAIT,null).generation);return;}
   // Restore local session/card journal before any remote snapshot can replace it.
   if(studyProtected()){loadApp();startPolling();return;}
   request('get').then(function(r){
@@ -488,7 +494,9 @@ function connectAndLoad(){
       }
     }
     else{return enqueueSyncWrite().then(function(){loadApp();startPolling();});}
-  }).catch(function(){setSyncStatus('error');loadApp();startPolling();if(localDirty)scheduleSyncRetry(2000);});
+  }).catch(function(e){setSyncStatus('error');
+    if(e.unregistered&&!syncStatus.lastSuccessAt&&!studyProtected())return receiveScreen(e.unregistered).catch(function(){alert('교체 요청을 만들지 못했습니다. 저장 공간을 확인하세요.');});
+    loadApp();startPolling();if(localDirty)scheduleSyncRetry(2000);});
 }
 
 /* Read-only sync diagnostics: never reveal codes or snapshot contents. */
@@ -649,7 +657,8 @@ function installSyncDiagnostics(){
   panel.appendChild(title);panel.appendChild(status);panel.appendChild(check);panel.appendChild(receiptButton);panel.appendChild(reveal);panel.appendChild(secretArea);panel.appendChild(compare);panel.appendChild(comparison);panel.appendChild(close);panel.appendChild(note);
   var host=document.getElementById('memory-sync-diagnostic-settings');
   if(!host)return;
-  host.appendChild(button);host.appendChild(panel);showSyncStatus();
+  host.appendChild(button);host.appendChild(panel);
+  moveButton(host,'기기 교체',sendInstallation);showSyncStatus();
   function localStatus(){
     var count=Object.keys(snapshot()).length;
     return '기기 ID: '+syncDevice()+'\n앱 동기화 코드: '+(syncCode?'등록됨':'미등록')+'\n로컬 학습 저장 항목: '+count+' / '+DATA_KEYS.length+'\n서버: 아직 조회하지 않음';
@@ -772,6 +781,146 @@ window.memoryShowStorageCapacity=async function(){
 function installSyncSettings(){installSyncDiagnostics();installChatGPTRefresh();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installSyncSettings,{once:true});else installSyncSettings();
 
-function start(){if(!syncCode){if(studyProtected()){loadApp();return;}showCodeEntry();return;}connectAndLoad();}
+// Move a registered installation across isolated PWA stores. No Worker writes.
+var SENT='memory_transfer_sent_v1', WAIT='memory_transfer_wait_v1';
+function retired(){return localStorage.getItem(SENT)!==null;}
+function assertLive(){if(retired())throw Error('Installation transferred');}
+function transferText(bytes){return btoa(String.fromCharCode(...bytes));}
+function transferBytes(text){return Uint8Array.from(atob(text),function(c){return c.charCodeAt(0);});}
+async function transferCipher(nonce,kind,value,open){
+  var utf=new TextEncoder(),secret=await crypto.subtle.importKey('raw',utf.encode(syncCode),'PBKDF2',false,['deriveKey']);
+  var key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:utf.encode('Memory/move/v1/'+nonce),iterations:600000,hash:'SHA-256'},
+    secret,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  var bytes=open?transferBytes(value):null;
+  var iv=open?bytes.slice(0,12):crypto.getRandomValues(new Uint8Array(12));
+  var options={name:'AES-GCM',iv:iv,additionalData:utf.encode(kind)};
+  if(open)return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(options,key,bytes.slice(12))));
+  var sealed=await crypto.subtle.encrypt(options,key,utf.encode(JSON.stringify(value)));
+  return transferText([...iv,...new Uint8Array(sealed)]);
+}
+function moveButton(host,title,run){
+  var b=document.createElement('button');
+  b.type='button';b.textContent=title;
+  b.style.cssText='padding:12px;margin:6px 4px;border:1px solid #8899a9;border-radius:12px;font-weight:bold;color:#183148;background:white';
+  b.onclick=async function(){
+    b.disabled=true;
+    try{await run();}catch(e){alert('교체 중단 · 코드를 확인하고 인터넷 연결 후 다시 시도하세요. 기존 앱과 새 앱을 삭제하지 마세요.');}
+    finally{b.disabled=false;}
+  };
+  host.appendChild(b);
+}
+function transferScreen(title,note,output){
+  var box=document.createElement('main');
+  box.style.cssText='position:fixed;inset:0;overflow:auto;z-index:2147483647;background:#f5f7fb;color:#183148;padding:14vh 24px 30px;line-height:1.65';
+  var h=document.createElement('h2'),p=document.createElement('p');
+  h.textContent=title;p.textContent=note;box.append(h,p);
+  document.body.replaceChildren(box);
+  var field=document.createElement('textarea');field.readOnly=true;field.value=output;
+  field.style.cssText='width:100%;height:86px;font:14px monospace;word-break:break-all';
+  field.onclick=function(){field.select();};box.appendChild(field);
+  moveButton(box,'코드 복사',async function(){field.select();await navigator.clipboard.writeText(output);alert('복사했어요. 다른 앱에 붙여넣으세요.');});
+  return box;
+}
+function sentScreen(){
+  var state=readLocal(SENT,null);
+  if(!state)return;
+  var box=transferScreen('기존 앱 · 동기화 중지','새 앱에서 교체 완료를 눌러 아래 승인 코드를 붙여넣으세요. 이 앱은 기록을 보관하고 더 이상 동기화하지 않습니다. 코드는 공유하지 마세요.',state.packet);
+  moveButton(box,'기존 앱 다시 사용',async function(){
+    var code=prompt('새 앱에서 교체 취소 후 받은 취소 코드를 붙여넣으세요.');
+    if(!code)return;
+    if(code.trim()!==state.undo||readLocal(SENT,{}).packet!==state.packet)throw Error('invalid cancellation');
+    localStorage.removeItem(SENT);
+    location.reload();
+  });
+}
+async function readyToMove(){
+  for(var i=0;i<25&&(pulling||localDirty);i++)await new Promise(function(resolve){setTimeout(resolve,120);});
+  return compactState&&canRefresh()&&hasSettledSync()&&!pulling;
+}
+async function sendInstallation(){
+  if(!await readyToMove())return alert('학습과 편집을 마치고 동기화 성공 후 다시 시도하세요.');
+  var input=prompt('새 앱에서 복사한 교체 요청 코드를 붙여넣으세요.');
+  if(!input)return;
+  var parts=input.trim().split('.');
+  if(parts.length!==3||parts[0]!=='MOVE1'||parts[1].length!==36||input.length>600)throw Error('request');
+  var nonce=parts[1],generation=await transferCipher(nonce,'request',parts[2],true);
+  if(generation!==compactState.generation)throw Error('profile');
+  if(!confirm('백업 다운로드를 완료하고 다른 창을 닫았나요? 승인하면 이 앱은 동기화를 중지합니다. 새 앱을 지우지 마세요.'))return;
+  if(!await readyToMove())return alert('기록이 바뀌었습니다. 동기화 후 다시 시도하세요.');
+  await syncWriteQueue;
+  await navigator.locks.request('memory-app-sync-write',async function(){
+    assertLive();
+    var before=signature(snapshot()),response=await request('get'),info=response.compact;
+    var local=window.SyncIntegrity.inspect(snapshot());
+    if(!info||local.conflictCount||local.canonical!==window.SyncIntegrity.inspect(response.data).canonical)
+      return alert('서버와 기록이 다릅니다. 기존 앱을 다시 열고 데이터 일치 검사 후 시도하세요.');
+    var undo=crypto.randomUUID();
+    var packet=await transferCipher(nonce,'approval',{undo:undo,device:syncDevice(),generation:generation,slot:info.profile.slot,
+      seen:info.slots.map(function(x){return x.sequence;})});
+    assertLive();
+    if(!canRefresh()||!hasSettledSync()||pulling||signature(snapshot())!==before)return alert('기록이 바뀌었습니다. 동기화 후 다시 시도하세요.');
+    if(readLocal(compactStorageKey(generation,DIRTY_KEY),[]).length)throw Error('pending');
+    localStorage.setItem(SENT,JSON.stringify({packet:packet,undo:undo}));
+    location.reload();
+  });
+}
+async function receiveScreen(generation){
+  var pending=readLocal(WAIT,null);
+  if(!pending){
+    if(!navigator.locks)throw Error('Safe transfer requires storage locks');
+    var nonce=crypto.randomUUID();
+    pending={previous:localStorage.getItem(DEVICE_KEY),nonce:nonce,generation:generation,request:'MOVE1.'+nonce+'.'+await transferCipher(nonce,'request',generation)};
+    localStorage.setItem(WAIT,JSON.stringify(pending));
+  }
+  if(pending.cancelled){
+    var cancelled=transferScreen('요청 취소됨','기존 앱 → 기존 앱 다시 사용에 이 취소 코드를 입력하세요. 이전 승인 코드는 사용할 수 없습니다.',pending.cancelled);
+    moveButton(cancelled,'새 요청 만들기',async function(){
+      if(!confirm('기존 앱을 다시 사용할 수 있나요? 취소 코드가 사라집니다.'))return;
+      await navigator.locks.request('memory-receive',function(){
+        if(readLocal(WAIT,{}).cancelled!==pending.cancelled)throw Error('stale');
+        localStorage.removeItem(WAIT);location.reload();
+      });
+    });
+    return;
+  }
+  var box=transferScreen('새 앱 · 기기 교체','등록되지 않은 설치입니다. 요청 코드를 복사한 뒤 기존 앱의 설정 → 기기 교체에서 승인하세요. 같은 동기화 코드를 사용해야 합니다. 코드는 공유하지 마세요.',pending.request);
+  async function finish(cancel){
+    var input=prompt('기존 앱의 승인 코드를 붙여넣으세요.');
+    if(!input)return;
+    if(input.length>2048)throw Error('size');
+    var token=await transferCipher(pending.nonce,'approval',input.trim(),true);
+    if(token.generation!==pending.generation||!token.device||!navigator.locks)throw Error('invalid');
+    await navigator.locks.request('memory-receive',async function(){
+      if(localStorage.getItem(COMPACT_STATE)||readLocal(WAIT,{}).nonce!==pending.nonce||studyProtected())throw Error('stale');
+      if(cancel){
+        if(!confirm('이 요청을 무효화하고 기존 앱으로 돌아갈까요?'))return;
+        if(pending.previous)localStorage.setItem(DEVICE_KEY,pending.previous);
+        else localStorage.removeItem(DEVICE_KEY);
+        localStorage.setItem(WAIT,JSON.stringify({generation:generation,cancelled:token.undo}));
+        location.reload();return;
+      }
+      if(hasData(snapshot())&&!confirm('새 앱에만 있던 로컬 기록은 별도로 남으며 합쳐지지 않습니다. 새 앱에서 공부한 적이 있다면 취소하세요. 기존 앱 기록으로 전환할까요?'))return;
+      var result=await request('get',null,null,token),info=result.compact;
+      if(!info||info.profile.generation!==token.generation||info.profile.slot!==token.slot||
+         info.slots.some(function(slot,i){return slot.sequence<token.seen[i];})||
+         window.SyncIntegrity.inspect(result.data).conflictCount)throw Error('profile');
+      if(localStorage.getItem(COMPACT_STATE)||readLocal(WAIT,{}).nonce!==pending.nonce)throw Error('stale');
+      // Stage only the compact namespace. Registration is committed last; retries are read-only.
+      DATA_KEYS.forEach(function(k){rawSet.call(localStorage,compactStorageKey(token.generation,k),result.data[k]);});
+      localStorage.setItem(DEVICE_KEY,token.device);
+      persistCompact(Object.assign({},info.state,{seen:info.slots.map(function(slot){return slot.sequence;}),revisions:info.revisions}));
+      localStorage.removeItem(WAIT);
+      location.reload();
+    });
+  }
+  moveButton(box,'교체 완료',function(){return finish(false);});
+  moveButton(box,'교체 취소',function(){return finish(true);});
+}
+
+window.addEventListener('storage',function(e){if(e.key===SENT&&e.newValue)location.reload();});
+function start(){
+  if(retired()){sentScreen();return;}
+  if(compactState)localStorage.removeItem(WAIT);
+  if(!syncCode){if(studyProtected()){loadApp();return;}showCodeEntry();return;}connectAndLoad();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

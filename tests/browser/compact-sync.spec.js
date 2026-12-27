@@ -66,17 +66,7 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
   let rejectCommit=false,quotaHits=0,dropAck=false,acceptedCommits=0;
   let rejectProposalCommit=false, proposalFailures=0;
   try {
-    for (const [index, device] of devices.entries()) {
-      const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
-      contextList.push(context);
-      await context.addInitScript(({ device, code, legacy, keys }) => {
-        if (localStorage.getItem('compact-fixture')) return;
-        localStorage.setItem('compact-fixture', '1');
-        localStorage.setItem('memory_sync_code_v1', code);
-        localStorage.setItem('memory_edit_device_v1', device);
-        keys.forEach(key => localStorage.setItem(key, legacy[key]));
-      }, { device, code, legacy, keys });
-      await context.route('**/*', async route => {
+    const routeFor=index=>async route => {
         const request = route.request(), url = new URL(request.url());
         if (url.hostname !== 'toeic-cloud-sync.tsta32.workers.dev') {
           return url.origin === new URL(baseURL).origin ? route.continue() : route.fulfill({ body: '' });
@@ -108,16 +98,93 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
         }
         return route.fulfill({ status: result.status, headers: cors, body: Buffer.from(await result.arrayBuffer()),
           contentType: result.headers.get('Content-Type') });
-      });
+      };
+    for (const [index, device] of devices.entries()) {
+      const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+      contextList.push(context);
+      await context.addInitScript(({ device, code, legacy, keys }) => {
+        if (localStorage.getItem('compact-fixture')) return;
+        localStorage.setItem('compact-fixture', '1');
+        localStorage.setItem('memory_sync_code_v1', code);
+        localStorage.setItem('memory_edit_device_v1', device);
+        keys.forEach(key => localStorage.setItem(key, legacy[key]));
+      }, { device, code, legacy, keys });
+      await context.route('**/*',routeFor(index));
       const page = await context.newPage();
       await page.goto('./');
       await expect(page.locator('#chapterSelectList')).toContainText('Fixture');
     }
-    const [phone, chromebook] = contextList.map(context => context.pages()[0]);
+    const [original, chromebook] = contextList.map(context => context.pages()[0]);
+    const fresh=await browser.newContext({baseURL,serviceWorkers:'block'});
+    contextList.push(fresh);
+    await fresh.route('**/*',routeFor(0));
+    await fresh.addInitScript(value=>localStorage.setItem('memory_sync_code_v1',value),code);
+    const next=await fresh.newPage();
+    await next.goto('./');
+    const challenge=await next.locator('main textarea[readonly]').inputValue({timeout:7000});
+    const submit=async(page,label,value)=>{
+      const alerts=[];
+      const handler=d=>{
+        if(d.type()==='alert')alerts.push(d.message());
+        return d.type()==='prompt'?d.accept(value):d.accept();
+      };
+      page.on('dialog',handler);
+      try{
+        await page.getByRole('button',{name:label,exact:true,includeHidden:true}).evaluate(b=>b.onclick());
+      }catch(e){if(!/context was destroyed|navigation|closed/.test(e.message))throw e;}
+      finally{page.off('dialog',handler);}
+      return alerts;
+    };
+    async function ready(){
+      await original.bringToFront();
+      await original.locator('#tabSettings').click();
+      await expect.poll(()=>original.evaluate(async()=> (await window.memorySyncFlush()).ok)).toBe(true);
+      await original.locator('#memory-sync-diagnostic-button').click();
+      await original.getByText('기기·Worker 데이터 일치 검사',{exact:true}).click();
+      await expect(original.locator('#memory-sync-diagnostic-panel')).toContainText('일치 · 저장 항목 7개');
+    }
+    await chromebook.evaluate(()=>window.memorySyncFlush());
+    await original.evaluate(()=>window.memorySyncFlush());
+    await original.reload();
+    await expect(original.locator('#chapterSelectList')).toContainText('Fixture');
+    await ready();
+    await submit(original,'기기 교체',challenge+'x');
+    expect(await original.evaluate(()=>localStorage.getItem('memory_transfer_sent_v1'))).toBeNull();
+    expect(await submit(original,'기기 교체',challenge)).toEqual([]);
+    let approval=await original.locator('main textarea[readonly]').inputValue({timeout:7000});
+    if(mode==='compact'){
+      await submit(next,'교체 취소',approval);
+      await expect(next.getByText('요청 취소됨',{exact:true})).toBeVisible();
+      const undo=await next.locator('main textarea[readonly]').inputValue();
+      await submit(original,'기존 앱 다시 사용',undo);
+      await expect(original.locator('#chapterSelectList')).toContainText('Fixture');
+      await submit(next,'새 요청 만들기','');
+      await expect(next.getByText('새 앱 · 기기 교체',{exact:true})).toBeVisible();
+      await submit(next,'교체 완료',approval);
+      expect(await next.evaluate(()=>localStorage.getItem('memory_compact_sync_v2'))).toBeNull();
+      const replacement=await next.locator('main textarea[readonly]').inputValue();
+      await ready();
+      expect(await submit(original,'기기 교체',replacement)).toEqual([]);
+      approval=await original.locator('main textarea[readonly]').inputValue({timeout:7000});
+    }
+    expect(approval).not.toContain(devices[0]);
+    await submit(next,'교체 완료',approval+'x');
+    expect(await next.evaluate(()=>localStorage.getItem('memory_compact_sync_v2'))).toBeNull();
+    reach[0]=false;
+    await submit(next,'교체 완료',approval);
+    reach[0]=true;
+    expect(await next.evaluate(()=>localStorage.getItem('memory_compact_sync_v2'))).toBeNull();
+    await submit(next,'교체 완료',approval);
+    await expect(next.locator('#chapterSelectList')).toContainText('Fixture');
+    expect(await next.evaluate(()=>localStorage.getItem('memory_edit_device_v1'))).toBe(devices[0]);
+    expect(await chromebook.evaluate(()=>localStorage.getItem('memory_edit_device_v1'))).toBe(devices[1]);
+    await original.reload();
+    await expect(original.locator('main textarea[readonly]')).toHaveValue(approval);
+    const phone=next;
     const state = page => page.evaluate(() => JSON.parse(localStorage.getItem('srs_cards_v2')));
     for (const page of [phone, chromebook]) {
       expect((await state(page)).compactEdits.generation).toBe(generation);
-      expect(await page.evaluate(() => JSON.parse(localStorage['srs_cards_v2']).compactEdits)).toBeUndefined();
+      expect(await page.evaluate(() => JSON.parse(localStorage['srs_cards_v2']||'{}').compactEdits)).toBeUndefined();
     }
     if(mode==='delta'){
       const before=blockReads[0];
