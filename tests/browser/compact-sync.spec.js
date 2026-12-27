@@ -134,7 +134,22 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
     await submit(original,'기기 교체',challenge+'x');
     expect(await original.evaluate(()=>localStorage.getItem('memory_transfer_sent_v1'))).toBeNull();
     await submit(original,'기기 교체',challenge);
-    const approval=await original.locator('main textarea[readonly]').inputValue({timeout:7000});
+    let approval=await original.locator('main textarea[readonly]').inputValue({timeout:7000});
+    if(mode==='compact'){
+      await submit(next,'교체 취소',approval);
+      await expect(next.getByText('요청 취소됨',{exact:true})).toBeVisible();
+      const undo=await next.locator('main textarea[readonly]').inputValue();
+      await submit(original,'기존 앱 다시 사용',undo);
+      await expect(original.locator('#chapterSelectList')).toContainText('Fixture');
+      await submit(next,'새 요청 만들기','');
+      await expect(next.getByText('새 앱 · 기기 교체',{exact:true})).toBeVisible();
+      await submit(next,'교체 완료',approval);
+      expect(await next.evaluate(()=>localStorage.getItem('memory_compact_sync_v2'))).toBeNull();
+      const replacement=await next.locator('main textarea[readonly]').inputValue();
+      await original.locator('#tabSettings').click();
+      await submit(original,'기기 교체',replacement);
+      approval=await original.locator('main textarea[readonly]').inputValue({timeout:7000});
+    }
     expect(approval).not.toContain(devices[0]);
     await submit(next,'교체 완료',approval+'x');
     expect(await next.evaluate(()=>localStorage.getItem('memory_compact_sync_v2'))).toBeNull();

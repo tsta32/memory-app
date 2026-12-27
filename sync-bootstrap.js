@@ -824,7 +824,14 @@ function transferScreen(title,note,output){
 function sentScreen(){
   var state=readLocal(SENT,null);
   if(!state)return;
-  transferScreen('기존 앱 · 동기화 중지','새 앱에서 교체 완료를 눌러 아래 승인 코드를 붙여넣으세요. 이 앱은 기록을 보관하고 더 이상 동기화하지 않습니다. 코드는 공유하지 마세요.',state.packet);
+  var box=transferScreen('기존 앱 · 동기화 중지','새 앱에서 교체 완료를 눌러 아래 승인 코드를 붙여넣으세요. 이 앱은 기록을 보관하고 더 이상 동기화하지 않습니다. 코드는 공유하지 마세요.',state.packet);
+  moveButton(box,'기존 앱 다시 사용',async function(){
+    var code=prompt('새 앱에서 교체 취소 후 받은 취소 코드를 붙여넣으세요.');
+    if(!code)return;
+    if(code.trim()!==state.undo||readLocal(SENT,{}).packet!==state.packet)throw Error('invalid cancellation');
+    localStorage.removeItem(SENT);
+    location.reload();
+  });
 }
 async function sendInstallation(){
   if(!compactState||!canRefresh()||!hasSettledSync()||pulling)return alert('학습과 편집을 마치고 동기화 성공 후 다시 시도하세요.');
@@ -836,26 +843,43 @@ async function sendInstallation(){
   if(generation!==compactState.generation)throw Error('profile');
   if(!confirm('백업 다운로드를 완료하고 다른 창을 닫았나요? 승인하면 이 앱은 동기화를 중지합니다. 새 앱을 지우지 마세요.'))return;
   await syncWriteQueue;
-  var before=signature(snapshot()),response=await request('get'),info=response.compact;
-  var local=window.SyncIntegrity.inspect(snapshot());
-  if(!info||local.conflictCount||local.canonical!==window.SyncIntegrity.inspect(response.data).canonical)
-    return alert('서버와 기록이 다릅니다. 기존 앱을 다시 열고 데이터 일치 검사 후 시도하세요.');
-  var packet=await transferCipher(nonce,'approval',{device:syncDevice(),generation:generation,slot:info.profile.slot,
-    seen:info.slots.map(function(x){return x.sequence;})});
-  assertLive();
-  if(!canRefresh()||!hasSettledSync()||pulling||signature(snapshot())!==before)return alert('기록이 바뀌었습니다. 동기화 후 다시 시도하세요.');
-  localStorage.setItem(SENT,JSON.stringify({packet:packet}));
-  location.reload();
+  await navigator.locks.request('memory-app-sync-write',async function(){
+    assertLive();
+    var before=signature(snapshot()),response=await request('get'),info=response.compact;
+    var local=window.SyncIntegrity.inspect(snapshot());
+    if(!info||local.conflictCount||local.canonical!==window.SyncIntegrity.inspect(response.data).canonical)
+      return alert('서버와 기록이 다릅니다. 기존 앱을 다시 열고 데이터 일치 검사 후 시도하세요.');
+    var undo=crypto.randomUUID();
+    var packet=await transferCipher(nonce,'approval',{undo:undo,device:syncDevice(),generation:generation,slot:info.profile.slot,
+      seen:info.slots.map(function(x){return x.sequence;})});
+    assertLive();
+    if(!canRefresh()||!hasSettledSync()||pulling||signature(snapshot())!==before)return alert('기록이 바뀌었습니다. 동기화 후 다시 시도하세요.');
+    if(readLocal(compactStorageKey(generation,DIRTY_KEY),[]).length)throw Error('pending');
+    localStorage.setItem(SENT,JSON.stringify({packet:packet,undo:undo}));
+    location.reload();
+  });
 }
 async function receiveScreen(generation){
   var pending=readLocal(WAIT,null);
   if(!pending){
+    if(!navigator.locks)throw Error('Safe transfer requires storage locks');
     var nonce=crypto.randomUUID();
-    pending={nonce:nonce,generation:generation,request:'MOVE1.'+nonce+'.'+await transferCipher(nonce,'request',generation)};
+    pending={previous:localStorage.getItem(DEVICE_KEY),nonce:nonce,generation:generation,request:'MOVE1.'+nonce+'.'+await transferCipher(nonce,'request',generation)};
     localStorage.setItem(WAIT,JSON.stringify(pending));
   }
+  if(pending.cancelled){
+    var cancelled=transferScreen('요청 취소됨','기존 앱 → 기존 앱 다시 사용에 이 취소 코드를 입력하세요. 이전 승인 코드는 사용할 수 없습니다.',pending.cancelled);
+    moveButton(cancelled,'새 요청 만들기',async function(){
+      if(!confirm('기존 앱을 다시 사용할 수 있나요? 취소 코드가 사라집니다.'))return;
+      await navigator.locks.request('memory-receive',function(){
+        if(readLocal(WAIT,{}).cancelled!==pending.cancelled)throw Error('stale');
+        localStorage.removeItem(WAIT);location.reload();
+      });
+    });
+    return;
+  }
   var box=transferScreen('새 앱 · 기기 교체','등록되지 않은 설치입니다. 요청 코드를 복사한 뒤 기존 앱의 설정 → 기기 교체에서 승인하세요. 같은 동기화 코드를 사용해야 합니다. 코드는 공유하지 마세요.',pending.request);
-  moveButton(box,'교체 완료',async function(){
+  async function finish(cancel){
     var input=prompt('기존 앱의 승인 코드를 붙여넣으세요.');
     if(!input)return;
     if(input.length>2048)throw Error('size');
@@ -863,6 +887,13 @@ async function receiveScreen(generation){
     if(token.generation!==pending.generation||!token.device||!navigator.locks)throw Error('invalid');
     await navigator.locks.request('memory-receive',async function(){
       if(localStorage.getItem(COMPACT_STATE)||readLocal(WAIT,{}).nonce!==pending.nonce||studyProtected())throw Error('stale');
+      if(cancel){
+        if(!confirm('이 요청을 무효화하고 기존 앱으로 돌아갈까요?'))return;
+        if(pending.previous)localStorage.setItem(DEVICE_KEY,pending.previous);
+        else localStorage.removeItem(DEVICE_KEY);
+        localStorage.setItem(WAIT,JSON.stringify({generation:generation,cancelled:token.undo}));
+        location.reload();return;
+      }
       if(hasData(snapshot())&&!confirm('새 앱에만 있던 로컬 기록은 별도로 남으며 합쳐지지 않습니다. 새 앱에서 공부한 적이 있다면 취소하세요. 기존 앱 기록으로 전환할까요?'))return;
       var result=await request('get',null,null,token),info=result.compact;
       if(!info||info.profile.generation!==token.generation||info.profile.slot!==token.slot||
@@ -876,7 +907,9 @@ async function receiveScreen(generation){
       localStorage.removeItem(WAIT);
       location.reload();
     });
-  });
+  }
+  moveButton(box,'교체 완료',function(){return finish(false);});
+  moveButton(box,'교체 취소',function(){return finish(true);});
 }
 
 window.addEventListener('storage',function(e){if(e.key===SENT&&e.newValue)location.reload();});
