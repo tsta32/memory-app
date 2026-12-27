@@ -833,8 +833,12 @@ function sentScreen(){
     location.reload();
   });
 }
+async function readyToMove(){
+  for(var i=0;i<25&&(pulling||localDirty);i++)await new Promise(function(resolve){setTimeout(resolve,120);});
+  return compactState&&canRefresh()&&hasSettledSync()&&!pulling;
+}
 async function sendInstallation(){
-  if(!compactState||!canRefresh()||!hasSettledSync()||pulling)return alert('학습과 편집을 마치고 동기화 성공 후 다시 시도하세요.');
+  if(!await readyToMove())return alert('학습과 편집을 마치고 동기화 성공 후 다시 시도하세요.');
   var input=prompt('새 앱에서 복사한 교체 요청 코드를 붙여넣으세요.');
   if(!input)return;
   var parts=input.trim().split('.');
@@ -842,6 +846,7 @@ async function sendInstallation(){
   var nonce=parts[1],generation=await transferCipher(nonce,'request',parts[2],true);
   if(generation!==compactState.generation)throw Error('profile');
   if(!confirm('백업 다운로드를 완료하고 다른 창을 닫았나요? 승인하면 이 앱은 동기화를 중지합니다. 새 앱을 지우지 마세요.'))return;
+  if(!await readyToMove())return alert('기록이 바뀌었습니다. 동기화 후 다시 시도하세요.');
   await syncWriteQueue;
   await navigator.locks.request('memory-app-sync-write',async function(){
     assertLive();

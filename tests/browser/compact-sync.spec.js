@@ -123,17 +123,34 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
     await next.goto('./');
     const challenge=await next.locator('main textarea[readonly]').inputValue({timeout:7000});
     const submit=async(page,label,value)=>{
-      const handler=d=>d.type()==='prompt'?d.accept(value):d.accept();
+      const alerts=[];
+      const handler=d=>{
+        if(d.type()==='alert')alerts.push(d.message());
+        return d.type()==='prompt'?d.accept(value):d.accept();
+      };
       page.on('dialog',handler);
       try{
         await page.getByRole('button',{name:label,exact:true,includeHidden:true}).evaluate(b=>b.onclick());
       }catch(e){if(!/context was destroyed|navigation|closed/.test(e.message))throw e;}
       finally{page.off('dialog',handler);}
+      return alerts;
     };
-    await original.locator('#tabSettings').click();
+    async function ready(){
+      await original.bringToFront();
+      await original.locator('#tabSettings').click();
+      await expect.poll(()=>original.evaluate(async()=> (await window.memorySyncFlush()).ok)).toBe(true);
+      await original.locator('#memory-sync-diagnostic-button').click();
+      await original.getByText('기기·Worker 데이터 일치 검사',{exact:true}).click();
+      await expect(original.locator('#memory-sync-diagnostic-panel')).toContainText('일치 · 저장 항목 7개');
+    }
+    await chromebook.evaluate(()=>window.memorySyncFlush());
+    await original.evaluate(()=>window.memorySyncFlush());
+    await original.reload();
+    await expect(original.locator('#chapterSelectList')).toContainText('Fixture');
+    await ready();
     await submit(original,'기기 교체',challenge+'x');
     expect(await original.evaluate(()=>localStorage.getItem('memory_transfer_sent_v1'))).toBeNull();
-    await submit(original,'기기 교체',challenge);
+    expect(await submit(original,'기기 교체',challenge)).toEqual([]);
     let approval=await original.locator('main textarea[readonly]').inputValue({timeout:7000});
     if(mode==='compact'){
       await submit(next,'교체 취소',approval);
@@ -146,8 +163,8 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await submit(next,'교체 완료',approval);
       expect(await next.evaluate(()=>localStorage.getItem('memory_compact_sync_v2'))).toBeNull();
       const replacement=await next.locator('main textarea[readonly]').inputValue();
-      await original.locator('#tabSettings').click();
-      await submit(original,'기기 교체',replacement);
+      await ready();
+      expect(await submit(original,'기기 교체',replacement)).toEqual([]);
       approval=await original.locator('main textarea[readonly]').inputValue({timeout:7000});
     }
     expect(approval).not.toContain(devices[0]);
