@@ -78,3 +78,38 @@ test('mobile navigation keeps the era header and bottom tabs across both languag
     await expect(page.locator('#launchMain')).toBeInViewport();
   }
 });
+
+test('HD portraits load at native resolution and fit solo and mixed parties',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/*.workers.dev/**',route=>route.abort());
+  await page.goto('/');
+  await page.locator('#memory-sync-local').click();
+  const crew=page.locator('#village .crew');
+  await expect(crew).toHaveCount(1);
+  await expect(crew).toBeInViewport({ratio:1});
+  expect((await crew.boundingBox()).height).toBeGreaterThan(210);
+  await page.evaluate(()=>{
+    const replay=MemoryCivilization.replay;
+    MemoryCivilization.replay=(...args)=>({...replay(...args),party:3,
+      gear:[[4],[4],[4],[2],[3],[2],[10],[8],[7]]});
+    MemoryHome.invalidate();
+  });
+  await expect(crew).toHaveCount(3);
+  await expect(page.locator('.crew-item')).toHaveCount(3);
+  for(const width of [320,430]){
+    await page.setViewportSize({width,height:740});
+    for(let i=0;i<3;i++)await expect(crew.nth(i)).toBeInViewport({ratio:.99});
+    await expect(page.locator('#launchMain')).toBeInViewport();
+  }
+  const readSheets=()=>page.locator('.crew-part').evaluateAll(async nodes=>{
+    const urls=new Set(nodes.map(node=>getComputedStyle(node).backgroundImage.slice(5,-2)));
+    return Promise.all([...urls].map(async url=>{
+      const img=new Image();img.src=url;await img.decode();
+      return [img.naturalWidth,img.naturalHeight];
+    }));
+  });
+  expect(await readSheets()).toEqual(Array(3).fill([1440,1280]));
+  await page.locator('#studyJapanese').click();
+  await expect(crew.first().locator('.crew-part').first()).toHaveAttribute('data-frame','2');
+  expect(await readSheets()).toEqual(Array(3).fill([1440,1280]));
+});

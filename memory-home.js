@@ -2,8 +2,6 @@
 'use strict';
 const model=root.MemoryCivilization;
 const el=id=>document.getElementById(id);
-const ink='#151935',gold='#ffcc44';
-const path=(d,c=ink)=>'<path d="'+d+'" fill="'+c+'"/>';
 const outfit={
   ja:['일꾼','어부','농부','무사','성하 경비대','상인','기관사','정비사','기술자','회사원','로봇 조종사'],
   en:['개척민','사냥꾼','목장주','독립군','서부 보안관','기관사','공장장','정비사','뱅커','개발자','우주인']
@@ -12,61 +10,47 @@ function role(lang,t,i){
   if(t===4)return (lang==='ja'?['닌자','낭인','사무라이']:['카우보이','보안관','추적자'])[i];
   return outfit[lang][t];
 }
-// Each paper doll has three independent equipment layers. Only tier and
-// position select art, never raw learner input.
-function hero(s,i){
-  const jp=s.lang==='ja';
-  const [coat,cap,tool]=s.gear.slice(3*i,3*i+3).map(model.top);
-  const skin=(jp?['#ffc280','#ffdbab','#eba976']:['#da935d','#ffdab2','#a86542'])[i];
-  const hair=(jp?['#292446','#423052','#343458']:['#853d27','#f4b744','#453042'])[i];
-  function cloth(t){
-    return ['#b49a76',jp?'#167eb3':'#bb573e','#6b9c44',jp?'#af2924':'#164398',
-      (jp?['#33327b','#ed4545','#27355c']:['#93532e','#2361a9','#ad3f26'])[i],
-      jp?'#247563':'#475782','#2f4a77','#ee8127',jp?'#369994':'#303d67','#5261ae','#8e4fdb'][t];
+// Six cells per atlas. A shared neckline splits each 480x640 cell in half.
+// Each equipment slot still reads its own stack, including after a downgrade.
+const frames={
+  ja:[0,6,7,8,[2,8,1],9,10,11,18,19,20],
+  en:[3,12,13,14,[4,23,4],15,16,17,5,21,22]
+};
+const soles=[252,250,242,271,280,271,288,291,290,319,319,317,290,290,290,290,290,290,270,270,270,318,288,316];
+function layer(id,head){
+  const row=(id%6>=3?2:0)+(head?0:1);
+  return '<span class="crew-part" data-frame="'+id+'" style="background-image:url(crew-'+Math.floor(id/6)+'.webp);background-position:'+id%3*50+'% '+row*100/3+'%"></span>';
+}
+// Small equipment sprites are drawn over the glove. The coordinates below
+// use a 60x80 pixel grid and are independent of screen pixel density.
+function item(t,jp,body){
+  if(!t)return '';
+  const hands=[[18,54],[15,52],[16,54],[18,55],[20,53],[16,56]];
+  const [x,y]=hands[body]||[body===20?16:18,59];
+  let art;
+  if(t===1||t===2){
+    art='<path fill="#ab6238" d="M-2 16V-21H1V16Z"/><path fill="#ffdc8a" d="M-2 -17V-21H1V-17Z"/>'+
+      (t===1&&jp?'<path fill="none" stroke="#fff4cd" d="M-1 -21H-5V-5H-7V-7"/>':
+      '<path fill="#bac8df" d="M-9 -22H3V-19H-3V-15H-9Z"/><path fill="#fff6e1" stroke="none" d="M-8 -17H-4V-16H-8Z"/>');
+  }else if(t===10||jp&&(t===3||t===4)){
+    art='<path fill="'+(t===10?'#4bfaff':'#bbcbea')+'" d="M-1 1H2V18L-1 22Z"/><path stroke="none" fill="white" d="M0 3H1V19H0Z"/><path fill="#623251" d="M-1 -8H2V1H-1Z"/><path fill="#ffcd51" d="M-4 0H5V2H-4ZM-1 -9H2V-7H-1Z"/>';
+  }else if(t===3||t===4){
+    art='<path fill="#65392e" d="M-3 -3H1V4H-3Z"/><path fill="#8892a9" d="M-12 -5H1V-1H-4V-2H-12Z"/><path stroke="none" fill="white" d="M-11 -4H-3V-3H-11Z"/><path fill="#ffd373" d="M-5 -4H-2V-1H-5Z"/>';
+  }else if(t===7||jp&&t===8){
+    art='<path fill="#a0bbd5" d="M-2 9V-7L-5 -10V-14L-2 -17V-12H2V-17L5 -14V-10L2 -7V9Z"/><path stroke="white" d="M-1 -7V7"/>';
+  }else{
+    art='<path fill="none" stroke-width="2" d="M-4 5V1H3V5"/><path fill="'+(t===9?'#384d83':t===8?'#88412b':'#99562c')+'" d="M-10 4H8V16H-10Z"/><path fill="#eda754" d="M-9 6H7V8H-9Z"/><path fill="#ffdf83" d="M-3 7H1V10H-3Z"/>';
   }
-  const c=cloth(coat),h=cloth(cap),accent=coat?['#ee4752',gold,'#65d5ef'][i]:'#ecd6aa';
-  const ninja=jp&&cap===4&&i===0;
-  const shade=jp?'#151931':'#502837',light=jp?'#716996':'#ffb568';
-  const P=(d,fill,stroke=ink,width=3)=>`<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${width}"/>`;
-  const oval=(x,y,w,r,color)=>`<ellipse cx="${x}" cy="${y}" rx="${w}" ry="${r}" fill="${color}"/>`;
-  const hat=cap===10?P('M14 65Q9 9 61 9T110 65L97 74V48Q59 33 25 48V74Z','#eaf7ff')+P('M23 42Q60 25 100 42L95 31Q60 15 28 31Z','#65d5ef'):
-    cap===1||cap===2||cap===4&&(!jp||i===1)?
-      (jp?P('M5 53L60 13L118 53Q64 38 5 53Z',cap===4?'#d84040':'#edb654')+P('M38 43L60 17L84 44M60 21V41','none','#874331',2):
-      P('M23 44L30 15Q40 9 57 17Q83 7 90 16L98 45Z','#b06a34')+P('M24 33Q59 41 96 33L99 45H22Z',h)+P('M4 34Q66 58 118 33Q119 63 62 53Q5 60 4 34Z','#e2a04c')+P('M61 33L68 40L61 47L54 40Z',gold)) :
-    jp&&(cap===3||cap===4&&!ninja)?P('M10 68L18 37Q58 -8 103 35L113 69L97 60L91 46H31L25 62Z',h)+P('M23 9Q59 53 99 8Q88 38 61 45Q31 36 23 9Z',gold):
-    cap?P('M16 49Q15 13 58 14T106 49Z',h)+P('M24 41Q49 34 98 40L112 49Q95 56 24 46Z',ninja?'#cbd8df':h)+oval(61,31,6,6,gold):'';
-  const held=!tool?'':tool<=2?P('M97 142L111 71L116 73L103 144Z','#b46c37')+
-    P(jp?'M94 77L127 82L128 74L97 68Z':'M99 63L126 70L125 87L96 76Z','#ebca82'):
-    tool===10||tool<5&&jp?P('M102 111L118 44L125 33Q127 65 110 114Z',tool===10?'#68fff8':'#f8ffff')+
-    P('M96 102L118 108L116 114L94 108Z',gold)+P('M103 111L96 138','none',ink,7):
-    tool<5?P('M97 126L104 87H123V96H112L107 127Z','#8396b5'):
-    tool===7?P('M97 136L105 93Q92 84 106 70L107 83L116 85L122 73Q132 92 113 96L105 139Z','#b8d3eb'):
-    P('M92 130V120H106V130M80 128H123V155H80Z',cloth(tool))+P('M80 137L101 142L123 137','none',gold);
-  const face=[-1,1].map(side=>{
-    const x=61+side*18;
-    return oval(x+side*6,80,7,3,'#df655570')+P(`M${x-6} 58l12 ${-side*2}`,'none',shade,3)+
-      (!s.party&&s.total?P(`M${x-6} 70q6 6 12 0`,'none'):
-      oval(x,70,5.6,9,ink)+oval(x,74,3.3,3.6,jp?'#896348':'#4d8db8')+oval(x-1,66,2.3,2.6,'white'));
-  }).join('');
-  const boots=[0,1].map(n=>`<g transform="${n?'translate(122 0) scale(-1 1)':''}">`+
-    P('M33 128H60L56 152H34Z','#485574')+P('M33 142L56 144V160H22Q19 150 32 148Z','#763f2b')+
-    P('M36 148L48 149M23 156H54','none','#e8a864',2)+'</g>').join('');
-  return '<svg viewBox="0 0 130 168" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
-    oval(62,159,57,7,'#10183866')+boots+
-    P('M37 89Q17 93 15 119L31 125L36 116L31 137Q61 142 91 137L86 115L92 124L109 118Q103 92 85 89Z',c)+
-    path('M38 99L48 122H82L87 104L85 123H35Z','#19184033')+
-    P(jp?'M37 94L61 117L84 94L72 94L61 104L48 94Z':'M35 92L61 116L87 92Z',jp?'#fff0c9':coat?accent:'#d54a38')+
-    P('M34 120Q61 124 88 120L89 130Q61 133 33 130Z','#603338')+P('M54 121H69V131H54Z',gold,ink,2)+
-    (coat?P('M40 109L45 104L50 109L45 115Z',gold,ink,1.6):P('M35 104L47 108L42 118L32 115Z','#886052','#f2d699',1.5))+
-    P('M14 117Q11 132 23 132Q35 133 31 120Z',skin)+held+P('M91 119Q88 132 101 131Q113 130 107 116Z',skin)+
-    P('M13 111L32 116L30 123L12 119ZM91 114L108 109L111 117L93 122Z',accent)+
-    P('M22 60Q5 56 12 74Q16 81 25 79Q35 97 62 96Q89 96 98 78Q115 79 111 63Q108 58 100 60L93 38L32 37Z',skin)+
-    path('M26 51L27 75Q21 86 58 94Q96 93 98 70Q86 97 47 87Q31 82 32 52Z','#9f3e3930')+
-    face+P('M55 82Q61 88 67 81','none',shade,2.5)+
-    P('M18 62L9 53L16 51Q10 30 35 24L29 18L49 21Q58 8 81 13L74 18Q105 18 108 45L114 43L103 65L97 70L90 47L94 56Q74 50 69 39Q66 51 47 55L51 44Q42 54 32 54L32 49L23 70Z',hair)+
-    path('M21 43Q27 25 48 27L43 31L64 23Q49 36 37 37L39 33Z',light+'99')+
-    path('M80 28Q95 28 99 41L90 35L92 40Z',light+'99')+
-    hat+(ninja?P('M25 74Q62 81 97 74Q89 97 61 96Q32 95 25 74Z',h):'')+'</svg>';
+  const angle=t===10||jp&&(t===3||t===4)?34:t<=2||t===7?-13:0;
+  return '<svg viewBox="0 0 60 80" class="crew-item" shape-rendering="crispEdges"><g stroke="#23152d" transform="translate('+x+' '+y+') rotate('+angle+')">'+art+'</g></svg>';
+}
+function hero(s,i){
+  const [coat,cap,tool]=s.gear.slice(i*3,i*3+3).map(model.top);
+  const frame=t=>t===4?frames[s.lang][t][i]:frames[s.lang][t];
+  const body=frame(coat),head=frame(cap);
+  const resting=!s.party&&s.total?' resting':'';
+  return '<span class="crew crew-'+i+resting+'" aria-hidden="true" style="--foot:'+((320-soles[body])*100/640)+'%">'+
+    layer(head,true)+layer(body,false)+item(tool,s.lang==='ja',body)+'</span>';
 }
 const badges={
  ja:['🌊','🌾','⛩️','🏯','🏮','🚂','🚗','📺','🗼','🚄'],
