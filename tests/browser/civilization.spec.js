@@ -54,3 +54,27 @@ test('mobile study home opens original controls and keeps the two ledgers separa
   const keys=await page.evaluate(()=>Object.keys(JSON.parse(localStorage.srs_settings_v1)).filter(k=>k.startsWith('civ1:')));
   expect(keys.length).toBe(2);
 });
+
+test('mobile navigation keeps the era header and bottom tabs across both languages',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/*.workers.dev/**',route=>route.abort());
+  await page.goto('/');
+  await page.locator('#memory-sync-local').click();
+  await expect(page.locator('#launchMain')).toBeInViewport();
+  for(const lang of ['English','Japanese']){
+    if(lang==='Japanese')await page.locator('#studyJapanese').click();
+    const tabs=lang==='English'?['AllCards','AllWords','Add','Settings']:['AllWords','Add','Settings'];
+    for(const tab of tabs){
+      const button=page.locator('#tab'+tab);
+      await button.click();
+      await expect(page.locator('#townBanner strong')).toHaveText((await button.textContent()).trim());
+      await expect(page.locator('#townBanner')).toBeInViewport();
+      await expect(page.locator('.main-tabs')).toHaveCSS('position','fixed');
+      await expect(page.locator('#tabQuiz')).toBeInViewport();
+      await expect(page.locator('#backToTown')).toBeHidden();
+    }
+    await page.locator('#tabQuiz').click();
+    await expect(page.locator('#townBanner')).toBeHidden();
+    await expect(page.locator('#launchMain')).toBeInViewport();
+  }
+});
