@@ -218,6 +218,12 @@ test('backup includes the word journal and legacy restore retains disjoint word 
     await expect(receiver.locator('#startWordBtn')).toBeVisible();
     const after=await stored(receiver);
     expect(after.settings['wordQuiz.v1:definition:'+own.id]).toBeTruthy();
+    // Upgrading a legacy profile, restoring and restarting must preserve both
+    // the learner's old manual count and exactly one credited word answer.
+    expect(after.settings.manualCorrectTotal).toBe(5);
+    const scores=Object.entries(after.settings).filter(([name])=>name.startsWith('civ1:en:'));
+    expect(scores.reduce((sum,[,n])=>sum+n,0)).toBe(1);
+    expect(scores.some(([,n])=>n===0)).toBe(true);
     expect(attempts(after).map(record=>record.verdict)).toEqual(['correct']);
     expect(after.settings.manualCorrectTotal).toBe(5);
     const {records,preferences}=require('../../word-quiz');

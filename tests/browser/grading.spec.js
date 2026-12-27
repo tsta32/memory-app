@@ -219,7 +219,7 @@ test('smart apostrophe contraction equivalence is identical in first test and bo
     await retest.page.locator('#nextBtn').click();
     await expect(retest.page.locator('#doneScreen')).toBeVisible();
     const afterRetest = await retest.page.evaluate(() => ({ cards: localStorage.getItem('srs_cards_v2'), errors: localStorage.getItem('srs_error_history_v1'), settings: localStorage.getItem('srs_settings_v1') }));
-    expect(afterRetest).toEqual(beforeRetest);
+    expect(afterRetest).toEqual({ ...beforeRetest, settings: withStudyCredit(beforeRetest.settings,2) });
     await assertHealthyBrowser(retest);
   } finally { await retest.context.close(); }
 });
@@ -430,7 +430,7 @@ test('two-stage retest repeats misses, returns to stage one after a stage-two er
     await app.page.locator('#nextBtn').click();
     await app.page.locator('#doneScreen').waitFor({ state: 'visible' });
     const afterRetest = await app.page.evaluate(() => ({ cards: localStorage.getItem('srs_cards_v2'), errors: localStorage.getItem('srs_error_history_v1'), settings: localStorage.getItem('srs_settings_v1') }));
-    expect(afterRetest).toEqual(beforeRetest);
+    expect(afterRetest).toEqual({ ...beforeRetest, settings: withStudyCredit(beforeRetest.settings,5) });
     await assertHealthyBrowser(app);
   } finally { await app.context.close(); }
 });
@@ -475,7 +475,7 @@ test('retest skip advances stage one, removes stage two once and finishes after 
     await app.page.locator('#doneScreen').waitFor({ state: 'visible' });
     await expect(app.page.locator('#doneSummary')).toContainText('오답 재출제 완료');
     const afterRetest = await app.page.evaluate(() => ({ cards: localStorage.getItem('srs_cards_v2'), errors: localStorage.getItem('srs_error_history_v1'), settings: localStorage.getItem('srs_settings_v1') }));
-    expect(afterRetest).toEqual(beforeRetest);
+    expect(afterRetest).toEqual({ ...beforeRetest, settings: withStudyCredit(beforeRetest.settings,2) });
     await expect(app.page.locator('#manualCorrectCount')).toHaveText(manualCount);
     await assertHealthyBrowser(app);
   } finally { await app.context.close(); }
@@ -756,7 +756,9 @@ for (const stage of [1, 2]) {
       await skipRetestCompletely(page,activation);
       await expect(page.locator('#doneScreen')).toBeVisible();
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('memory_study_session_v1')).status)).toBe('ended');
-      expect(await page.evaluate(() => ['srs_cards_v2','srs_error_history_v1','srs_settings_v1'].map(k => localStorage.getItem(k)))).toEqual(original);
+      // Stage two requires exactly one graded correct answer. Skips earn nothing.
+      const expected = [original[0],original[1],withStudyCredit(original[2],stage===2?1:0)];
+      expect(await page.evaluate(() => ['srs_cards_v2','srs_error_history_v1','srs_settings_v1'].map(k => localStorage.getItem(k)))).toEqual(expected);
       await page.reload();await page.locator('#memory-sync-local').click();await expect(page.locator('#setupScreen')).toBeVisible();await expect(page.locator('#quizScreen')).toBeHidden();
       await assertHealthyBrowser(app);
     } finally { await app.context.close(); }
@@ -835,4 +837,14 @@ for(const manual of [false,true]){
       await assertHealthyBrowser(app);
     }finally{await app.context.close();}
   });
+}
+
+// The one expected counter delta is asserted exactly. The existing cards,
+// error history and every other serialized settings field must stay identical.
+function withStudyCredit(raw, increment) {
+  const settings = JSON.parse(raw);
+  const counters = Object.keys(settings).filter(key=>key.startsWith('civ1:en:'));
+  expect(counters).toHaveLength(1);
+  settings[counters[0]] += increment;
+  return JSON.stringify(settings);
 }

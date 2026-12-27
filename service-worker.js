@@ -1,10 +1,10 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v147';
+var CACHE_NAME = 'srs-app-v149';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=113',
+  './app.js?v=114',
   './voice-answer.js?v=13',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
@@ -12,18 +12,23 @@ var ASSETS = [
   './chatgpt-refresh-config.js?v=89',
   './sync-retry.js?v=1',
   './sync-delta.js?v=3',
-  './sync-merge.js?v=4',
+  './sync-merge.js?v=5',
   './word-quiz.js?v=19',
-  './word-quiz-ui.js?v=31',
-  './sync-bootstrap.js?v=122',
+  './word-quiz-ui.js?v=32',
+  './sync-bootstrap.js?v=123',
   './storage-capacity.js?v=1',
   './error-library.js?v=2',
   './card-overrides.js?v=94',
   './sentence-library.js?v=86',
   './sentence-proposal.js?v=1',
   './manifest.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png'
+  './civilization.js?v=1',
+  './memory-home.js?v=1',
+  './memory-home.css?v=1',
+  './coast.webp', './eras.webp',
+  './icons/memory-192-safe.png', './icons/memory-512-safe.png',
+  './icons/memory-192.png',
+  './icons/memory-512.png'
 ];
 
 self.addEventListener('install', function(event) {

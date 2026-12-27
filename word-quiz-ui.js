@@ -864,6 +864,7 @@ function mount(hooks){
     }catch(error){if(epoch===token){voice?.reset();announce(message(error));}return;}
     finally{if(epoch===token)checking=false;}
     current.saved=true;
+    hooks.recordCivilization?.(japanese?'ja':'en',true);
     if(!freeReview&&verdict==='wrong'){
       wrongCounts.set(active.prompt.id,(wrongCounts.get(active.prompt.id)||0)+1);
       get('wordQuizQuestions').lastElementChild.replaceWith(wrongBadge(wrongCounts.get(active.prompt.id)));
