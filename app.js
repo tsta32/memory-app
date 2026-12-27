@@ -457,9 +457,23 @@ function buildSettingsObject(raw){
   saved.grammarOptions=normalizeGrammarOptions(settings.grammarOptions);
   return saved;
 }
+function recordCivilization(lang,answered){
+  if(!window.MemoryCivilization||studyRestoring)return;
+  try{
+    const raw=studyWrites?.[SETTINGS_KEY]?.after??localStorage.getItem(SETTINGS_KEY);
+    const data=JSON.parse(raw||'{}');
+    if(!data||Array.isArray(data)||typeof data!=='object')return;
+    const key='civ1:'+lang+':'+window.MemoryCivilization.day()+':'+getEditDevice();
+    if(!answered&&Object.hasOwn(data,key))return;
+    const prior=data[key]??0;
+    if(!Number.isSafeInteger(prior)||prior<0)return;
+    data[key]=prior+(answered?1:0);
+    if(studyWriteData(SETTINGS_KEY,JSON.stringify(data)))window.MemoryHome?.invalidate();
+  }catch(error){window.memoryReportStorageFailure?.(error);}
+}
 function saveSettings(){
   try{
-    var saved=buildSettingsObject(localStorage.getItem(SETTINGS_KEY));if(!saved)return;
+    var saved=buildSettingsObject(studyWrites?.[SETTINGS_KEY]?.after??localStorage.getItem(SETTINGS_KEY));if(!saved)return;
     settings.grammarOptions=saved.grammarOptions;
     studyWriteData(SETTINGS_KEY,JSON.stringify(saved));
   }catch(e){}
@@ -470,6 +484,7 @@ function mergeRestoredSettings(backupRaw,currentRaw){
   try{current=currentRaw?JSON.parse(currentRaw):{};if(!current||typeof current!=='object'||Array.isArray(current))current={};}catch(e){return currentRaw;}
   window.MemorySyncMerge.verifyWordJournal(current,backup);
   var merged=Object.assign({},current,backup);
+  window.MemorySyncMerge.mergeCivilization?.(merged,current,backup);
   merged.grammarOptions=normalizeGrammarOptions(Object.assign({},current.grammarOptions||{},backup.grammarOptions||{}));
   return JSON.stringify(merged);
 }
@@ -2527,6 +2542,7 @@ function bizSubmitItem(timeUp){
     $('bizStepInfo').innerHTML=resultHtml;
 
     // 문제 하나를 기록하고 다음 문제를 계속 출제한다. 완료는 사용자가 누른다.
+    if(answer&&typeof res.pass==='boolean'&&res.feedback!=='평가 오류')recordCivilization('en',true);
     bizAllResults.push(res);
     if($('bizEndModal').classList.contains('show'))$('bizEndConfirmText').textContent='채점된 '+bizAllResults.length+'문제의 결과만 저장하고 테스트를 종료할까요? 제출하지 않은 답변은 저장되지 않습니다.';
     var nb=document.createElement('button');nb.type='button';
@@ -2602,6 +2618,7 @@ on('bizNextBtn','click',function(){bizAllResults=[];bizStepResults=[];bizFinaliz
 
 function finalizeCorrect(manual,voice){
   if(!current||answerSettled)return;
+  recordCivilization('en',true);
   answerSettled=true;
   updateQuizInspection();
   advanceInputLockUntil=Date.now()+300;
@@ -2690,6 +2707,7 @@ function captureWrongAttempt(card, decision){
 }
 function confirmWrongAnswer(){
   if(!current||!pendingDiff||answerSettled)return;
+  recordCivilization('en',true);
   answerSettled=true;
   advanceInputLockUntil=Date.now()+300;
   var analysisCaptured=captureWrongAttempt(current,pendingDiff);
@@ -2777,6 +2795,7 @@ var voiceAnswer=window.MemoryVoiceAnswer?.mount({
 });
 if(document.documentElement.dataset.wordQuiz==='enabled'&&window.MemoryWordQuizUI){
   window.MemoryWordQuizUI.mount({
+    recordCivilization:recordCivilization,
     translation:function(source){
       var pair=translationFor(source);
       return pair?{natural:pair.natural,literal:pair.literal,visible:showLiteral}:null;
@@ -3796,4 +3815,5 @@ if(window.BusinessContexts&&window.BusinessContexts.fillMissing(cards,chapters))
 renderChapterSelector();renderBizChapterSelector();refreshAddSelects();renderAcFilter();
 refreshSetupInfo();renderAllCards();
 restoreStudySession(recoveredStudy);
+window.MemoryHome?.mount(recordCivilization);
 })();

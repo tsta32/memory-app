@@ -8,6 +8,15 @@ function verifyWordJournal(left,right){
   }
   words.validateJournals({...left,...right});
 }
+// Daily counters are independent per device. Replaying an old backup or
+// receiving the same compact slot twice cannot increase a counter.
+function mergeCivilization(out,left,right){
+  for(const key of new Set([...Object.keys(left),...Object.keys(right)])){
+    if(!key.startsWith('civ1:'))continue;
+    const counts=[left[key],right[key]].filter(n=>Number.isSafeInteger(n)&&n>=0);
+    if(counts.length)out[key]=Math.max(...counts);
+  }
+}
 function create(DATA_KEYS,CardOverrides,templates=[],isDefault){
 function mergeSettings(localRaw,remoteRaw,preferLocal){
   var defaults={tense:true,number:true,modal:true,article:true,preposition:true},local={},remote={};
@@ -17,6 +26,7 @@ function mergeSettings(localRaw,remoteRaw,preferLocal){
   if(!remote||typeof remote!=='object'||Array.isArray(remote))remote={};
   verifyWordJournal(local,remote);
   var merged=preferLocal?Object.assign({},remote,local):Object.assign({},local,remote);
+  mergeCivilization(merged,local,remote);
   var opts=preferLocal?Object.assign({},defaults,remote.grammarOptions||{},local.grammarOptions||{}):Object.assign({},defaults,local.grammarOptions||{},remote.grammarOptions||{});
   Object.keys(defaults).forEach(function(k){if(typeof opts[k]!=='boolean')opts[k]=true;});
   merged.grammarOptions=opts;
@@ -136,6 +146,6 @@ function compactSnapshots(slots){
 }
 return {mergeSnapshots:mergeSnapshots,compactSnapshots:compactSnapshots};
 }
-if(typeof module==='object'&&module.exports)module.exports={create:create,verifyWordJournal:verifyWordJournal};
-else root.MemorySyncMerge={create:create,verifyWordJournal:verifyWordJournal};
+if(typeof module==='object'&&module.exports)module.exports={create:create,mergeCivilization:mergeCivilization,verifyWordJournal:verifyWordJournal};
+else root.MemorySyncMerge={create:create,mergeCivilization:mergeCivilization,verifyWordJournal:verifyWordJournal};
 })(typeof window==='undefined'?globalThis:window);
