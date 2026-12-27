@@ -1,6 +1,6 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v148';
+var CACHE_NAME = 'srs-app-v149';
 
 var ASSETS = [
   './index.html',
