@@ -295,6 +295,16 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       expect((await state(phone)).cards[0]).toMatchObject({
         en:'The approved browser proposal.',ko:'크롬북 번역',ngCount:1,stage:2,dueAt:123
       });
+      // Wait for the simulated day's automatic visit write before publishing.
+      // Otherwise the foreground pull can receive a new snapshot during the
+      // proposal check and correctly postpone the batch until its next poll.
+      await expect.poll(()=>phone.evaluate(()=>{
+        const key='civ1:en:'+window.MemoryCivilization.day()+':'+localStorage.getItem('memory_edit_device_v1');
+        return {
+          visit:JSON.parse(localStorage.getItem('srs_settings_v1')||'{}')[key],
+          pending:JSON.parse(localStorage.getItem('memory_sync_dirty_v1')||'[]')
+        };
+      })).toEqual({visit:0,pending:[]});
       const source={id:'id:number:23',en:'The approved browser proposal.',ko:'크롬북 번역'};
       const start=source.en.indexOf('browser');
       const target=await wordQuiz.define(source,{en:[start,start+7],ko:[0,3]});
