@@ -79,42 +79,53 @@ test('mobile navigation keeps the era header and bottom tabs across both languag
   }
 });
 
-test('Ink portraits load at native resolution and fit solo and mixed parties',async({page})=>{
-  await page.setViewportSize({width:390,height:844});
+test('seven day muster counts attempts per active formation and ages out',()=>{
+  for(const [n,strength] of [[0,0],[1,2],[49,2],[50,4],[100,6],[200,8],[350,10]]){
+    expect(game.replay({[id(today-7)]:400,[id(today-6)]:n,[id(today)]:0},'ja',today).strength).toBe(strength);
+  }
+});
+test('era assets, troops, mixed equipment and tab skins fit mobile screens',async({page})=>{
   await page.route('**/*.workers.dev/**',route=>route.abort());
+  await page.setViewportSize({width:390,height:844});
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
-  const crew=page.locator('#village .crew');
-  await expect(crew).toHaveCount(1);
-  await expect(crew).toBeInViewport({ratio:1});
-  expect((await crew.boundingBox()).height).toBeGreaterThan(345);
-  await page.evaluate(()=>{
-    const replay=MemoryCivilization.replay;
-    MemoryCivilization.replay=(...args)=>({...replay(...args),party:3,
-      gear:[[4],[4],[4],[2],[3],[2],[10],[8],[7]]});
-    MemoryHome.invalidate();
-  });
-  await expect(crew).toHaveCount(3);
-  await expect(page.locator('.crew-item')).toHaveCount(3);
-  for(const width of [320,430]){
-    await page.setViewportSize({width,height:740});
-    for(let i=0;i<3;i++)await expect(crew.nth(i)).toBeInViewport({ratio:.99});
-    await expect(page.locator('#launchMain')).toBeInViewport();
-  }
-  await crew.nth(1).click({position:{x:28,y:120}});
-  await expect(crew.nth(1)).toHaveClass(/place-0/);
-  await page.locator('#townName').click();
-  await page.locator('#townDetails [data-lead="0"]').click();
-  await expect(crew.first()).toHaveClass(/place-0/);
-  const readSheets=()=>page.locator('.crew-part').evaluateAll(async nodes=>{
-    const urls=new Set(nodes.map(node=>getComputedStyle(node).backgroundImage.slice(5,-2)));
-    return Promise.all([...urls].map(async url=>{
-      const img=new Image();img.src=url;await img.decode();
+  await expect(page.locator('#launchMain')).toBeInViewport();
+  await expect(page.locator('.unit')).toHaveCount(0);
+  const sizes=await page.evaluate(async()=>{
+    const urls=['troops','support',...Array.from({length:5},(_,i)=>'field-'+i),...Array.from({length:4},(_,i)=>'regalia-'+i)];
+    return Promise.all(urls.map(async name=>{
+      const img=new Image();img.src=name+'.webp';await img.decode();
       return [img.naturalWidth,img.naturalHeight];
     }));
   });
-  expect(await readSheets()).toEqual(Array(3).fill([1440,1536]));
+  expect(sizes).toEqual([...Array(2).fill([1120,896]),...Array(5).fill([1400,1400]),...Array(4).fill([960,720])]);
+  await page.evaluate(()=>{
+    const replay=MemoryCivilization.replay;
+    MemoryCivilization.replay=(...args)=>{
+      const s=replay(...args),level=s.lang==='ja'?4:8;
+      return {...s,level,name:MemoryCivilization.country[s.lang][level-1],party:3,strength:10,
+        gear:[[4],[4],[4],[2],[3],[],[8],[8],[7]]};
+    };
+    MemoryHome.invalidate();
+  });
+  const troops=page.locator('.trooper');
+  await expect(troops).toHaveCount(30);
+  await expect(page.locator('.support')).toHaveCount(2);
+  await expect(page.locator('.support').last()).toHaveAttribute('data-tier','7');
+  for(const width of [320,430]){
+    await page.setViewportSize({width,height:740});
+    await expect(page.locator('#launchMain')).toBeInViewport();
+    await expect(troops.first()).toBeInViewport({ratio:.98});
+    await expect(troops.last()).toBeInViewport({ratio:.98});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await expect(page.locator('#setupScreen')).toHaveAttribute('data-period','steel');
   await page.locator('#studyJapanese').click();
-  await expect(crew.first().locator('.crew-part').first()).toHaveAttribute('data-frame','1');
-  expect(await readSheets()).toEqual(Array(3).fill([1440,1536]));
+  await expect(page.locator('#setupScreen')).toHaveAttribute('data-period','crest');
+  await page.locator('#village').click();
+  await expect(page.locator('#townDetails')).toContainText('병력 30명');
+  await page.locator('#townDetails button').click();
+  await page.locator('#tabSettings').click();
+  await expect(page.locator('#townBanner')).toContainText('성하마을');
+  await expect(page.locator('#tabSettings')).toBeInViewport();
 });
