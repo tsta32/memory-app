@@ -315,6 +315,10 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await expect.poll(()=>savedRange(chromebook),{timeout:15000}).toEqual(target);
       await expect.poll(()=>chromebook.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],secondTarget.id)
         .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;}),{timeout:15000}).toEqual(secondTarget);
+      // A reload with pending device writes deliberately boots from local data.
+      // Check the clean-start pull only after the previous session has settled.
+      await expect.poll(()=>phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_dirty_v1')||'[]').length)).toBe(0);
+      await phone.bringToFront();
       await phone.reload();
       await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
       await expect.poll(()=>savedRange(phone)).toEqual(target);
