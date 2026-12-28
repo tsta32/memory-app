@@ -471,9 +471,10 @@ function recordCivilization(lang,answered){
     if(studyWriteData(SETTINGS_KEY,JSON.stringify(data)))window.MemoryHome?.invalidate();
   }catch(error){window.memoryReportStorageFailure?.(error);}
 }
-function saveSettings(){
+function saveSettings(changed){
   try{
     var saved=buildSettingsObject(studyWrites?.[SETTINGS_KEY]?.after??localStorage.getItem(SETTINGS_KEY));if(!saved)return;
+    if(changed)Object.assign(saved,changed);
     settings.grammarOptions=saved.grammarOptions;
     studyWriteData(SETTINGS_KEY,JSON.stringify(saved));
   }catch(e){}
@@ -646,6 +647,50 @@ function refreshUrgency(){
   $('dueSoonCount').textContent=cards.filter(function(c){return c.dueAt>t&&c.dueAt<=t+ONE_DAY;}).length;
 }
 
+function saveQuizChapters(){
+  saveSettings({selectedChapterIds:Object.keys(selectedChapterIds).map(Number)});
+}
+// Restore only known setup controls. Do not replay change handlers on startup:
+// they write settings and may initiate a sync before other controls are ready.
+function restoreQuizPreferences(){
+  var saved;
+  try{saved=readTranslationSettings();}catch(e){return;}
+  var fields=['enStudyMode','customCountInput','quizPriorityMode','quizPromptMode','wordQuizGroup',
+    'bmFilterCheck','ngFilterCheck','ngFilterCount','jpStudyMode','japaneseRegister',
+    'japaneseSituation','japanesePriority','japaneseOrder','japaneseCount',
+    'jpLiteralStart','jpFavorite','jpRetry','jpRetryCount'];
+  fields.forEach(function(id){
+    var field=$(id),value=saved[id];
+    if(field.type==='checkbox'){
+      if(typeof value==='boolean')field.checked=value;
+    }else if(field.type==='number'){
+      if(Number.isSafeInteger(value)&&value>=Number(field.min)&&(!field.max||value<=Number(field.max)))field.value=value;
+    }else if(Array.from(field.options).some(function(opt){return opt.value===value;})){
+      field.value=value;
+    }
+    field.addEventListener(field.type==='number'?'input':'change',function(){
+      if(field.type==='number'&&(!field.validity.valid||!Number.isSafeInteger(field.valueAsNumber)))return;
+      saveSettings({[id]:field.type==='checkbox'?field.checked:field.type==='number'?field.valueAsNumber:field.value});
+    });
+  });
+  [['enOptionsOpen',$('englishQuizHome').querySelector('.study-options')],
+   ['jpOptionsOpen',$('japaneseQuizHome').querySelector('.study-options')],
+   ['bizOptionsOpen',$('bizChapterSelectList').closest('details')]].forEach(function(pair){
+    var key=pair[0],panel=pair[1],open=saved[key]===true;
+    panel.open=open;
+    panel.addEventListener('toggle',function(){
+      if(open!==panel.open){open=panel.open;saveSettings({[key]:open});}
+    });
+  });
+  if(Array.isArray(saved.selectedChapterIds)){
+    chapters.forEach(function(ch){if(saved.selectedChapterIds.includes(ch.id))selectedChapterIds[ch.id]=true;});
+  }
+  quizBmOnly=$('bmFilterCheck').checked;
+  readQuizCount();
+  if($('enStudyMode').value==='free')$('quizPriorityMode').options[0].textContent='자동 · 전체 등급';
+  if($('jpStudyMode').value==='free')$('japanesePriority').options[0].textContent='자동 · 전체 등급';
+}
+
 /* ---------- chapter selector (quiz pane) ---------- */
 function renderChapterSelector(){
   var el=$('chapterSelectList');el.innerHTML='';
@@ -660,7 +705,7 @@ function renderChapterSelector(){
   var allSel=Object.keys(selectedChapterIds).length===0;
   var allRow=document.createElement('label');allRow.className='chapter-select-row';
   var allCb=document.createElement('input');allCb.type='checkbox';allCb.checked=allSel;
-  allCb.addEventListener('change',function(){selectedChapterIds={};renderChapterSelector();refreshSetupInfo();});
+  allCb.addEventListener('change',function(){selectedChapterIds={};saveQuizChapters();renderChapterSelector();refreshSetupInfo();});
   allRow.appendChild(allCb);
 
 var allName=document.createElement('span');
@@ -677,7 +722,7 @@ allRow.appendChild(allCount);
   chapters.forEach(function(ch){
     var row=document.createElement('label');row.className='chapter-select-row';
     var cb=document.createElement('input');cb.type='checkbox';cb.checked=!!selectedChapterIds[ch.id];
-    cb.addEventListener('change',function(){if(cb.checked)selectedChapterIds[ch.id]=true;else delete selectedChapterIds[ch.id];renderChapterSelector();refreshSetupInfo();});
+    cb.addEventListener('change',function(){if(cb.checked)selectedChapterIds[ch.id]=true;else delete selectedChapterIds[ch.id];saveQuizChapters();renderChapterSelector();refreshSetupInfo();});
     row.appendChild(cb);
 
 var name=document.createElement('span');
@@ -1768,6 +1813,7 @@ function deleteChapter(ch){
   cards.forEach(function(c){if(c.chapterId===ch.id)c.chapterId=null;});
   saveChapters();saveCards();
   if(acChapterFilter===ch.id)acChapterFilter=null;delete selectedChapterIds[ch.id];
+  delete bizChapterIds[ch.id];saveQuizChapters();
   renderChapterManager();renderChapterSelector();refreshAddSelects();renderAcFilter();renderAllCards();refreshSetupInfo();
 }
 
@@ -2375,7 +2421,7 @@ function renderBizChapterSelector(){
     var cb=document.createElement('input');cb.type='checkbox';cb.checked=!!bizChapterIds[ch.id];
     cb.addEventListener('change',function(){if(cb.checked)bizChapterIds[ch.id]=true;else delete bizChapterIds[ch.id];saveSettings();renderBizChapterSelector();});
     var count=cards.filter(function(c){return c.chapterId===ch.id&&c.en&&c.ko;}).length;
-    row.appendChild(cb);row.innerHTML+='<span class="ch-name">'+esc(ch.name)+'</span><span class="ch-count">참고 문장 '+count+'개</span>';
+    row.appendChild(cb);row.insertAdjacentHTML('beforeend','<span class="ch-name">'+esc(ch.name)+'</span><span class="ch-count">참고 문장 '+count+'개</span>');
     list.appendChild(row);
   });
   hint.textContent='선택한 챕터의 문장과 다양한 실무 템플릿을 함께 참고합니다.';
@@ -3812,6 +3858,7 @@ if(window.BusinessContexts&&window.BusinessContexts.fillMissing(cards,chapters))
   // 출제순서
   $('englishOrder').value=quizOrder;
 })();
+restoreQuizPreferences();
 renderChapterSelector();renderBizChapterSelector();refreshAddSelects();renderAcFilter();
 refreshSetupInfo();renderAllCards();
 restoreStudySession(recoveredStudy);
