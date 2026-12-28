@@ -16,10 +16,28 @@ const frames={
   ja:[0,6,7,8,[1,2,8],9,10,11,18,19,20],
   en:[3,12,13,14,[4,23,12],15,16,17,5,21,22]
 };
-function layer(id){
-  return '<span class="crew-part" data-frame="'+id+'" style="background-image:url(ink-'+Math.floor(id/6)+'.webp);background-position:'+id%3*50+'% '+(id%6>=3?100:0)+'%"></span>';
+// Cuts are measured in the source cell. Keep the hand tipping the hat and
+// the blade on the shoulder with the pose when swapping headwear.
+function seam(id,head){
+  const lines={
+    0:[[103,245],[130,197],[202,154],[226,151],[258,152],[282,125]],
+    1:[[62,238],[90,201],[163,168],[202,151],[226,151],[258,141],[282,132],[317,122]],
+    4:[[157,104],[190,129],[216,145],[247,148],[277,143],[297,117],[315,100],[302,74],[306,56]],
+    6:[[110,225],[160,163],[210,155],[257,152],[296,143],[358,134]],
+    7:[[129,197],[170,163],[209,151],[262,150],[288,134]],
+    8:[[121,198],[147,156],[191,141],[205,141],[257,152],[306,151]],
+    12:[[72,128],[155,127],[204,143],[258,149],[286,132]]
+  };
+  const path=lines[id]||[[139,101],[182,127],[208,142],[226,148],[260,148],[289,132]];
+  const top=head?0:100,edge=x=>head?x+1:x;
+  const points=[[0,path[0][1]],...path,[480,path.at(-1)[1]]];
+  return 'polygon(0 '+top+'%,'+points.map(([x,y])=>x/4.8+'% '+edge(y)/7.68+'%').join(',')+',100% '+top+'%)';
 }
-const grips=[[118,379],[135,362],[125,381],[159,387],[121,394],[165,336],
+function layer(id,head,mixed){
+  const clip=mixed?';clip-path:'+seam(id,head):'';
+  return '<span class="crew-part" data-frame="'+id+'" style="background-image:url(ink-'+Math.floor(id/6)+'.webp);background-position:'+id%3*50+'% '+(id%6>=3?100:0)+'%'+clip+'"></span>';
+}
+const grips=[[118,379],[135,362],[125,381],[159,387],[119,408],[165,336],
   [156,401],[143,394],[142,390],[153,381],[163,380],[135,385],
   [160,410],[168,401],[162,398],[163,403],[159,405],[167,408],
   [169,391],[173,391],[170,390],[178,404],[177,406],[163,402]];
@@ -28,6 +46,10 @@ function item(t,jp,body){
   const [x,y]=grips[body];
   const sword=jp&&(t===3||t===4)||t===10;
   let art;
+  if(body===1&&t===4){
+    // The ronin carries the scabbard on his shoulder. Add a braided tassel.
+    return '<svg class="crew-item" viewBox="0 0 480 768"><path d="M403 137Q434 178 412 211" fill="none" stroke="#26131b" stroke-width="5"/><path fill="#b91418" stroke="#26131b" stroke-width="3" d="M412 194L400 236L419 231Z"/><circle cx="404" cy="138" r="7" fill="#e8b951"/></svg>';
+  }
   if(sword){
     art='<path fill="'+(t===10?'#63ddea':'#d8e1e5')+'" d="M-8 12H9Q8 169 -26 232Q-10 137 -8 12Z"/><path fill="none" stroke="#fff" stroke-width="3" d="M-2 22Q-2 135 -21 214"/><path fill="#332036" d="M-7 -52H7V11H-7Z"/><path fill="#dfa549" d="M-25 6Q0 -2 25 6V14H-25ZM-9 -56H9V-48H-9Z"/>';
   }else if(t<3){
@@ -35,13 +57,13 @@ function item(t,jp,body){
       (jp&&t===1?'<path fill="none" stroke="#392421" stroke-width="3" d="M0 -156L-45 49q0 24 -9 0"/>':
       '<path fill="#9ba7b0" d="M-55 -155H17V-136Q-25 -142 -41 -104L-66 -110Z"/><path fill="#ece2cd" d="M-55 -155L-66 -110L-57 -108L-47 -155Z"/>');
   }else if(t<5){
-    art='<path fill="#844728" d="M-19 -12H3L14 30H-5Z"/><path fill="#777883" d="M-93 -28H9V-3H-38V-13H-93Z"/><path fill="#d8a95a" d="M-41 -30H-17V-2H-41Z"/><path d="M-86 -21H-43"/>';
+    art='<path fill="#844728" d="M-12 -8L9 -5Q19 22 5 28L-5 23Z"/><path fill="#777883" d="M-94 -15H-90V-20H-84V-15H-36L-32 -21H-12L-4 -16H6V-2H-39V-6H-94Z"/><path fill="#d8a95a" d="M-37 -16H-18V-3H-37Z"/><path d="M-86 -11H-43M-26 -14V-6M-24 0Q-21 19 -9 9"/>';
   }else if(t===7||jp&&t===8){
     art='<path fill="#a0bbd5" d="M-9 75V-51Q-49 -75 -13 -102V-76H13V-102Q49 -75 9 -51V75Z"/><path stroke="#eae0cf" d="M-2 -46V66"/>';
   }else{
     art='<path fill="none" stroke-width="10" d="M-23 30V4H21V30"/><rect x="-68" y="24" width="136" height="99" rx="7" fill="'+(t===9?'#344262':'#81442b')+'"/><path fill="#ae6940" d="M-68 28H68V56L0 68L-68 56Z"/><path fill="#ffd578" d="M-10 55H10V76H-10Z"/><path d="M-54 33V118M54 33V118"/>';
   }
-  return '<svg viewBox="0 0 480 768" class="crew-item"><g stroke="#1d131a" stroke-width="4" stroke-linejoin="round" transform="translate('+x+' '+y+') rotate('+(sword?22:t<=2||t===7?-12:0)+')">'+art+'</g></svg>';
+  return '<svg viewBox="0 0 480 768" class="crew-item"><g stroke="#1d131a" stroke-width="4" stroke-linejoin="round" transform="translate('+x+' '+y+') rotate('+(sword?22:t<=2||t===7?-12:t===3||t===4?-54:0)+')">'+art+'</g></svg>';
 }
 function hero(s,i,position){
   const [coat,cap,tool]=s.gear.slice(i*3,i*3+3).map(model.top);
@@ -49,7 +71,7 @@ function hero(s,i,position){
   const body=frame(coat),head=frame(cap);
   const resting=!s.party&&s.total?' resting':'';
   return '<span class="crew crew-'+i+' place-'+position+resting+(head===body?'':' mixed')+'" data-person="'+i+'" aria-hidden="true">'+
-    layer(head)+layer(body)+item(tool,s.lang==='ja',body)+'</span>';
+    layer(head,true,head!==body)+layer(body,false,head!==body)+item(tool,s.lang==='ja',body)+'</span>';
 }
 const symbols={
   tabQuiz:'M12 6Q7 2 2 4V19Q7 17 12 21Q17 17 22 19V4Q17 2 12 6V21',
