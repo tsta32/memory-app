@@ -10,8 +10,8 @@ const top=stack=>stack[stack.length-1]||0;
 const fee=s=>s.gear.reduce((n,stack)=>n+rents[top(stack)],0);
 const count=(s,tier)=>s.gear.filter(stack=>stack.includes(tier)).length;
 const country={
-  ja:['어촌','농촌 마을','무사 시대','성하 마을','에도 상업도시','메이지 철도','자동차 산업','전자상가','도쿄','미래도시'],
-  en:['개척지','목장 마을','독립 시대','서부 개척','대륙 철도','산업 도시','디트로이트','뉴욕 금융가','실리콘밸리','우주 개척']
+  ja:['야요이 어촌','고대 도성','가마쿠라','성하마을','화승총 시대','메이지 철도','항구 도시','기갑 시대','고도 성장기','현대 도쿄'],
+  en:['개척지','식민지 마을','독립 시대','서부 개척','남북전쟁','산업 도시','기계화 시대','기갑 시대','냉전 시대','현대 뉴욕']
 };
 function collect(data,lang,today){
   const days=new Map(), prefix='civ1:'+lang+':';
@@ -36,7 +36,7 @@ function settle(s){
   if(due)s.log.push('임대료 −'+value(due));
   while(s.level>1&&!count(s,s.level)&&!count(s,s.level-1))s.level--;
 }
-const slots=['의상','모자','소지품'];
+const slots=['군복','개인화기','지원장비'];
 function shop(s,d){
   const tier=s.level;
   for(let who=0;who<s.party;who++){
@@ -76,6 +76,9 @@ function replay(data,lang,today=day()){
     s.cash+=s.income;
     s.total+=s.answers;
   }
+  s.week=0;
+  for(let i=0;i<7;i++)s.week+=days.get(today-i)||0;
+  s.strength=[1,50,100,200,350].filter(n=>s.week>=n).length*2;
   s.name=country[lang][s.level-1];
   s.fee=fee(s);s.progress=count(s,s.level);
   return s;
