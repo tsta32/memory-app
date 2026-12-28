@@ -36,6 +36,46 @@ function mount(hooks){
   }
   new MutationObserver(language).observe(document.documentElement,{attributes:true,attributeFilter:['data-study-language']});
   language();
+
+  if(root.memoryReadingTransfer){
+    const connect=btn('Loop 연결 코드',()=>change('pair'));
+    const receive=btn('Loop에서 가져오기',async()=>{
+      if(busy)return;
+      dialog.close();launch.disabled=true;
+      try{
+        const result=await root.memoryReadingTransfer.receive();
+        if(!hooks.blocked()){mode='inbox';paint();dialog.showModal();notice('Loop '+result.added+'개 추가 · '+result.received+'개 묶음 확인');}
+        else root.alert('Loop '+result.added+'개를 등록 대기함에 추가했습니다.');
+      }catch(e){
+        if(!hooks.blocked()){mode='inbox';paint();dialog.showModal();notice('가져오기 실패: '+e.message);}
+        else root.alert('Loop 가져오기 실패: '+e.message);
+      }finally{launch.disabled=false;}
+    });
+    nav.insertBefore(connect,nav.lastChild);nav.insertBefore(receive,nav.lastChild);
+  }
+  function renderPair(){
+    body.append(el('p','Loop 전용 전송 코드를 발급해 Loop 관리 화면에 입력하세요. 기존 동기화 코드는 공유하지 않습니다. 새 코드를 발급하면 이전 코드는 해제됩니다.'));
+    const code=el('input');code.type='password';code.readOnly=true;code.setAttribute('aria-label','Loop 전송 코드');
+    const issue=btn('새 전송 코드 발급',async()=>{
+      if(!root.confirm('새 코드를 발급하면 이전 Loop 연결이 해제됩니다. 계속할까요?'))return;
+      issue.disabled=true;
+      try{code.value=await root.memoryReadingTransfer.pair();notice('코드를 복사해 Loop 관리 화면에 붙여넣으세요.');}
+      catch(e){notice('발급 실패: '+e.message);}
+      finally{issue.disabled=false;}
+    });
+    const copy=btn('코드 복사',async()=>{
+      if(!code.value){notice('먼저 전송 코드를 발급하세요.');return;}
+      try{await navigator.clipboard.writeText(code.value);notice('복사했습니다.');}
+      catch{code.type='text';code.select();notice('선택된 코드를 직접 복사하세요.');}
+    });
+    const revoke=btn('Loop 연결 해제',async()=>{
+      if(!root.confirm('현재 전송 코드의 권한을 해제할까요?'))return;
+      try{await root.memoryReadingTransfer.revoke();code.value='';notice('연결을 해제했습니다. 이미 받은 항목은 유지됩니다.');}
+      catch(e){notice('연결 해제 실패: '+e.message);}
+    });
+    body.append(issue,code,copy,revoke);
+  }
+
   const sourceText=card=>{
     if(!card.source)return el('p','출처: 직접 입력');
     const details=el('details');details.append(el('summary',card.origin==='loop'?'Loop 참고 원문':'참고 원문'),el('p',card.source));return details;
@@ -46,6 +86,7 @@ function mount(hooks){
   }
   function paint(){
     body.replaceChildren();
+    if(mode==='pair')return renderPair();
     if(mode==='add')return renderAdd();
     if(mode==='inbox')return renderInbox();
     if(mode==='exam')return question();
