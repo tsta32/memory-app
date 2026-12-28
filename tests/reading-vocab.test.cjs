@@ -70,3 +70,16 @@ test('concurrent same-meaning approvals preserve both records and report conflic
   assert.equal(v.cards.length,1);
   assert.equal(v.conflicts.length,1);
 });
+
+test('Loop stable import replays on either device and preserves original card IDs after deletion',async()=>{
+  const ids=makeIds(),batch={version:1,id:ids(),items:[{id:ids(),at:100,expression:'run',source:'They run a small repair shop.'},{id:ids(),at:101,expression:'shop',source:'They run a small repair shop.'}]};
+  const a=await r.importTransfer({},batch),b=await r.importTransfer({volume:20},batch);
+  assert.equal(a.added,2);assert.equal(r.records(a.settings).source.size,1);
+  verifyWordJournal(a.settings,b.settings);
+  const again=await r.importTransfer(a.settings,batch);
+  assert.equal(again.added,0);assert.deepEqual(a.settings,again.settings);
+  const removed=r.remove(a.settings,batch.items[0].id,ids,120);
+  const retry=await r.importTransfer(removed,batch);
+  assert.equal(r.view(retry.settings).pending.length,1);
+  await assert.rejects(r.importTransfer(a.settings,{...batch,items:[{...batch.items[0],expression:'small'}]}),/Conflicting reading record/);
+});
