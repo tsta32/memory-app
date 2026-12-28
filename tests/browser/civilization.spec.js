@@ -79,7 +79,7 @@ test('mobile navigation keeps the era header and bottom tabs across both languag
   }
 });
 
-test('HD portraits load at native resolution and fit solo and mixed parties',async({page})=>{
+test('Ink portraits load at native resolution and fit solo and mixed parties',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.route('**/*.workers.dev/**',route=>route.abort());
   await page.goto('/');
@@ -87,7 +87,7 @@ test('HD portraits load at native resolution and fit solo and mixed parties',asy
   const crew=page.locator('#village .crew');
   await expect(crew).toHaveCount(1);
   await expect(crew).toBeInViewport({ratio:1});
-  expect((await crew.boundingBox()).height).toBeGreaterThan(210);
+  expect((await crew.boundingBox()).height).toBeGreaterThan(345);
   await page.evaluate(()=>{
     const replay=MemoryCivilization.replay;
     MemoryCivilization.replay=(...args)=>({...replay(...args),party:3,
@@ -101,6 +101,11 @@ test('HD portraits load at native resolution and fit solo and mixed parties',asy
     for(let i=0;i<3;i++)await expect(crew.nth(i)).toBeInViewport({ratio:.99});
     await expect(page.locator('#launchMain')).toBeInViewport();
   }
+  await crew.nth(1).click({position:{x:28,y:120}});
+  await expect(crew.nth(1)).toHaveClass(/place-0/);
+  await page.locator('#townName').click();
+  await page.locator('#townDetails [data-lead="0"]').click();
+  await expect(crew.first()).toHaveClass(/place-0/);
   const readSheets=()=>page.locator('.crew-part').evaluateAll(async nodes=>{
     const urls=new Set(nodes.map(node=>getComputedStyle(node).backgroundImage.slice(5,-2)));
     return Promise.all([...urls].map(async url=>{
@@ -108,8 +113,8 @@ test('HD portraits load at native resolution and fit solo and mixed parties',asy
       return [img.naturalWidth,img.naturalHeight];
     }));
   });
-  expect(await readSheets()).toEqual(Array(3).fill([1440,1280]));
+  expect(await readSheets()).toEqual(Array(3).fill([1440,1536]));
   await page.locator('#studyJapanese').click();
-  await expect(crew.first().locator('.crew-part').first()).toHaveAttribute('data-frame','2');
-  expect(await readSheets()).toEqual(Array(3).fill([1440,1280]));
+  await expect(crew.first().locator('.crew-part').first()).toHaveAttribute('data-frame','1');
+  expect(await readSheets()).toEqual(Array(3).fill([1440,1536]));
 });

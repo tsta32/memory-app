@@ -7,65 +7,67 @@ const outfit={
   en:['개척민','사냥꾼','목장주','독립군','서부 보안관','기관사','공장장','정비사','뱅커','개발자','우주인']
 };
 function role(lang,t,i){
-  if(t===4)return (lang==='ja'?['닌자','낭인','사무라이']:['카우보이','보안관','추적자'])[i];
+  if(t===4)return (lang==='ja'?['낭인','닌자','사무라이']:['카우보이','보안관','추적자'])[i];
   return outfit[lang][t];
 }
-// Six cells per atlas. A shared neckline splits each 480x640 cell in half.
-// Each equipment slot still reads its own stack, including after a downgrade.
+// The neck is 144px from the top of each 480×768 cell. Clip both layers
+// around the face to keep trailing fabric and raised arms with the coat.
 const frames={
-  ja:[0,6,7,8,[2,8,1],9,10,11,18,19,20],
-  en:[3,12,13,14,[4,23,4],15,16,17,5,21,22]
+  ja:[0,6,7,8,[1,2,8],9,10,11,18,19,20],
+  en:[3,12,13,14,[4,23,12],15,16,17,5,21,22]
 };
-const soles=[252,250,242,271,280,271,288,291,290,319,319,317,290,290,290,290,290,290,270,270,270,318,288,316];
-function layer(id,head){
-  const row=(id%6>=3?2:0)+(head?0:1);
-  return '<span class="crew-part" data-frame="'+id+'" style="background-image:url(crew-'+Math.floor(id/6)+'.webp);background-position:'+id%3*50+'% '+row*100/3+'%"></span>';
+function layer(id){
+  return '<span class="crew-part" data-frame="'+id+'" style="background-image:url(ink-'+Math.floor(id/6)+'.webp);background-position:'+id%3*50+'% '+(id%6>=3?100:0)+'%"></span>';
 }
-// Small equipment sprites are drawn over the glove. The coordinates below
-// use a 60x80 pixel grid and are independent of screen pixel density.
+const grips=[[118,379],[135,362],[125,381],[159,387],[121,394],[165,336],
+  [156,401],[143,394],[142,390],[153,381],[163,380],[135,385],
+  [160,410],[168,401],[162,398],[163,403],[159,405],[167,408],
+  [169,391],[173,391],[170,390],[178,404],[177,406],[163,402]];
 function item(t,jp,body){
   if(!t)return '';
-  const hands=[[18,54],[15,52],[16,54],[18,55],[20,53],[16,56]];
-  const [x,y]=hands[body]||[body===20?16:18,59];
+  const [x,y]=grips[body];
+  const sword=jp&&(t===3||t===4)||t===10;
   let art;
-  if(t===1||t===2){
-    art='<path fill="#ab6238" d="M-2 16V-21H1V16Z"/><path fill="#ffdc8a" d="M-2 -17V-21H1V-17Z"/>'+
-      (t===1&&jp?'<path fill="none" stroke="#fff4cd" d="M-1 -21H-5V-5H-7V-7"/>':
-      '<path fill="#bac8df" d="M-9 -22H3V-19H-3V-15H-9Z"/><path fill="#fff6e1" stroke="none" d="M-8 -17H-4V-16H-8Z"/>');
-  }else if(t===10||jp&&(t===3||t===4)){
-    art='<path fill="'+(t===10?'#4bfaff':'#bbcbea')+'" d="M-1 1H2V18L-1 22Z"/><path stroke="none" fill="white" d="M0 3H1V19H0Z"/><path fill="#623251" d="M-1 -8H2V1H-1Z"/><path fill="#ffcd51" d="M-4 0H5V2H-4ZM-1 -9H2V-7H-1Z"/>';
-  }else if(t===3||t===4){
-    art='<path fill="#65392e" d="M-3 -3H1V4H-3Z"/><path fill="#8892a9" d="M-12 -5H1V-1H-4V-2H-12Z"/><path stroke="none" fill="white" d="M-11 -4H-3V-3H-11Z"/><path fill="#ffd373" d="M-5 -4H-2V-1H-5Z"/>';
+  if(sword){
+    art='<path fill="'+(t===10?'#63ddea':'#d8e1e5')+'" d="M-8 12H9Q8 169 -26 232Q-10 137 -8 12Z"/><path fill="none" stroke="#fff" stroke-width="3" d="M-2 22Q-2 135 -21 214"/><path fill="#332036" d="M-7 -52H7V11H-7Z"/><path fill="#dfa549" d="M-25 6Q0 -2 25 6V14H-25ZM-9 -56H9V-48H-9Z"/>';
+  }else if(t<3){
+    art='<path fill="#985330" d="M-5 -158H6V122H-5Z"/><path fill="#e1aa62" d="M-6 -124H7V-103H-6Z"/>'+
+      (jp&&t===1?'<path fill="none" stroke="#392421" stroke-width="3" d="M0 -156L-45 49q0 24 -9 0"/>':
+      '<path fill="#9ba7b0" d="M-55 -155H17V-136Q-25 -142 -41 -104L-66 -110Z"/><path fill="#ece2cd" d="M-55 -155L-66 -110L-57 -108L-47 -155Z"/>');
+  }else if(t<5){
+    art='<path fill="#844728" d="M-19 -12H3L14 30H-5Z"/><path fill="#777883" d="M-93 -28H9V-3H-38V-13H-93Z"/><path fill="#d8a95a" d="M-41 -30H-17V-2H-41Z"/><path d="M-86 -21H-43"/>';
   }else if(t===7||jp&&t===8){
-    art='<path fill="#a0bbd5" d="M-2 9V-7L-5 -10V-14L-2 -17V-12H2V-17L5 -14V-10L2 -7V9Z"/><path stroke="white" d="M-1 -7V7"/>';
+    art='<path fill="#a0bbd5" d="M-9 75V-51Q-49 -75 -13 -102V-76H13V-102Q49 -75 9 -51V75Z"/><path stroke="#eae0cf" d="M-2 -46V66"/>';
   }else{
-    art='<path fill="none" stroke-width="2" d="M-4 5V1H3V5"/><path fill="'+(t===9?'#384d83':t===8?'#88412b':'#99562c')+'" d="M-10 4H8V16H-10Z"/><path fill="#eda754" d="M-9 6H7V8H-9Z"/><path fill="#ffdf83" d="M-3 7H1V10H-3Z"/>';
+    art='<path fill="none" stroke-width="10" d="M-23 30V4H21V30"/><rect x="-68" y="24" width="136" height="99" rx="7" fill="'+(t===9?'#344262':'#81442b')+'"/><path fill="#ae6940" d="M-68 28H68V56L0 68L-68 56Z"/><path fill="#ffd578" d="M-10 55H10V76H-10Z"/><path d="M-54 33V118M54 33V118"/>';
   }
-  const angle=t===10||jp&&(t===3||t===4)?34:t<=2||t===7?-13:0;
-  return '<svg viewBox="0 0 60 80" class="crew-item" shape-rendering="crispEdges"><g stroke="#23152d" transform="translate('+x+' '+y+') rotate('+angle+')">'+art+'</g></svg>';
+  return '<svg viewBox="0 0 480 768" class="crew-item"><g stroke="#1d131a" stroke-width="4" stroke-linejoin="round" transform="translate('+x+' '+y+') rotate('+(sword?22:t<=2||t===7?-12:0)+')">'+art+'</g></svg>';
 }
-function hero(s,i){
+function hero(s,i,position){
   const [coat,cap,tool]=s.gear.slice(i*3,i*3+3).map(model.top);
   const frame=t=>t===4?frames[s.lang][t][i]:frames[s.lang][t];
   const body=frame(coat),head=frame(cap);
   const resting=!s.party&&s.total?' resting':'';
-  return '<span class="crew crew-'+i+resting+'" aria-hidden="true" style="--foot:'+((320-soles[body])*100/640)+'%">'+
-    layer(head,true)+layer(body,false)+item(tool,s.lang==='ja',body)+'</span>';
+  return '<span class="crew crew-'+i+' place-'+position+resting+(head===body?'':' mixed')+'" data-person="'+i+'" aria-hidden="true">'+
+    layer(head)+layer(body)+item(tool,s.lang==='ja',body)+'</span>';
 }
-const badges={
- ja:['🌊','🌾','⛩️','🏯','🏮','🚂','🚗','📺','🗼','🚄'],
- en:['🪵','🐎','🦅','🤠','🚂','🏭','🚙','🗽','💻','🚀']
+const symbols={
+  tabQuiz:'M12 6Q7 2 2 4V19Q7 17 12 21Q17 17 22 19V4Q17 2 12 6V21',
+  tabAllCards:'M4 18L3 22L9 20A10 9 0 1 0 4 18ZM8 12H8.2M12 12H12.2M16 12H16.2',
+  tabAllWords:'M2 19L8 4L14 19M4 14H12M22 19V11M22 14A4 4 0 1 0 22 16',
+  tabAdd:'M6 3L22 7L18 21L2 17ZM10 2L23 5M5 13L19 16',
+  tabSettings:'M10 2H14L15 5L18 4L21 7L20 10L23 11V14L20 15L21 18L18 21L15 20L14 23H10L9 20L6 21L3 18L4 15L1 14V11L4 10L3 7L6 4L9 5ZM16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12'
 };
 function decorate(s){
-  const t=s.level,j=s.lang==='ja',modern=t>=6;
-  const tint=['#9d623c','#498231','#c52d32','#213c85','#d03933','#30617a','#c85422','#477caa','#875bb3','#018b89'][t-1];
-  const names={tabQuiz:badges[s.lang][t-1],tabAllCards:modern?'⌨️':'📜',tabAllWords:j?'字':'Aa',tabAdd:j?'●':'★',tabSettings:modern?'⚙':'✿'};
-  for(const [id,glyph] of Object.entries(names)){
+  const modern=s.level>=6;
+  for(const [id,shape] of Object.entries(symbols)){
     const btn=el(id);
-    btn.dataset.symbol=glyph;
-    btn.style.setProperty('--tint',tint);
-    btn.style.setProperty('--turn',(t-5)*2+'deg');
-    btn.dataset.style=modern?'modern':'classic';
+    let d=shape;
+    if(modern&&id==='tabQuiz')d='M2 4H22V17H2ZM8 21H16M12 17V21M10 8L15 11L10 14Z';
+    if(s.lang==='ja'&&id==='tabAllWords')d='M12 2V5M3 9V5H21V9M7 10H17L12 14V22H8M3 15H21';
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-linejoin="round" stroke-linecap="round" stroke-width="'+(modern?1.8:1.55)+'"><path d="'+d+'"/></svg>';
+    btn.style.setProperty('--glyph','url("data:image/svg+xml,'+encodeURIComponent(svg)+'")');
+    btn.style.setProperty('--angle',(s.level-4)*1.5+'deg');
     if(id==='tabSettings')btn.textContent='설정';
     btn.setAttribute('aria-label',btn.textContent.trim());
   }
@@ -108,12 +110,32 @@ function mount(record){
       <p>오늘 +${model.value(s.income)} · 내일 임대료 ${model.value(s.fee)}<br>다음 장비 ${model.value(model.prices[s.level])} · 현 시대 ${s.progress}/9</p>
       <p>매일 첫 풀이에 한 명씩 합류해요. 정답과 오답 모두 인원수만큼 벌어요. 다음 접속일에는 임대료를 남겨 두고 자동으로 쇼핑해요.</p>
       ${s.log.length?'<h3>오늘의 정산</h3>'+s.log.join('<br>'):''}
-      ${[0,1,2].map(i=>'<h3>'+(i+1)+'번 · '+(i<s.party?'활동 중':'휴식 중')+'</h3>'+lines.slice(i*3,i*3+3).join(' · ')).join('')}
+      ${[0,1,2].map(i=>'<h3>'+(i+1)+'번 · '+(i<s.party?'<button type="button" data-lead="'+i+'">대표로 보기</button>':'휴식 중')+'</h3>'+lines.slice(i*3,i*3+3).join(' · ')).join('')}
       <h3>최고 Lv.${s.high} · 도감 ${s.catalog.size}/90</h3>
       ${model.country[s.lang].map((name,i)=>'<div>'+(s.level===i+1?'▶ ':'')+(i+1)+'. '+name+' · '+[...s.catalog].filter(k=>k.startsWith((i+1)+':')).length+'/9</div>').join('')}`;
     dialog.showModal();
   }
-  el('village').onclick=details;
+  const leaders={ja:0,en:0};
+  function paintParty(s){
+    const lead=leaders[s.lang]<s.party?leaders[s.lang]:0;
+    const party=scene.querySelector('.party');
+    party.innerHTML=Array.from({length:s.party||1},(_,i)=>hero(s,i,(i-lead+s.party)%Math.max(1,s.party))).join('');
+    el('village').setAttribute('aria-label','문명 현황 · '+s.name+' · '+model.value(s.cash));
+  }
+  el('village').onclick=e=>{
+    const person=e.target.closest('.crew');
+    if(!person||person.classList.contains('place-0'))return details();
+    leaders[current.lang]=Number(person.dataset.person);
+    paintParty(current);
+  };
+  dialog.querySelector('article').onclick=e=>{
+    const button=e.target.closest('[data-lead]');
+    if(button){
+      leaders[current.lang]=Number(button.dataset.lead);
+      paintParty(current);
+      dialog.close();
+    }
+  };
   function summary(){
     const ja=lang()==='ja',mode=el(ja?'jpStudyMode':'enStudyMode'),order=el(ja?'japaneseOrder':'englishOrder');
     const count=el(ja?'japaneseCount':'customCountInput').value;
@@ -161,7 +183,7 @@ function mount(record){
 
     const tile=special?Number(t!==4)+(j?0:2):[1,2,3,5,6,7,j?8:9,10].indexOf(t)+(j?0:8);
     const sheet=special?4:Math.floor(tile/4);
-    setup.style.setProperty('--town','url(town-'+sheet+'.webp)');
+    setup.style.setProperty('--town','url(scene-'+sheet+'.webp)');
     setup.style.setProperty('--town-x',tile%2*100+'%');
     setup.style.setProperty('--town-y',Math.floor(tile/2)%2*100+'%');
     banner.firstElementChild.textContent='Lv.'+t+'  ·  '+s.name;
@@ -169,8 +191,8 @@ function mount(record){
     const hour=(new Date().getUTCHours()+9)%24;
     setup.dataset.night=hour<6||hour>=19?'yes':'no';
     setup.dataset.mood=s.streak>=3?'festival':s.streak===1&&s.total>s.answers?'storm':'calm';
-    scene.querySelector('.party').innerHTML=Array.from({length:s.party||1},(_,i)=>hero(s,i)).join('');
-    el('todayCount').textContent='오늘 '+s.answers+'문제'+(s.streak>=3?'  ✦ +10%':'');
+    paintParty(s);
+    el('todayCount').textContent='오늘 '+s.answers+'문제 · '+s.streak+'일 연속'+(s.streak>=3?' +10%':'');
     el('townName').textContent='Lv.'+t+' '+s.name+'  ·  '+model.value(s.cash)+'  ›';
     decorate(s);summary();
     setup.classList.add('memoryReady');
