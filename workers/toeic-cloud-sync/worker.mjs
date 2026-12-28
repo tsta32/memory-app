@@ -125,6 +125,88 @@ async function handleDelta(request, kv, pathname, reply, headers) {
   return reply({ ok: true });
 }
 
+
+const readingTokenPattern=/^rv1\.[a-f0-9]{64}$/;
+const readingId=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const readingDigest=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(text))),b=>b.toString(16).padStart(2,'0')).join('');
+const readingMaxOpen=16;
+const readingText=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&v===v.trim()&&!/[\r\n]/.test(v);
+const readingNormal=v=>v.normalize('NFC').toLowerCase().replace(/\s+/gu,' ');
+function readingBatch(value){
+  if(!value||Object.keys(value).sort().join(',')!=='id,items,version'||value.version!==1||!readingId.test(value.id)||
+    !Array.isArray(value.items)||!value.items.length||value.items.length>10)throw Error('Invalid reading batch');
+  const ids=new Set();
+  return {version:1,id:value.id,items:value.items.map(item=>{
+    if(!item||Object.keys(item).sort().join(',')!=='at,expression,id,source'||!readingId.test(item.id)||ids.has(item.id)||
+      !Number.isSafeInteger(item.at)||item.at<=0||item.at>Date.now()+300000||
+      !readingText(item.expression,120)||!readingText(item.source,2000)||
+      !readingNormal(item.source).includes(readingNormal(item.expression)))throw Error('Invalid reading item');
+    ids.add(item.id);return {id:item.id,at:item.at,expression:item.expression,source:item.source};
+  })};
+}
+async function readingTransfer(request,kv,path,reply){
+  const credential=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]||'';
+  const config=async code=>{
+    const value=await kv.get('compact:'+code,'json');
+    if(!value)return null;
+    try{return compactConfig(value);}catch{return null;}
+  };
+  const scope=(code,generation)=>'reading:'+code+':'+generation+':';
+  if(path==='/reading/send'){
+    if(!readingTokenPattern.test(credential))return reply({error:'Transfer token required'},401);
+    const digest=await readingDigest(credential);
+    const binding=await kv.get('reading-token:'+digest,'json');
+    if(!binding||typeof binding.code!=='string')return reply({error:'Transfer token unavailable'},403);
+    const profile=await config(binding.code);
+    if(!profile||profile.mode!=='delta'||profile.paused||profile.generation!==binding.generation)return reply({error:'Transfer unavailable'},403);
+    const prefix=scope(binding.code,binding.generation);
+    if(await kv.get(prefix+'pair')!==digest)return reply({error:'Transfer token unavailable'},403);
+    let batch;
+    try{const bytes=await readRequest(request,32768);if(bytes===oversized)return reply({error:'Transfer too large'},413);batch=readingBatch(JSON.parse(decoder.decode(bytes)));}
+    catch{return reply({error:'Invalid reading batch'},400);}
+    const key=prefix+'pending:'+batch.id,text=JSON.stringify(batch);
+    const previous=await kv.get(key);
+    if(previous!==null)return previous===text?reply({id:batch.id}):reply({error:'Transfer ID conflict'},409);
+    const list=await kv.list({prefix:prefix+'pending:',limit:readingMaxOpen});
+    if(!list.list_complete||list.keys.length>=readingMaxOpen)return reply({error:'Reading inbox full; receive items in Memory'},409);
+    await kv.put(key,text);
+    return reply({id:batch.id},201);
+  }
+  if(!/^[A-Za-z0-9_-]{12,80}$/.test(credential))return reply({error:'Owner authentication required'},401);
+  const profile=await config(credential);
+  if(!profile||profile.mode!=='delta'||profile.paused)return reply({error:'Transfer unavailable'},404);
+  if(request.headers.get('X-Memory-Generation')!==profile.generation||
+    !profile.devices.includes(request.headers.get('X-Memory-Device')))return reply({error:'Enrolled owner required'},403);
+  const prefix=scope(credential,profile.generation);
+  if(path==='/reading/pair'){
+    const secret=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+    const token='rv1.'+secret,digest=await readingDigest(token);
+    const prior=await kv.get(prefix+'pair');
+    await kv.put('reading-token:'+digest,JSON.stringify({code:credential,generation:profile.generation}));
+    await kv.put(prefix+'pair',digest);
+    if(prior&&/^[a-f0-9]{64}$/.test(prior)&&prior!==digest)await kv.delete('reading-token:'+prior);
+    return reply({token});
+  }
+  if(path==='/reading/revoke'){
+    const prior=await kv.get(prefix+'pair');
+    await kv.delete(prefix+'pair');
+    if(prior&&/^[a-f0-9]{64}$/.test(prior))await kv.delete('reading-token:'+prior);
+    return reply({ok:true});
+  }
+  if(path==='/reading/list'){
+    const list=await kv.list({prefix:prefix+'pending:',limit:readingMaxOpen});
+    return reply({batches:list.keys.map(k=>k.name.slice((prefix+'pending:').length)).filter(k=>readingId.test(k))});
+  }
+  const read=path.match(/^\/reading\/read\/([a-f0-9-]{36})$/i)?.[1];
+  if(read&&readingId.test(read)){
+    const value=await kv.get(prefix+'pending:'+read,'json');
+    return value?reply(value):reply({error:'Reading batch unavailable'},404);
+  }
+  const ack=path.match(/^\/reading\/ack\/([a-f0-9-]{36})$/i)?.[1];
+  if(ack&&readingId.test(ack)){await kv.delete(prefix+'pending:'+ack);return reply({ok:true});}
+  return reply({error:'Unknown reading route'},404);
+}
+
 const worker = {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
@@ -149,6 +231,7 @@ const worker = {
     if (!env.TOEIC_SYNC_KV) return reply({ error: "TOEIC_SYNC_KV binding is missing" }, 500);
 
     const pathname = new URL(request.url).pathname;
+    if (pathname.startsWith("/reading/")) return readingTransfer(request,env.TOEIC_SYNC_KV,pathname,reply);
     if (pathname.startsWith("/proposals/")) {
       return proposalInbox(request, env, pathname, reply, readRequest, oversized, async code => {
         const config = await env.TOEIC_SYNC_KV.get(`compact:${code}`, "json");
@@ -309,7 +392,7 @@ export default {
         }
       };
     }
-    const kv = { list: operation("list", "read"), get: operation("get", "read"), getWithMetadata: operation("getWithMetadata", "read"), put: operation("put", "write") };
+    const kv = { list: operation("list", "read"), get: operation("get", "read"), getWithMetadata: operation("getWithMetadata", "read"), put: operation("put", "write"), delete: operation("delete", "write") };
     try { return await worker.fetch(request, { ...env, TOEIC_SYNC_KV: kv }); }
     catch (error) {
       if (!error.kvLimit) throw error;
