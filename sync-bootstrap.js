@@ -275,7 +275,7 @@ function installStorageHooks(){
   };
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=114';
+  var s=document.createElement('script');s.src='app.js?v=115';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }
