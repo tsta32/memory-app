@@ -124,6 +124,10 @@ function mount(record){
   banner.innerHTML='<span></span><strong></strong>';
   scene.before(banner);
   function tabTitle(){
+    // Keep decorative glyphs out of accessible names after language changes.
+    for(const tab of setup.querySelectorAll('.main-tab')){
+      tab.setAttribute('aria-label',tab.textContent.trim());
+    }
     banner.lastElementChild.textContent=setup.querySelector('.main-tab.active')?.textContent.trim()||'';
   }
   new MutationObserver(tabTitle).observe(setup.querySelector('.main-tabs'),{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
