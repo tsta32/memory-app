@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-word-quiz="enabled" data-japanese-quiz="enabled">
+<html lang="ko" data-word-quiz="enabled" data-japanese-quiz="enabled" data-reading-vocab="disabled">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -114,6 +114,8 @@ html[data-study-language="ja"] #wordGradeFilter option[value="work"]{display:non
 #checkBtn,#wordQuizCheck{background:linear-gradient(135deg,#34B3A0,#2A9D8F);border-color:#2A9D8F;color:#fff;font-weight:800;font-size:16px;box-shadow:0 3px 12px rgba(42,157,143,0.28);}
 #startWordBtn{width:100%;margin-bottom:8px;padding:14px;border-color:var(--accent);background:var(--accent-light);color:#70e0d4;font-weight:800;}
 #wordQuizDialog{width:min(92vw,540px);max-height:88dvh;overflow:auto;color:var(--text);padding:18px;}
+#readingVocabDialog::backdrop{background:rgba(0,0,0,.48);}
+#readingVocabDialog label{display:block;margin:10px 0;}#readingVocabDialog :is(input:not([type=checkbox]),textarea){display:block;width:100%;box-sizing:border-box;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:8px;}#readingVocabDialog section{margin:12px 0;}#readingVocabDialog :is(p,details){overflow-wrap:anywhere;}#readingVocabDialog button{margin:3px;}
 #wordQuizDialog::backdrop{background:rgba(0,0,0,.48);}
 .word-quiz-highlight{color:#70e0d4;font-weight:800;}
 #wordQuizDialog textarea{box-sizing:border-box;width:100%;padding:8px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;}
@@ -1192,12 +1194,13 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
 <script src="storage-capacity.js?v=1"></script>
 <script src="sync-retry.js?v=1"></script>
 <script src="sync-delta.js?v=3"></script>
-<script src="word-quiz.js?v=19"></script>
+<script src="word-quiz.js?v=20"></script>
+<script src="reading-vocab-ui.js?v=1"></script>
 <script src="word-quiz-ui.js?v=32"></script>
 <script src="sync-merge.js?v=5"></script>
 <script src="voice-answer.js?v=13"></script>
 <script src="civilization.js?v=2"></script>
 <script src="memory-home.js?v=5"></script>
-<script src="sync-bootstrap.js?v=125"></script>
+<script src="sync-bootstrap.js?v=126"></script>
 </body>
 </html>
