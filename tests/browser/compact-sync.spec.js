@@ -250,6 +250,13 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await expect.poll(()=>phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_dirty_v1')||'[]').length),
         {timeout:12000}).toBe(0);
       expect(acceptedCommits).toBe(before+1);
+      // setFixedTime freezes Date.now even while retry timers run. Pass the
+      // real commit pacing deadline after verifying that retrying the lost
+      // acknowledgement did not duplicate a write. The next reload can
+      // legitimately save a new Seoul-day visit after the UTC quota reset.
+      const nextCommit=await phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_limits_v1')).commit);
+      expect(nextCommit).toBeGreaterThan(retryAt+5000);
+      await phone.clock.setFixedTime(new Date(nextCommit+1));
       await chromebook.reload();
       await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
       expect((await state(chromebook)).cards[0].en).toBe('Pending during KV quota');
