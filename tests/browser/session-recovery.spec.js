@@ -127,7 +127,11 @@ test('reload preserves pending decisions, both retest stages, queue order, and e
     await expect(page.locator('#boxBadge')).toHaveText('오답 재출제 · 2단계');
     await submit(page,'Answer 1.');await reloadStudy(page);await page.locator('#nextBtn').click();
     await expect(page.locator('#doneScreen')).toBeVisible();expect(await records()).toEqual(graded);
-    await page.reload();await expect(page.locator('#setupScreen')).toBeVisible();await expect(page.locator('#quizScreen')).toBeHidden();
+    await page.reload();
+    await page.locator('#memory-sync-local').click();
+    await expect(page.locator('#launchMain')).toBeVisible();
+    await expect(page.locator('#setupScreen')).toBeVisible();
+    await expect(page.locator('#quizScreen')).toBeHidden();
     expect(app.errors).toEqual([]);
   }finally{await app.context.close();}
 });
