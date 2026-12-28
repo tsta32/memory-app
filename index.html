@@ -308,8 +308,66 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 ::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--r-full);}
 </style>
 <link rel="stylesheet" href="memory-home.css?v=5">
+<style>
+#memoryBoot{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(ellipse at 50% 43%,#293044,#101620 59%,#090d14);color:#ffe6bb;isolation:isolate}
+#memoryBoot ~ #appOuter #setupScreen{visibility:hidden}
+body:has(#memory-sync-local) #memoryBoot{display:none}
+#memoryBoot svg{width:min(89vw,400px,88vh);height:auto}
+#memoryBoot strong{font:italic bold clamp(42px,12vw,62px)/1.15 Georgia,serif;letter-spacing:-.055em}
+#memoryBoot span{font:500 13px/2 system-ui,sans-serif;letter-spacing:.14em;margin-top:16px;color:#dbd4c7}
+#memoryBoot button{margin-top:12px;background:#242e40;color:#ffe6bb;border:1px solid #987956;padding:10px 20px;border-radius:6px}
+#memoryBoot button[hidden]{display:none}
+@media(prefers-reduced-motion:no-preference){
+  #memoryBoot .bootRise{transform-origin:50% 145px;animation:bootRise .42s ease-out both}
+  #memoryBoot .bootCity{animation-delay:.38s}
+  #memoryBoot circle{animation:bootSun .85s ease-out both}
+  #memoryBoot span{animation:bootPulse 1s ease-in-out infinite alternate}
+}
+@keyframes bootRise{from{opacity:0;transform:translateY(6px) scaleY(.12)}}
+@keyframes bootSun{from{opacity:.35;transform:translateY(25px)}}
+@keyframes bootPulse{to{opacity:.62}}
+</style>
 </head>
 <body>
+<div id="memoryBoot" role="status" aria-live="polite">
+  <svg viewBox="0 0 360 168" aria-hidden="true">
+    <defs>
+      <linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#ffd48c"/><stop offset="1" stop-color="#dc6250"/></linearGradient>
+      <path id="roof" d="M-30 0Q-15 0 0-12Q15 0 30 0L21 4H-21Z"/>
+      <path id="hut" d="M0 0V-15H-4L12-27L28-15H24V0Z"/>
+    </defs>
+    <circle cx="180" cy="110" r="42" fill="url(#dawn)"/>
+    <path fill="#42465a" d="M12 143L70 111L92 116L133 81L191 132L231 104L260 117L290 101L349 143Z"/>
+    <path fill="#e1d6c3" d="M111 100L133 81L157 102L134 94L129 99L125 95Z"/>
+    <g fill="#151c29">
+      <use href="#hut" x="28" y="145"/><use href="#hut" x="104" y="145"/>
+      <use href="#hut" x="212" y="145"/><use href="#hut" x="305" y="145"/>
+    </g>
+    <g class="bootRise" fill="#cf7859">
+      <path d="M68 145V80H91V145M78 82V54H81V82"/>
+      <use href="#roof" transform="translate(79 79) scale(.65)"/>
+      <use href="#roof" transform="translate(79 95) scale(.84)"/>
+      <use href="#roof" x="79" y="112"/>
+      <use href="#roof" transform="translate(79 65) scale(.49)"/><use href="#roof" transform="translate(79 128) scale(1.12)"/>
+      <path stroke="#241e26" stroke-width="5" d="M70 87H89M70 104H89M70 121H89"/>
+      <path fill="#96b6ce" d="M254 145V98H259V84Q275 59 291 84V98H297V145M271 76V59H278V76"/>
+      <path stroke="#283248" stroke-width="4" d="M254 99H297M260 106V137M270 106V137M280 106V137M290 106V137"/>
+    </g>
+    <g class="bootRise bootCity" fill="#597a9a">
+      <path d="M183 145V126H198V108H214V145M225 145V82H231V66H235V56H239V33H241V56H245V66H249V82H254V145M296 145V89L318 78V145M321 145V113H333V145"/>
+      <path stroke="#f8d591" stroke-width="3" stroke-dasharray="4 5" d="M233 88V137M240 74V137M247 88V137M304 97V137M312 94V137M206 114V138"/>
+      <g stroke="#f59369" fill="none">
+        <path stroke-width="4" d="M95 145Q116 112 118 49Q120 112 141 145M106 121H130M110 99H126M106 86H130M113 58H123"/>
+        <path stroke-width="2" d="M118 55V24M100 140L128 121L111 99L124 86M136 140L108 121L125 99L112 86"/>
+      </g>
+      <path stroke="#fff1cc" stroke-width="4" d="M107 88H129M115 42H121"/>
+    </g>
+    <path stroke="#d9b47a" d="M15 145H345M98 151H262M158 157H202"/>
+  </svg>
+  <strong>Memory</strong>
+  <span>학습 준비 중</span>
+  <button type="button" hidden>다시 불러오기</button>
+</div>
 <!-- 업데이트 알림 배너 -->
 <div id="updateBanner" style="display:none;position:fixed;bottom:max(env(safe-area-inset-bottom),16px);left:50%;transform:translateX(-50%);z-index:9999;background:#2A2724;color:#F0EDE8;border-radius:999px;padding:12px 20px;box-shadow:0 4px 20px rgba(0,0,0,0.3);align-items:center;gap:12px;white-space:nowrap;border:1.5px solid rgba(255,255,255,0.15);font-family:'Nunito',sans-serif;">
   <span style="font-size:13px;font-weight:700;">🆕 새 버전이 있어요</span>
@@ -1101,6 +1159,28 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <dialog id="wordQuestionOverlay" aria-label="단어 질문"></dialog>
 <dialog class="card" id="japaneseReviewDialog" aria-labelledby="japaneseReviewTitle"><div class="word-toolbar"><strong id="japaneseReviewTitle">AI 수정 요청</strong><button type="button" id="japaneseReviewClose" class="secondary">닫기</button></div><div id="japaneseReviewContent"></div></dialog>
 
+<script>
+(function(){
+  const boot=document.getElementById('memoryBoot');
+  const setup=document.getElementById('setupScreen');
+  const retry=boot.querySelector('button');
+  retry.onclick=()=>location.reload();
+  const slow=setTimeout(()=>{
+    boot.querySelector('span').textContent='준비가 길어지고 있어요';
+    retry.hidden=false;
+  },15000);
+  function ready(){
+    if(!setup.classList.contains('memoryReady') && !window.memoryStudySession?.isActive())return;
+    watch.disconnect();
+    document.removeEventListener('load',ready,true);
+    clearTimeout(slow);
+    boot.remove();
+  }
+  const watch=new MutationObserver(ready);
+  watch.observe(setup,{attributes:true,attributeFilter:['class','style']});
+  document.addEventListener('load',ready,true);
+})();
+</script>
 <script src="business-contexts.js?v=80"></script>
 <script src="business-priorities.js?v=80"></script>
 <script src="card-overrides.js?v=94"></script>

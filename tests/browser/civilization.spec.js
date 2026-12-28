@@ -129,3 +129,20 @@ test('era assets, troops, mixed equipment and tab skins fit mobile screens',asyn
   await expect(page.locator('#townBanner')).toContainText('성하마을');
   await expect(page.locator('#tabSettings')).toBeInViewport();
 });
+
+test('startup keeps legacy setup hidden until the town is mounted',async({page})=>{
+  await page.route('**/*.workers.dev/**',route=>route.abort());
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await page.route('**/app.js*',async route=>{await gate;await route.continue();});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/');
+  try{
+    await page.locator('#memory-sync-local').click();
+    await expect(page.locator('#memoryBoot')).toBeVisible();
+    await expect(page.locator('#memoryBoot .bootCity')).toHaveCSS('animation-name','none');
+    await expect(page.locator('#setupScreen')).toBeHidden();
+  }finally{release();}
+  await expect(page.locator('#launchMain')).toBeInViewport();
+  await expect(page.locator('#memoryBoot')).toHaveCount(0);
+});
