@@ -1053,7 +1053,27 @@ const readingVocabulary=(()=>{
   function stats(settings,schedule){
     return project(view(settings).attempts,schedule);
   }
-  return {records,append,view,enqueue,addDraft,approve,remove,answer,grade,stats};
+
+  // Loop item UUIDs and source IDs are stable across both enrolled devices.
+  // Replays (including after an ACK response is lost) produce identical keys.
+  async function importTransfer(settings,batch){
+    if(!batch||Object.keys(batch).sort().join(',')!=='id,items,version'||batch.version!==1||!goodId(batch.id)||
+      !Array.isArray(batch.items)||!batch.items.length||batch.items.length>10)throw Error('Invalid reading batch');
+    const changes=[],ids=new Set();
+    for(const item of batch.items){
+      if(!item||Object.keys(item).sort().join(',')!=='at,expression,id,source'||!goodId(item.id)||ids.has(item.id)||
+        !time(item.at)||!clean(item.expression,120)||!clean(item.source,2000)||
+        !normal(item.source).includes(normal(item.expression)))throw Error('Invalid reading transfer');
+      ids.add(item.id);
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('memory-reading-source-v1:'+item.source))),v=>v.toString(16).padStart(2,'0')).join('');
+      const sourceId=digest.slice(0,8)+'-'+digest.slice(8,12)+'-5'+digest.slice(13,16)+'-8'+digest.slice(17,20)+'-'+digest.slice(20,32);
+      changes.push(['source',sourceId,{text:item.source}],['pending',item.id,{at:item.at,expression:item.expression,sourceId,meaning:null,origin:'loop'}]);
+    }
+    const next=append(settings,changes);
+    return {settings:next,added:changes.filter(([type,id])=>type==='pending'&&!Object.hasOwn(settings,readingPrefix+type+':'+id)).length,
+      keys:[...new Set(changes.map(([type,id])=>readingPrefix+type+':'+id))]};
+  }
+  return {records,append,view,enqueue,addDraft,approve,remove,answer,grade,stats,importTransfer};
 })();
 
 function validateJournals(settings){readingVocabulary.records(settings);meaningView(settings);translationIndex(settings);records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
