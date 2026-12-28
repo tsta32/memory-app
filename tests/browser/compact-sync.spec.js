@@ -250,6 +250,13 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await expect.poll(()=>phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_dirty_v1')||'[]').length),
         {timeout:12000}).toBe(0);
       expect(acceptedCommits).toBe(before+1);
+      // setFixedTime freezes Date.now even while retry timers run. Pass the
+      // real commit pacing deadline after verifying that retrying the lost
+      // acknowledgement did not duplicate a write. The next reload can
+      // legitimately save a new Seoul-day visit after the UTC quota reset.
+      const nextCommit=await phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_limits_v1')).commit);
+      expect(nextCommit).toBeGreaterThan(retryAt+5000);
+      await phone.clock.setFixedTime(new Date(nextCommit+1));
       await chromebook.reload();
       await expect(chromebook.locator('#chapterSelectList')).toContainText('Fixture');
       expect((await state(chromebook)).cards[0].en).toBe('Pending during KV quota');
@@ -288,6 +295,16 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       expect((await state(phone)).cards[0]).toMatchObject({
         en:'The approved browser proposal.',ko:'크롬북 번역',ngCount:1,stage:2,dueAt:123
       });
+      // Wait for the simulated day's automatic visit write before publishing.
+      // Otherwise the foreground pull can receive a new snapshot during the
+      // proposal check and correctly postpone the batch until its next poll.
+      await expect.poll(()=>phone.evaluate(()=>{
+        const key='civ1:en:'+window.MemoryCivilization.day()+':'+localStorage.getItem('memory_edit_device_v1');
+        return {
+          visit:JSON.parse(localStorage.getItem('srs_settings_v1')||'{}')[key],
+          pending:JSON.parse(localStorage.getItem('memory_sync_dirty_v1')||'[]')
+        };
+      })).toEqual({visit:0,pending:[]});
       const source={id:'id:number:23',en:'The approved browser proposal.',ko:'크롬북 번역'};
       const start=source.en.indexOf('browser');
       const target=await wordQuiz.define(source,{en:[start,start+7],ko:[0,3]});
@@ -315,6 +332,10 @@ for (const mode of ['compact','delta']) test(mode+' browser profiles use separat
       await expect.poll(()=>savedRange(chromebook),{timeout:15000}).toEqual(target);
       await expect.poll(()=>chromebook.evaluate(id=>JSON.parse(localStorage.getItem('srs_settings_v1'))?.['wordQuiz.v1:definition:'+id],secondTarget.id)
         .catch(error=>{if(error.message.includes('Execution context was destroyed'))return null;throw error;}),{timeout:15000}).toEqual(secondTarget);
+      // A reload with pending device writes deliberately boots from local data.
+      // Check the clean-start pull only after the previous session has settled.
+      await expect.poll(()=>phone.evaluate(()=>JSON.parse(localStorage.getItem('memory_sync_dirty_v1')||'[]').length)).toBe(0);
+      await phone.bringToFront();
       await phone.reload();
       await expect(phone.locator('#chapterSelectList')).toContainText('Fixture');
       await expect.poll(()=>savedRange(phone)).toEqual(target);
