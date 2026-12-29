@@ -18,6 +18,7 @@ test('canary smoke uses the bound KV only for the temporary synthetic profile',a
       return {value:await this.get(key,type),metadata:writes.get(key)?.options.metadata};
     },
     async put(key,value,options){writes.set(key,{value,options});},
+    async delete(key){writes.delete(key);},
     async list({prefix}){
       return {list_complete:true,keys:Array.from(writes).filter(([key])=>key.startsWith(prefix))
         .map(([name,{options}])=>({name,metadata:options.metadata}))};
@@ -26,7 +27,7 @@ test('canary smoke uses the bound KV only for the temporary synthetic profile',a
   const worker=createCanary(run);
   const send=(url,options)=>worker.fetch(new Request(url,options),{TOEIC_SYNC_KV:kv});
   await runner.smoke(run,send,1);
-  assert.ok(writes.size>0&&writes.size<=8);
+  assert.ok(writes.size>0&&writes.size<=12);
   for(const [key,{options}] of writes){
     assert.ok(key.includes(run.code)&&key.includes(run.generation));
     assert.equal(options.expirationTtl,3600);

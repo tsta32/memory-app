@@ -105,18 +105,41 @@ async function smoke(run, send=fetch, attempts=6) {
   assert.deepEqual(apply(other),applied);
   const priorEnglish=word.records(JSON.parse(before.data.srs_settings_v1));
   assert.deepEqual(word.records(applied.settings),priorEnglish);
+  // Synthetic reading transfer via the actual candidate Worker; no user data.
+  const pair=await post('reading/pair',{},device(0));
+  assert.match(pair.token,/^rv1\.[a-f0-9]{64}$/);
+  const sendAuth={Authorization:'Bearer '+pair.token};
+  const transfer={version:1,id:randomUUID(),items:[{id:randomUUID(),at:Date.now(),expression:'repair',source:'They repair the device.'}]};
+  await post('reading/list',{},sendAuth,401);
+  await post('reading/send',transfer,auth,401);
+  await post('reading/read/'+transfer.id,{},sendAuth,401);
+  await post('reading/ack/'+transfer.id,{},sendAuth,401);
+  await retry(async()=>{const response=await send(base+'reading/send',{method:'POST',headers:sendAuth,body:JSON.stringify(transfer)});assert.equal(response.headers.get('X-Canary-Revision'),revision);assert.ok([200,201].includes(response.status),'Reading send HTTP '+response.status);});
+  await post('reading/send',transfer,sendAuth);
+  await post('reading/send',{...transfer,items:[{...transfer.items[0],source:'They repair another device.'}]},sendAuth,409);
+  await retry(async()=>assert.ok((await post('reading/list',{},device(1))).batches.includes(transfer.id)));
+  const received=await post('reading/read/'+transfer.id,{},device(1));
+  assert.deepEqual(received,transfer);
+  const imported=await word.readingVocabulary.importTransfer(applied.settings,received);
+  assert.equal(imported.added,1);
+  assert.equal((await word.readingVocabulary.importTransfer(imported.settings,received)).added,0);
   await first.write({slot:0,sequence:1,revisions:{...before.revisions,srs_settings_v1:[1,0]},
-    data:{...before.data,srs_settings_v1:JSON.stringify(applied.settings)}},generation,current.slots[0].refs);
+    data:{...before.data,srs_settings_v1:JSON.stringify(imported.settings)}},generation,current.slots[0].refs);
   await retry(async()=>{
     const observed=(await second.resolve(await compact(1))).result.slots[0];
     assert.equal(observed.data.srs_cards_v2,before.data.srs_cards_v2);
-    assert.deepEqual(JSON.parse(observed.data.srs_settings_v1),applied.settings);
+    assert.deepEqual(JSON.parse(observed.data.srs_settings_v1),imported.settings);
     assert.deepEqual(word.records(JSON.parse(observed.data.srs_settings_v1)),priorEnglish);
     const result=apply(observed);
     assert.equal(result.added,0);
     assert.equal(result.blocked,0);
     assert.equal(result.skipped,1);
   });
+  // ACK only after the other synthetic device verifies durable records.
+  await post('reading/ack/'+transfer.id,{},device(0));
+  await retry(async()=>assert.ok(!(await post('reading/list',{},device(1))).batches.includes(transfer.id)));
+  await post('reading/revoke',{},device(0));
+  await retry(async()=>await post('reading/send',{...transfer,id:randomUUID()},sendAuth,403));
 }
 
 async function build(dir,run,namespace) {
@@ -207,7 +230,7 @@ async function deploy() {
     attempted=true;
     await cf('/deployments',{strategy:'percentage',versions:[{version_id:version,percentage:100}]});
     await smoke(run,(url,options)=>fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)}));
-    console.log('Hosted canary published, applied, and verified in both synthetic slots.');
+    console.log('Hosted canary proposal and reading transfer published, applied, acknowledged, revoked, and verified in both synthetic slots.');
   } finally {
     try {
       if (attempted) {
