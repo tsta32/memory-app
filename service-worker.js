@@ -1,8 +1,10 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v163';
+var CACHE_NAME = 'srs-app-v165';
 
 var ASSETS = [
+  './strategy/organization.mjs',
+  './strategy/atlas.mjs', './strategy/forces.mjs',
   './strategy/terrain.webp', './strategy/briefing.mjs',
   './strategy/game.mjs', './strategy/map.mjs', './strategy/engine.mjs',
   './strategy/save.mjs', './strategy/game.css', './strategy/banners.webp', './strategy/officers.webp',
@@ -127,3 +129,4 @@ self.addEventListener('message', function(event) {
     self.skipWaiting();
   }
 });
+

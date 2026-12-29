@@ -1,9 +1,5 @@
+import {fill} from './forces.mjs'
 import {names,towns,fronts,hour,officerName} from './engine.mjs'
-
-export function readiness(units){
- if(!units.length)return 0
- return Math.round(units.reduce((n,u)=>n+(u.strength+u.gear+u.morale+100-u.fatigue)/4,0)/units.length)
-}
 
 // A division can have detached brigades. List each only under its current corps.
 export function formations(c,front){
@@ -16,7 +12,7 @@ export function formations(c,front){
  return [...groups.entries()].sort(([a],[b])=>a-b)
 }
 export function transfer(g,c,indices,to){
- if(!Number.isInteger(to)||to<0||to>2||!indices.length)throw Error('배속 전역을 확인하세요.')
+ if(!Number.isInteger(to)||to<0||to>=c.theaters.length||!indices.length)throw Error('배속 군단을 확인하세요.')
  const units=indices.map(i=>c.units[i])
  if(units.some(u=>!u||u.arrival>g.time||u.front===to))throw Error('이동 중이거나 이미 배속된 부대입니다.')
  const from=units[0].front
@@ -33,14 +29,16 @@ export function brief(g){
   const incoming=o.enemy===g.player, pending=o.begin>g.time
   const eta=Math.ceil(((pending?o.begin:o.end)-g.time)/hour)
   reports.push({level:incoming?0:1,title:towns[o.target][0]+' · '+(incoming?'적군 공세':'아군 '+o.kind+' 작전'),
-   detail:names[o.from]+' '+fronts[o.front]+'전역 · '+eta+'시간 후 '+(pending?'개시 예정':'종료 예정'),op:o,art:0})
+   detail:names[o.from]+' '+fronts[o.front]+' · '+eta+'시간 후 '+(pending?'개시 예정':'종료 예정'),op:o,art:0})
  }
  c.theaters.forEach((t,f)=>{
   const units=c.units.filter(u=>u.front===f)
+  const low=units.filter(u=>fill(u)<.7)
+  if(low.length)reports.push({level:0,title:fronts[f]+' · 병력 위험',detail:low.length+'개 여단 정원 70% 미만 · 충원 필요',front:f,art:0})
   const moving=units.filter(u=>u.arrival>g.time)
-  if(moving.length)reports.push({level:2,title:fronts[f]+'전역 · 증원 이동 중',detail:moving.length+'개 여단 · 첫 도착까지 '+Math.ceil((Math.min(...moving.map(u=>u.arrival))-g.time)/hour)+'시간',front:f,art:0})
-  if(!units.length&&f!==2)reports.push({level:0,title:fronts[f]+'전역 · 주둔 병력 없음',detail:'예비전력 배속을 검토하세요.',front:f,art:0})
-  else if(units.length&&t.ratio<75)reports.push({level:t.ratio<45?0:1,title:fronts[f]+'전역 · 보급 부족',detail:'보급 충족률 '+t.ratio+'% · 우선순위 확인',front:f,art:2})
+  if(moving.length)reports.push({level:2,title:fronts[f]+' · 증원 이동 중',detail:moving.length+'개 여단 · 첫 도착까지 '+Math.ceil((Math.min(...moving.map(u=>u.arrival))-g.time)/hour)+'시간',front:f,art:0})
+  if(!units.length&&f!==2)reports.push({level:0,title:fronts[f]+' · 주둔 병력 없음',detail:'예비전력 배속을 검토하세요.',front:f,art:0})
+  else if(units.length&&t.ratio<75)reports.push({level:t.ratio<45?0:1,title:fronts[f]+' · 보급 부족',detail:'보급 충족률 '+t.ratio+'% · 우선순위 확인',front:f,art:2})
  })
  g.cities.forEach((city,id)=>{
   if(city.owner===g.player&&city.anger>=65)reports.push({level:city.anger>=85?0:1,title:towns[id][0]+' · 민심 악화',detail:'불만 '+Math.round(city.anger)+' · 민생 지원 검토',policy:true,art:2})

@@ -84,3 +84,26 @@ main[data-nation=""]{padding-top:env(safe-area-inset-top)}
 article .line{flex-wrap:wrap}
 .division select{font-size:14px;padding:6px}
 .zoom{max-height:52dvh}
+.roster{background:#131613;border:1px solid #48493f;padding:10px;margin:9px 0}
+.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 3px;margin-top:10px;font-variant-numeric:tabular-nums}
+.counts b{font-size:clamp(11px,3vw,14px)}
+.counts small{font-size:11px}
+.danger{color:#ffa88e}
+.assign{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+.assign button{font-size:13px;padding:5px 8px}
+.template{display:block;width:100%;text-align:left}
+.stats .treasury{display:flex;align-items:center;gap:4px;font:inherit;min-height:28px;padding:0;background:none;border:0;color:#efd59b}
+.zoom canvas{width:1300px}
+.brigade .counts{grid-template-columns:1fr 1fr}
+article nav.levels{margin:10px 0}
+.corps{width:100%;display:grid;grid-template-columns:48px minmax(0,1fr) 10px;gap:12px;align-items:center;text-align:left;padding:15px 12px;margin:8px 0;background:linear-gradient(120deg,#2f322c,#191c19);border-color:#514f45}
+.patch{width:46px;filter:drop-shadow(0 3px 3px #0006)}
+.corps b{font:700 18px Georgia,'AppleMyungjo',serif}
+.corps small{margin:4px 0}
+.corps .line{font-size:13px;font-variant-numeric:tabular-nums}
+.corps progress{display:block;margin-top:6px}
+.deployment{display:block;width:100%;background:#101717;border:1px solid #605942}
+.position{border-left:2px solid #8a7d60;margin:10px 0;padding-left:10px}
+.position small{padding-top:4px}
+article>.line:has(.patch){justify-content:flex-start;gap:16px}
+.template.on small{color:#e0c797}
