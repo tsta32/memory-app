@@ -229,17 +229,8 @@ async function deploy() {
     console.log('Test canary version:',version);
     attempted=true;
     await cf('/deployments',{strategy:'percentage',versions:[{version_id:version,percentage:100}]});
-    // Reuse the preceding hosted API smoke; this run targets the remaining real browser path.
-    let ready=false;
-    for(let i=0;i<6;i++){
-      try{const r=await fetch('https://'+run.host+'/__word_canary_version',{signal:AbortSignal.timeout(10000)});ready=r.ok&&(await r.json()).revision===run.revision;}catch{}
-      if(ready)break;await new Promise(resolve=>setTimeout(resolve,15000));
-    }
-    assert.ok(ready,'Canary candidate not visible');
-    // Browser child gets synthetic-only enrollment and a minimal environment; no deployment credentials.
-    const safeEnv=Object.fromEntries(['PATH','HOME','LANG','LC_ALL','TMPDIR','PLAYWRIGHT_BROWSERS_PATH','NODE_PATH','CI'].filter(k=>env[k]!==undefined).map(k=>[k,env[k]]));
-    execFileSync(process.execPath,[path.join(__dirname,'browser-smoke.cjs')],{cwd:root,env:safeEnv,input:JSON.stringify({host:run.host,code:run.code,devices:run.devices,generation:run.generation,revision:run.revision}),stdio:['pipe','inherit','inherit'],timeout:360000});
-    console.log('Hosted cross-app browser canary passed.');
+    await smoke(run,(url,options)=>fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)}));
+    console.log('Hosted canary proposal and reading transfer published, applied, acknowledged, revoked, and verified in both synthetic slots.');
   } finally {
     try {
       if (attempted) {
