@@ -1,43 +1,73 @@
-import {towns} from './engine.mjs'
-const colors=['#947b54','#436680','#885548','#776340','#965f35','#526c52']
-export function draw(canvas,g,selected,choose){
- const ctx=canvas.getContext('2d')
- canvas.width=840;canvas.height=680;ctx.scale(2,2)
- ctx.fillStyle='#162935';ctx.fillRect(0,0,420,340)
- const land=new Path2D('M 0 238 L 71 227 80 178 56 146 99 148 120 125 169 94 171 57 186 56 195 103 239 90 287 89 312 21 420 0 420 222 370 206 315 224 301 260 253 243 213 215 219 249 249 292 232 301 196 278 165 242 148 270 120 265 89 309 19 323 0 303 Z M 23 29 L 61 14 77 49 69 66 92 100 104 120 41 133 61 110 39 98 48 74 Z M 12 74 L 31 60 34 95 5 98 Z M 188 314 L 224 308 215 330 Z M 147 282 L 161 275 158 302 145 304 Z')
- ctx.save();ctx.clip(land)
- const pixels=ctx.createImageData(840,680),data=pixels.data
- const rgb=colors.map(s=>s.slice(1).match(/../g).map(x=>parseInt(x,16)))
- let seed=54
- for(let y=0;y<680;y++)for(let x=0;x<840;x++){
-  const ax=x/2+3*Math.sin(y/19)+Math.sin(y/5),ay=y/2+3*Math.cos(x/26)+Math.cos(x/5)
-  let first=Infinity,second=Infinity,k=0
-  for(let j=0;j<towns.length;j++){
-   const v=(ax-towns[j][2])**2+(ay-towns[j][3])**2
-   if(v<first){second=first;first=v;k=j}else if(v<second)second=v
+import {towns,links} from './engine.mjs'
+const terrain=new Image()
+terrain.src=new URL('./terrain.webp',import.meta.url).href
+// Illustrative map coordinates. Ownership is tracked per city.
+const points=[[115,178],[84,145],[86,99],[121,235],[145,283],[144,324],
+ [240,166],[178,188],[266,239],[428,100],[371,58],[409,213],
+ [57,371],[65,330],[116,354],[245,356],[190,292],[187,309]]
+const colors=['#ae8168','#5783a7','#a55749','#96514b','#c4954c','#738858']
+export function draw(canvas,g,city,pick){
+ const ctx=canvas.getContext('2d'),zoom=canvas.parentElement.classList.contains('zoom')
+ canvas.width=canvas.height=1000
+ ctx.scale(2,2)
+ const owner=i=>g.cities[i].owner
+ const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
+ function paint(){
+  ctx.fillStyle='#192725';ctx.fillRect(0,0,500,500)
+  if(terrain.naturalWidth){
+   ctx.drawImage(terrain,0,0,500,500)
+   canvas.dataset.terrain='ready'
   }
-  seed=(Math.imul(seed,1664525)+1013904223)>>>0
-  const shade=(seed/4294967296-0.5)*23+5*Math.sin(ax/6+Math.cos(ay/8))+3*Math.sin(ay/3)
-  const idx=(840*y+x)*4
-  for(let j=0;j<3;j++)data[idx+j]=rgb[g.cities[k].owner][j]+shade+(second-first<115?44:0)
-  data[idx+3]=255
+  ctx.fillStyle='#07151c55';ctx.fillRect(0,0,500,500)
+  points.forEach(([x,y],i)=>{
+   const tint=ctx.createRadialGradient(x,y,0,x,y,65)
+   tint.addColorStop(0,colors[owner(i)]+'b0');tint.addColorStop(1,colors[owner(i)]+'00')
+   ctx.fillStyle=tint;ctx.fillRect(x-65,y-65,130,130)
+  })
+  for(const [a,b] of links){
+   ctx.strokeStyle=owner(a)===owner(b)?'#e5dbc26b':'#e5dbc22b'
+   ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(...points[a]);ctx.lineTo(...points[b]);ctx.stroke()
+  }
+  for(const op of g.ops){
+   const dest=points[op.target]
+   const origin=links.filter(l=>l.includes(op.target)).flat().filter(i=>i!==op.target&&owner(i)===op.from)
+    .map(i=>points[i]).sort((a,b)=>distance(a,dest)-distance(b,dest))[0]
+   if(!origin)continue
+   const length=distance(dest,origin)
+   ctx.save();ctx.translate(...origin);ctx.rotate(Math.atan2(dest[1]-origin[1],dest[0]-origin[0]))
+   ctx.strokeStyle=ctx.fillStyle=op.from===g.player?'#ffda8c':'#ff8368'
+   ctx.lineWidth=3;ctx.setLineDash(op.begin>g.time?[6,4]:[])
+   ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(length-12,0);ctx.stroke()
+   ctx.beginPath();ctx.moveTo(length-6,0);ctx.lineTo(length-17,-6);ctx.lineTo(length-17,6);ctx.fill()
+   ctx.translate(length*.42,0);ctx.rotate(-Math.atan2(dest[1]-origin[1],dest[0]-origin[0]))
+   ctx.fillStyle=op.from===g.player?'#354957':'#783e36';ctx.strokeStyle='#f4e3bc';ctx.lineWidth=1.5;ctx.setLineDash([])
+   ctx.fillRect(-11,-7,22,14);ctx.strokeRect(-11,-7,22,14)
+   ctx.beginPath();ctx.moveTo(-11,-7);ctx.lineTo(11,7);ctx.moveTo(-11,7);ctx.lineTo(11,-7);ctx.stroke();ctx.restore()
+  }
+  points.forEach(([x,y],i)=>{
+   const mine=owner(i)===g.player
+   ctx.save();ctx.translate(x,y)
+   ctx.strokeStyle='#191b19';ctx.lineWidth=2;ctx.fillStyle=mine?'#ffda81':'#eae4d7'
+   ctx.beginPath()
+   if(mine){ctx.rotate(Math.PI/4);ctx.rect(-5,-5,10,10);ctx.rotate(-Math.PI/4)}
+   else ctx.arc(0,0,5,0,7)
+   ctx.fill();ctx.stroke()
+   if(i===city){ctx.strokeStyle='#ffdc8c';ctx.beginPath();ctx.arc(0,0,11,0,7);ctx.stroke()}
+   if(zoom||i%3===0||i===city){
+    const left=[7,9,10,11,13,17].includes(i)
+    ctx.textAlign=left?'right':'left';ctx.textBaseline='middle'
+    ctx.font='bold '+(zoom?12:17)+'px system-ui';ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeStyle='#131816'
+    const label=[towns[i][0],left?-14:14,0]
+    ctx.strokeText(...label);ctx.fillText(...label)
+   }
+   ctx.restore()
+  })
  }
- const tile=document.createElement('canvas');tile.width=840;tile.height=680
- tile.getContext('2d').putImageData(pixels,0,0);ctx.drawImage(tile,0,0,420,340)
- ctx.restore();ctx.strokeStyle='#ccb99488';ctx.stroke(land)
- for(const op of g.ops){
-  const [, ,x,y]=towns[op.target]
-  ctx.strokeStyle='#ffc48b';ctx.setLineDash([4,3]);ctx.beginPath();ctx.arc(x,y,13,0,7);ctx.stroke()
- }
- ctx.setLineDash([]);ctx.textAlign='center';ctx.font='bold 12px system-ui'
- towns.forEach(([name,,x,y],i)=>{
-  ctx.beginPath();ctx.arc(x,y,i===selected?7:4,0,7)
-  ctx.fillStyle=g.cities[i].owner===g.player?'#ffd483':'#efe5d0';ctx.fill();ctx.strokeStyle='#211c17';ctx.stroke()
-  ctx.lineWidth=3;ctx.strokeText(name,x,y-10);ctx.fillText(name,x,y-10);ctx.lineWidth=1
- })
  canvas.onclick=e=>{
-  const r=canvas.getBoundingClientRect()
-  const dist=towns.map(([,,x,y])=>Math.hypot((e.clientX-r.left)*420/r.width-x,(e.clientY-r.top)*340/r.height-y+4))
-  if(Math.min(...dist)<32)choose(dist.indexOf(Math.min(...dist)))
+  const r=canvas.getBoundingClientRect(),p=[500*(e.clientX-r.left)/r.width,500*(e.clientY-r.top)/r.height]
+  const ds=points.map(a=>distance(a,p)),min=Math.min(...ds)
+  if(min<24)pick(ds.indexOf(min))
  }
+ paint()
+ if(!terrain.complete)terrain.addEventListener('load',()=>{if(canvas.isConnected)paint()},{once:true})
 }

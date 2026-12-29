@@ -1,0 +1,51 @@
+import {names,towns,fronts,hour,officerName} from './engine.mjs'
+
+export function readiness(units){
+ if(!units.length)return 0
+ return Math.round(units.reduce((n,u)=>n+(u.strength+u.gear+u.morale+100-u.fatigue)/4,0)/units.length)
+}
+
+// A division can have detached brigades. List each only under its current corps.
+export function formations(c,front){
+ const groups=new Map()
+ c.units.forEach((unit,index)=>{
+  if(unit.front!==front)return
+  if(!groups.has(unit.division))groups.set(unit.division,[])
+  groups.get(unit.division).push(index)
+ })
+ return [...groups.entries()].sort(([a],[b])=>a-b)
+}
+export function transfer(g,c,indices,to){
+ if(!Number.isInteger(to)||to<0||to>2||!indices.length)throw Error('배속 전역을 확인하세요.')
+ const units=indices.map(i=>c.units[i])
+ if(units.some(u=>!u||u.arrival>g.time||u.front===to))throw Error('이동 중이거나 이미 배속된 부대입니다.')
+ const from=units[0].front
+ if(units.some(u=>u.front!==from))throw Error('원 소속을 다시 확인하세요.')
+ if(g.ops.some(o=>o.from===g.player&&o.front===from)&&
+   !c.units.some(u=>u.front===from&&u.arrival<=g.time&&!units.includes(u)))
+  throw Error('작전 중인 군단의 마지막 부대입니다. 먼저 작전을 중지하세요.')
+ for(const unit of units){unit.front=to;unit.arrival=g.time+12*hour}
+}
+export function brief(g){
+ const c=g.countries[g.player],reports=[]
+ for(const o of g.ops){
+  if(o.from!==g.player&&o.enemy!==g.player)continue
+  const incoming=o.enemy===g.player, pending=o.begin>g.time
+  const eta=Math.ceil(((pending?o.begin:o.end)-g.time)/hour)
+  reports.push({level:incoming?0:1,title:towns[o.target][0]+' · '+(incoming?'적군 공세':'아군 '+o.kind+' 작전'),
+   detail:names[o.from]+' '+fronts[o.front]+'전역 · '+eta+'시간 후 '+(pending?'개시 예정':'종료 예정'),op:o,art:0})
+ }
+ c.theaters.forEach((t,f)=>{
+  const units=c.units.filter(u=>u.front===f)
+  const moving=units.filter(u=>u.arrival>g.time)
+  if(moving.length)reports.push({level:2,title:fronts[f]+'전역 · 증원 이동 중',detail:moving.length+'개 여단 · 첫 도착까지 '+Math.ceil((Math.min(...moving.map(u=>u.arrival))-g.time)/hour)+'시간',front:f,art:0})
+  if(!units.length&&f!==2)reports.push({level:0,title:fronts[f]+'전역 · 주둔 병력 없음',detail:'예비전력 배속을 검토하세요.',front:f,art:0})
+  else if(units.length&&t.ratio<75)reports.push({level:t.ratio<45?0:1,title:fronts[f]+'전역 · 보급 부족',detail:'보급 충족률 '+t.ratio+'% · 우선순위 확인',front:f,art:2})
+ })
+ g.cities.forEach((city,id)=>{
+  if(city.owner===g.player&&city.anger>=65)reports.push({level:city.anger>=85?0:1,title:towns[id][0]+' · 민심 악화',detail:'불만 '+Math.round(city.anger)+' · 민생 지원 검토',policy:true,art:2})
+ })
+ const candidates=c.staff.filter(h=>h.merit>=2&&h.rank<3).sort((a,b)=>b.merit-a.merit)
+ if(candidates.length)reports.push({level:2,title:'인사국 · 진급 검토 '+candidates.length+'명',detail:officerName(g.player,candidates[0].id)+' 외 후보 명단 확인',personnel:true,art:1})
+ return reports.sort((a,b)=>a.level-b.level)
+}

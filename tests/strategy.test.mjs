@@ -59,3 +59,25 @@ test('automatic operations cannot eliminate the last city while away',()=>{
   assert.equal(new Set(g.cities.map(c=>c.owner)).size,6)
  }
 })
+import {brief,formations,readiness,transfer} from '../strategy/briefing.mjs'
+test('division and detachment transfer keeps staff and blocks double orders',()=>{
+ const g=start(2,t,new Map(),37),c=g.countries[2],staff=structuredClone(c.staff)
+ const [d,group]=formations(c,0)[0]
+ assert.equal(d,0);assert.equal(readiness(group.map(i=>c.units[i])),96)
+ transfer(g,c,group,1)
+ assert.equal(brief(g)[0].front,1)
+ assert.equal(c.units[0].arrival,t+12*hour)
+ assert.throws(()=>transfer(g,c,[4,0],2))
+ assert.equal(c.units[4].front,1)
+ assert.deepEqual(c.staff,staff)
+ order(g,2,0,0)
+ assert.throws(()=>transfer(g,c,[2,3],2))
+ validate(g)
+})
+test('incoming report precedes low supply and promotions',()=>{
+ const g=start(2,t,new Map(),7),c=g.countries[2]
+ c.staff[0].merit=2;c.theaters[0].ratio=70
+ order(g,0,7,1,'도시',true)
+ assert.deepEqual(brief(g).map(x=>x.level),[0,1,2])
+ assert.equal(brief(g)[0].op.target,7)
+})
