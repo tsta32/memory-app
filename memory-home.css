@@ -5,15 +5,7 @@ html[data-study-language=en] .memoryReady{--hero:#19458c;--active:#79b4ff}
 .memoryReady #studyLanguage:not([hidden]){position:absolute;top:9px;right:0;display:flex;gap:0;z-index:3;background:#100f0eed;border:1px solid #f2e1c2;border-radius:9px;overflow:hidden}
 .memoryReady #studyLanguage button{color:var(--pen);border:0;background:none;padding:7px 11px;font:750 14px system-ui;border-radius:7px}
 .memoryReady #studyLanguage button.active{background:var(--hero);color:white;box-shadow:0 0 0 1px #ffedd2}
-.memoryReady:has(#quizPane.active) #memoryLandscape{position:relative;display:flex;flex-direction:column;margin:0 -16px;isolation:isolate;overflow:hidden;background:var(--paper);color:var(--pen);height:max(500px,calc(100dvh - var(--nav) - max(16px,env(safe-area-inset-top)) - env(safe-area-inset-bottom)))}
-#memoryLandscape .sky,#memoryLandscape .weather{position:absolute;inset:0 0 117px;z-index:-2}
-#memoryLandscape .sky{background-image:var(--town);background-size:200% 200%;background-position:var(--town-x) var(--town-y);transform:scale(1.015);background-repeat:no-repeat}
-#memoryLandscape .weather{background:linear-gradient(180deg,#100e0c73,transparent 24%);z-index:-1}
-[data-night=yes] #memoryLandscape .sky{filter:brightness(.72) saturate(.88)}
-.memoryReady[data-mood=storm] #memoryLandscape .sky{filter:saturate(.45) brightness(.67)}
-[data-mood=storm] .weather:after{content:"";position:absolute;inset:23% 0 0;background:repeating-linear-gradient(110deg,transparent 0 24px,#e3f2ff4d 25px,transparent 26px 55px);mask-image:linear-gradient(transparent,black)}
-.memoryReady[data-mood=festival] #memoryLandscape .sky{filter:saturate(1.13)}
-#village{position:relative;flex:1;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:end;border:none;background:none;padding:0 0 10px;transform:none}
+.memoryReady:has(#quizPane.active) #memoryLandscape{position:relative;display:flex;flex-direction:column;margin:0 -16px;isolation:isolate;overflow:hidden;background:var(--paper);color:var(--pen);padding-top:72px}
 .drawer{position:relative;flex:none;display:grid;gap:13px;padding:13px 16px 12px;background:var(--paper);border-top:1px solid #201c18}
 #summary{font:750 16px system-ui;color:var(--pen);border:1px solid var(--line);background:#161515;border-radius:9px;padding:8px 0}
 .launch{display:flex;gap:10px}
@@ -26,12 +18,8 @@ html[data-study-language=ja] #memoryLandscape #startWordBtn{display:none}
 .memoryReady .main-tab{font:750 clamp(10px,3.1vw,13px) system-ui;margin:0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;height:var(--nav);gap:5px;padding:0 0 10px;background:none;border:0;border-radius:0;color:var(--pen)}
 .memoryReady .main-tab[hidden]{display:none!important}
 .memoryReady .main-tab.active{color:var(--active)}
-.memoryReady:has(#quizPane.active) #backToTown{display:block;margin:14px 0}
+.memoryReady:has(#quizPane.active) #backToTown{display:block;margin:10px 0}
 #quizPane{scroll-margin-top:64px}
-#townDetails{width:min(90vw,410px);max-height:80dvh;overflow:auto;border:1px solid #a68b66;padding:22px;border-radius:16px;background:#161515;color:#fff4dc;font:500 14px/1.65 system-ui}
-#townDetails form{float:right}
-#townDetails h3{margin:16px 0 2px;color:#edc686}
-#townDetails::backdrop{background:#100f0dd6}
 @media(max-height:680px){
  
  .drawer{gap:8px;padding:10px 14px}
@@ -64,7 +52,6 @@ body:has(.memoryReady:not([style*="display: none"])){background:#101011}
 .memoryReady #urgencyDetails{padding-top:12px}
 #townBanner{position:relative;isolation:isolate;overflow:hidden;margin:0 -16px -20px;padding:71px 20px 35px;display:grid;gap:3px;background:var(--bg);color:var(--pen);pointer-events:none}
 #townBanner:before,#townBanner:after{content:"";position:absolute;z-index:-1}
-#townBanner:before{width:100%;aspect-ratio:2/3;top:50%;left:0;transform:translateY(-48%) scale(1.02);background:var(--town) var(--town-x) var(--town-y)/200% 200%}
 #townBanner:after{inset:0;background:linear-gradient(100deg,var(--bg) 6%,transparent 88%),linear-gradient(var(--bg),transparent 55%,var(--bg))}
 #townBanner span{font:750 13px system-ui;color:var(--accent-text)}
 #townBanner strong{font:850 26px system-ui;letter-spacing:-1px}
@@ -103,24 +90,6 @@ body:has(.memoryReady:not([style*="display: none"])){background:#101011}
 .memoryReady:is([data-period=wood],[data-period=crest]) #studyLanguage button{background-color:#222738;padding-bottom:13px;border-top:3px solid #795735}
 .memoryReady:is([data-period=wood],[data-period=crest]) #studyLanguage .active{background-color:var(--hero)}
 .memoryReady:is([data-period=steam],[data-period=steel],[data-period=radio],[data-period=digital]) #studyLanguage .active:before{content:"";display:inline-block;width:7px;height:7px;background:var(--active);border-radius:50%;box-shadow:0 0 5px var(--active);margin-right:5px}
-#memoryLandscape .sky,#memoryLandscape .weather{inset:0 0 145px}
-#memoryLandscape .weather{background:linear-gradient(#07080aec,transparent 40%)}
-#village{padding:0;overflow:hidden}
-#townName{position:absolute;top:57px;left:16px;text-align:left;font:900 clamp(18px,5vw,24px) var(--face);color:var(--pen);text-shadow:0 1px 5px #000,1px 1px 2px black}
-#townName b{background:var(--hero);padding:1px 6px;font-size:.85em;border:1px solid #ffe5bd80}
-#townName small{display:block;font:700 13px var(--face);margin-top:5px}
-#troopCount{position:absolute;right:9px;bottom:5px;color:#fff0d5;font:700 12px var(--face);background:#100e0ddd;padding:4px 8px;border-left:2px solid var(--active)}
-.party{position:absolute;inset:0 0 24px;container-type:size}
-.unit{position:absolute;display:block;aspect-ratio:1;transform:translate(-50%,-70%);background:url(troops.webp) var(--pos)/500% 400% no-repeat;filter:drop-shadow(2px 3px 1px #0009);max-width:15cqh}
-.unit.support{background-image:url(support.webp);max-width:25cqh}
-@media(prefers-reduced-motion:no-preference){
- .trooper{animation:drill 6s var(--delay) infinite;transform-origin:50% 80%}
- .support{animation:patrol 16s var(--delay) ease-in-out infinite}
- [data-mood=storm] .weather:after{animation:rain 1.3s linear infinite}
- @keyframes drill{0%,28%,60%,100%{translate:0 0}36%,51%{translate:4% -2%;rotate:3deg}43%{translate:6% 0;rotate:5deg}}
- @keyframes patrol{50%{translate:7% 2%}}
- @keyframes rain{to{background-position:0 160px}}
-}
 .memoryReady .drawer,.memoryReady .main-tabs{background:var(--skin);border-top:1px solid var(--rim)}
 .memoryReady .drawer{height:145px;gap:5px;padding:8px 14px;grid-template-rows:25px 8px 34px 1fr}
 .today{display:flex;justify-content:space-between;align-items:center;font:900 19px var(--face)}
@@ -144,7 +113,6 @@ html[data-study-language=ja] .memoryReady #launchMain{background:repeating-radia
 .memoryReady .pane h2{color:var(--pen);background:var(--skin);padding:9px;border-left:3px solid var(--active)}
 .memoryReady .pane :is(input,select,textarea){font-family:system-ui,sans-serif}
 
-#village{border-radius:0}
 #townBanner:before{aspect-ratio:1}
 #tabAllCards:not([hidden]) + #tabAllWords:before{--col:47.05882%;transform:rotate(10deg) scale(.85);filter:sepia(.7)}
 #tabAllCards:not([hidden]) + #tabAllWords{position:relative}
@@ -152,5 +120,3 @@ html[data-study-language=ja] .memoryReady #launchMain{background:repeating-radia
 .memoryReady[data-period=radio] #todayCount,.memoryReady[data-period=digital] #todayCount{color:var(--active);font-family:monospace}
 .memoryReady:is([data-period=steel],[data-period=steam]) #todayCount{box-shadow:inset 0 2px 5px black;background:#171611;padding:2px 7px;border:1px solid var(--rim);font-family:monospace}
 .memoryReady[data-period=crest] .gauge:before{clip-path:polygon(0 22%,88% 0,100% 35%,92% 49%,99% 72%,76% 85%,1% 100%)}
-.memoryReady[data-mood=festival] .weather:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 32%,#ffcf7725,transparent 60%)}
-@media(max-height:680px){#townName{top:49px;font-size:17px}.memoryReady .memoryBrand h1{max-width:120px}}
