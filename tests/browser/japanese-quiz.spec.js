@@ -52,6 +52,7 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     await expect(page.locator('#japaneseCount')).toHaveValue('5');
     await expect(page.locator('#tabAllCards')).toBeHidden();
     await expect(page.locator('#tabAllWords')).toHaveText('전체 표현');
+    await expect(page.locator('#tabReadingVocab')).toBeHidden();
     await page.locator('#tabAllWords').click();
     await expect(page.locator('#allWordsList')).toContainText('話しています');
     // Search must keep colored Japanese runs inline inside the source sentence.
@@ -89,7 +90,8 @@ for(const viewport of [{width:390,height:844},{width:1366,height:768}]){
     const attempts=await page.evaluate(()=>Object.entries(JSON.parse(localStorage.getItem('srs_settings_v1'))).filter(([key])=>key.includes(':attempt:')));
     expect(attempts).toHaveLength(1);expect(attempts[0][0]).toMatch(/^japaneseQuiz.v1:/);
     await page.locator('#studyEnglish').click();
-    await expect(page.locator('#tabAllCards')).toBeVisible();await expect(page.locator('#tabAllWords')).toHaveText('전체 단어');
+    await expect(page.locator('#tabAllCards')).toBeVisible();await expect(page.locator('#tabAllWords')).toHaveText('템플릿 단어');
+    await expect(page.locator('#tabReadingVocab')).toBeVisible();
     await expect(page.locator('#startBtn')).toBeVisible();
   });
 }
