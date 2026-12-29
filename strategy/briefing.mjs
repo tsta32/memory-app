@@ -29,20 +29,21 @@ export function readiness(g,f,network=routes(g,g.player)){
  const assigned=c.units.filter(u=>u.front===f)
  const ready=assigned.filter(u=>u.arrival<=g.time)
  const base={front:f,art:0,level:0}
- if(!ready.length){
+ const risk=assigned.filter(u=>fill(u)<.7).length
+ if(!ready.length&&!risk){
   if(f===2||assigned.length&&assigned.every(u=>u.arrival>g.time)&&!g.ops.some(o=>o.from===g.player&&o.front===f))return
   return {...base,title:fronts[f]+' · 주둔 병력 없음',detail:towns[t.base][0]+' · 예비전력 배속 검토'}
  }
- const {score,risk}=strength(ready,t.ratio,g.time)
+ const {score}=strength(ready,t.ratio,g.time)
  const reasons=[]
  const isolated=!network.has(t.base)
  if(isolated)reasons.push('보급로 단절')
  if(risk)reasons.push(risk+'개 여단 정원 70% 미만')
  if(t.ratio<75)reasons.push('보급 '+t.ratio+'%')
- if(ready.some(u=>[4,5].some(k=>u.count[k]<full(u)[k]*.5)))reasons.push('중장비 50% 미만')
- if(ready.some(u=>u.gear<60))reasons.push('정비 불량')
- if(ready.some(u=>u.morale<55))reasons.push('사기 저하')
- if(ready.some(u=>u.fatigue>=65))reasons.push('피로 누적')
+ if(assigned.some(u=>[4,5].some(k=>u.count[k]<full(u)[k]*.5)))reasons.push('중장비 50% 미만')
+ if(assigned.some(u=>u.gear<60))reasons.push('정비 불량')
+ if(assigned.some(u=>u.morale<55))reasons.push('사기 저하')
+ if(assigned.some(u=>u.fatigue>=65))reasons.push('피로 누적')
  if(score>=65&&!reasons.length)return
  const urgent=isolated||risk||score<45||t.ratio<45
  return {...base,level:urgent?0:1,title:fronts[f]+' · '+(risk?'병력 위험':isolated?'군단 고립':t.ratio<75?'보급 부족':'전투력 저하'),
