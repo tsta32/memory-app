@@ -343,7 +343,7 @@ test('word management drives quiz scope and review without altering its source c
   await importRange(page,'identified','파악하고');
   await importRange(page,'followed up','후속 조치를 했다');
   const before=await stored(page);
-  await page.getByRole('button',{name:'전체 단어',exact:true}).click();
+  await page.getByRole('button',{name:'템플릿 단어',exact:true}).click();
   const rows=page.locator('#allWordsList .fc-row');
   await expect(rows).toHaveCount(2);
   const row=rows.filter({has:page.locator('.fc-en',{hasText:'followed up'})});
