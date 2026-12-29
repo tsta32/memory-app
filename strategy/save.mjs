@@ -1,7 +1,7 @@
 import {fronts,divisions,independent} from './organization.mjs'
 import {roads} from './atlas.mjs'
 import {templates,full} from './forces.mjs'
-import {advance,day,start} from './engine.mjs'
+import {advance,day,start,postState} from './engine.mjs'
 const invalid=()=>{throw Error('게임 백업 형식 또는 데이터가 올바르지 않습니다.')}
 const integer=(x,max)=>Number.isSafeInteger(x)&&x>=0&&x<=max
 function shape(sample,value){
@@ -11,7 +11,7 @@ function shape(sample,value){
  }else if(typeof sample==='object'){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==Object.keys(sample).length)invalid()
   for(const k of Object.keys(sample))shape(sample[k],value[k])
- }else if(typeof value!==typeof sample||typeof value==='number'&&(!Number.isFinite(value)||value<0||value>Number.MAX_SAFE_INTEGER))invalid()
+ }else if(typeof value!==typeof sample||typeof value==='number'&&(!Number.isFinite(value)||value<0&&!(sample===-1&&value===-1)||value>Number.MAX_SAFE_INTEGER))invalid()
 }
 // Old v2 saves lack personal grades. Convert before any offline staff exchanges.
 // For imported backups this runs only after checking the original checksum.
@@ -19,6 +19,23 @@ function withGrades(g){
  if(!Array.isArray(g?.countries)||g.countries.length!==6)return g
  if(!g.countries.every(c=>Array.isArray(c?.staff)&&c.staff.length<=88&&c.staff.every(h=>h&&typeof h==='object'&&!Object.hasOwn(h,'grade'))))return g
  for(const c of g.countries)for(const h of c.staff)h.grade=h.rank
+ return g
+}
+function upgrade(g){
+ withGrades(g)
+ if(g?.version===2&&Array.isArray(g.countries)&&g.countries.length===6&&g.countries.every(c=>c&&!Object.hasOwn(c,'wear')&&Array.isArray(c.theaters)&&c.theaters.length<=8&&Array.isArray(c.units)&&c.units.length<=48)){
+  for(const c of g.countries){
+   c.wear=0
+   for(const t of c.theaters){
+    if(!t||Object.keys(postState(0)).some(k=>Object.hasOwn(t,k)))invalid()
+    Object.assign(t,postState(g.time))
+   }
+   for(const u of c.units){
+    if(!u||Object.hasOwn(u,'tradition'))invalid()
+    u.tradition=0
+   }
+  }
+ }
  return g
 }
 export function validate(g){
@@ -42,6 +59,14 @@ export function validate(g){
  for(const o of g.ops)if(!integer(o.from,5)||!integer(o.enemy,5)||!integer(o.target,roads.length-1)||!integer(o.origin,roads.length-1)||!roads[o.target].includes(o.origin)||!integer(o.front,g.countries[o.from].theaters.length-1)||o.front===2||!['도시','교전','대규모'].includes(o.kind)||o.end<o.begin)invalid()
  for(const x of g.cities)if(!integer(x.owner,5)||!integer(x.focus,2)||x.anger>100||x.dev>100)invalid()
  for(const c of g.countries){
+  if(c.wear>100||c.units.some(u=>!integer(u.tradition,30)))invalid()
+  for(const t of c.theaters){
+   if(!integer(t.stance,5)||![t.goal,t.seen].every(v=>v===-1||integer(v,roads.length-1))||
+    !integer(t.next,8640000000000000)||t.dug>g.time||t.stamp>g.time||
+    (t.goal===-1?t.next!==0:t.next<=g.time||t.goal===t.base)||
+    !integer(t.confidence,100)||!integer(t.estimate,1000000)||
+    !integer(t.battles,10000000)||!integer(t.victories,t.battles)||!integer(t.holds,t.victories))invalid()
+  }
   if(!c.policy.every(v=>integer(v,2)))invalid()
   for(const t of c.theaters)if(!integer(t.base,roads.length-1)||!integer(t.recruit,2)||!integer(t.supply,2))invalid()
   for(const u of c.units)if(!integer(u.front,c.theaters.length-1)||(u.division!==independent&&!integer(u.division,divisions(c)-1))||!integer(u.type,templates.length-1)||u.count.some((n,k)=>!integer(n,full(u)[k]))||u.gear>100||u.morale>100||u.fatigue>100)invalid()
@@ -58,7 +83,7 @@ export async function unpack(raw){
  const x=JSON.parse(raw)
  if(x?.format==='memory-strategy-1')throw Error('18개 도시 버전은 호환되지 않습니다.')
  if(x?.format!=='memory-strategy-2'||await digest(x.game)!==x.checksum)invalid()
- return validate(withGrades(x.game))
+ return validate(upgrade(x.game))
 }
 // Single record transaction serializes all tabs. Abort without replacing the last good save.
 export function commit(rev,counts,action){
@@ -76,7 +101,7 @@ export function commit(rev,counts,action){
     try{
      const prev=read.result,now=Date.now()
      if(action&&rev!==(prev?.rev||0))throw Error('다른 창에서 변경됨 · 다시 열어주세요.')
-     const game=prev?advance(withGrades(prev.game),now,counts):null
+     const game=prev?advance(upgrade(prev.game),now,counts):null
      const result=action?.(game,now)||game
      if(!result){next={rev:0,game:null};return}
      next={rev:(prev?.rev||0)+1,game:validate(result)}

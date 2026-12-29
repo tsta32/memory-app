@@ -66,7 +66,7 @@ test('division and detachment transfer keeps staff and blocks double orders',()=
  assert.equal(d,0);assert.ok(strength(group.map(i=>c.units[i]),100,t).score<100)
  transfer(g,c,group,1)
  assert.equal(brief(g)[0].front,1)
- assert.equal(c.units[0].arrival,t+12*hour)
+ assert.equal(c.units[0].arrival,t+itinerary(g,2,c.theaters[0].base,[c.theaters[1].base]).hours*hour)
  assert.throws(()=>transfer(g,c,[4,0],2))
  assert.equal(c.units[4].front,1)
  assert.deepEqual(c.staff,staff)
@@ -87,6 +87,7 @@ import {towns,roads,sizes,zones,routes} from '../strategy/atlas.mjs'
 const id=name=>towns.findIndex(x=>x[0]===name)
 test('supply paths, fronts and armistice',()=>{
  const g=start(1,t,new Map(),3)
+ for(const w of g.wars)if(w.a!==1&&w.b!==1||![0,2].includes(w.a===1?w.b:w.a))w.until=t+10*D
  assert.equal(towns.length,126)
  sizes.forEach((n,i)=>assert.equal(routes(g,i).size,n))
  assert.equal(zones(g,1).length,0)
@@ -95,16 +96,22 @@ test('supply paths, fronts and armistice',()=>{
  assert.equal(defender(g,1,id('스트라스부르')),1)
  order(g,1,id('도버'),0)
  assert.throws(()=>order(g,1,id('도버'),1))
+ assert.equal(zones(g,1).length,0)
+ assert.equal(g.countries[1].theaters[0].base,id('파리'))
+ advance(g,g.ops[0].begin,new Map())
  assert.match(zones(g,1)[0].label,/국지전/)
  g.cities[id('칼레')].owner=0
- advance(g,t+hour,new Map())
+ advance(g,g.time+hour,new Map())
  assert.equal(g.ops.length,0)
  diplomacy(g,relation(g,1,2),2)
  order(g,1,id('트리어'),0)
  order(g,1,id('카를스루에'),1)
+ advance(g,Math.max(...g.ops.map(o=>o.begin)),new Map())
  assert.equal(zones(g,1).length,1)
- g.time=t+D+hour
+ g.time+=D+hour
  diplomacy(g,relation(g,1,2),3)
+ assert.ok(!g.ops.some(o=>[o.from,o.enemy].includes(2)&&[o.from,o.enemy].includes(1)))
+ if(relation(g,1,0).state===2)diplomacy(g,relation(g,1,0),3)
  assert.equal(zones(g,1).length,0)
 })
 test('refit conserves people, equipment does not appear, deficits affect combat',()=>{
@@ -157,7 +164,7 @@ test('all levels raise without renumbering command assignments, survive restore 
  g.ops=[]
  order(g,1,id('도버'),3,'교전')
  assert.deepEqual(await unpack(await backup(g)),g)
- advance(g,t+D+13*hour,new Map())
+ advance(g,g.ops.find(o=>o.from===1&&o.front===3).end,new Map())
  assert.ok(g.log.some(l=>l.msg.startsWith('제3군단 전적')))
  validate(g)
 })
@@ -203,4 +210,52 @@ test('personal grades survive swaps, old backups upgrade and corrupt grades fail
  await assert.rejects(unpack(await backup(g)))
  delete h.grade
  await assert.rejects(unpack(await backup(g)))
+})
+import {postState,relocate,entrench,defenseFactor,itinerary,modifiers,stance} from '../strategy/engine.mjs'
+test('march time, defensive tradeoffs, reserve autonomy and recovery',async()=>{
+ const g=start(1,t,new Map(),48),c=g.countries[1],a=c.theaters[0]
+ a.stance=4
+ const goal=id('칼레'),base=a.base
+ const route=itinerary(g,1,base,[goal])
+ assert.ok(route.hours>0)
+ assert.equal(stance(g,1,0),4)
+ assert.deepEqual(modifiers[4],[.6,1.4])
+ assert.equal(entrench({...g,time:t+14*D},a),.45)
+ assert.equal(defenseFactor({...g,time:t+14*D},1,0,base),1.45)
+ relocate(g,0,goal)
+ assert.equal(a.base,base)
+ assert.equal(entrench(g,a),0)
+ assert.deepEqual(await unpack(await backup(g)),g)
+ advance(g,t+route.hours*hour,new Map())
+ assert.equal(a.base,goal)
+ assert.equal(a.goal,-1)
+ const reserve=c.theaters[2].base
+ advance(g,g.time+2*D,new Map())
+ assert.equal(c.theaters[2].base,reserve)
+ assert.equal(g.penalty,0)
+ assert.ok(!g.ops.some(o=>o.from===1&&(o.kind==='대규모'||o.front===0)))
+})
+test('legacy campaign initializes command fields, partial or invalid state rejected',async()=>{
+ const old=start(1,t,new Map(),45)
+ for(const c of old.countries){
+  delete c.wear
+  for(const u of c.units)delete u.tradition
+  for(const a of c.theaters)for(const k in postState(0))delete a[k]
+ }
+ const g=await unpack(await backup(old))
+ assert.equal(g.countries[1].theaters[0].stance,5)
+ g.countries[1].theaters[0].goal=200
+ await assert.rejects(unpack(await backup(g)))
+ old.countries[0].wear=0
+ await assert.rejects(unpack(await backup(old)))
+})
+test('observations, war wear and battle honors persist independently from staff',async()=>{
+ const g=start(0,t,new Map(),13),c=g.countries[0]
+ diplomacy(g,relation(g,0,1),2)
+ assert.equal(g.countries[1].theaters[0].seen,id('파리'))
+ order(g,0,id('칼레'),0,'교전')
+ advance(g,g.ops[0].end,new Map())
+ assert.equal(c.theaters[0].battles,1)
+ assert.ok(c.wear>0&&c.units[0].tradition>0)
+ assert.deepEqual(await unpack(await backup(g)),g)
 })

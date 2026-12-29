@@ -1,5 +1,5 @@
 import {roads} from "./atlas.mjs"
-import {towns,links,relation,fronts} from './engine.mjs'
+import {towns,links,relation,fronts,itinerary} from './engine.mjs'
 const terrain=new Image()
 terrain.src=new URL('./terrain.webp',import.meta.url).href
 // Illustrative map coordinates. Ownership is tracked per city.
@@ -10,7 +10,11 @@ export function stations(g){
  const rows=towns.map(()=>[])
  for(const [nation,c] of g.countries.entries()){
   if(nation!==g.player&&relation(g,g.player,nation)?.state!==2)continue
-  c.theaters.forEach(({base},f)=>{
+  c.theaters.forEach(({base,seen},f)=>{
+   if(nation!==g.player){
+    if(seen>=0)rows[seen].push({nation,f,here:[true],incoming:0})
+    return
+   }
    const units=c.units.filter(u=>u.front===f)
    const here=units.filter(u=>u.arrival<=g.time)
    if(units.length)rows[base].push({nation,f,here,incoming:units.length-here.length})
@@ -74,6 +78,15 @@ export function draw(canvas,g,city,pick,rows,political=true){
   for(const [a,b] of links){
    ctx.strokeStyle=a===city||b===city?'#eacb84':owner(a)===owner(b)?'#e5dbc26b':'#e5dbc22b'
    ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(...points[a]);ctx.lineTo(...points[b]);ctx.stroke()
+  }
+  for(const t of g.countries[g.player].theaters){
+   if(t.goal<0)continue
+   const route=itinerary(g,g.player,t.base,[t.goal])
+   if(!route)continue
+   ctx.save();ctx.setLineDash([4,3]);ctx.strokeStyle='#96dafa';ctx.lineWidth=zoom?1:2.5
+   ctx.beginPath();ctx.moveTo(...points[t.base])
+   for(const id of route.path.slice(1))ctx.lineTo(...points[id])
+   ctx.stroke();ctx.restore()
   }
   for(const op of g.ops){
    if(op.from!==g.player&&op.enemy!==g.player)continue

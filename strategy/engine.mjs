@@ -2,8 +2,8 @@ import {fronts,slot,leader,independent,divisions,field,estimate} from './organiz
 export {fronts} from './organization.mjs'
 // Pure simulation. Time and daily aggregate counts are supplied by the host.
 export const names=['영국','프랑스','독일','소련','스페인','이탈리아']
-import {towns,capital,roads,distance,routes,sizes,role,zones} from './atlas.mjs'
-import {templates,fill,full,allocate,available,nominal,missing} from './forces.mjs'
+import {towns,links,capital,roads,distance,routes,sizes,role,zones} from './atlas.mjs'
+import {sum,templates,fill,full,allocate,available,nominal,missing} from './forces.mjs'
 export {towns,links} from './atlas.mjs'
 export {types} from './forces.mjs'
 export const costs=[80,100,150,300,400,600]
@@ -31,6 +31,128 @@ export function activity(raw){
  }
  return result
 }
+// Command state stays in the local campaign. Dates are simulation timestamps.
+export const doctrines=['총공세','적극 공세','균형','적극 방어','철벽방어','자율']
+export const modifiers=[[1.25,.8],[1.12,.9],[1,1],[.85,1.2],[.6,1.4]]
+export function postState(now){
+ return {stance:5,goal:-1,next:0,dug:now,battles:0,victories:0,holds:0,seen:-1,stamp:0,estimate:0,confidence:0}
+}
+export function stance(g,i,f){
+ const c=g.countries[i],t=c.theaters[f]
+ if(t.stance!==5)return t.stance
+ if(t.ratio<65||g.ops.some(o=>o.enemy===i&&o.target===t.base))return 4
+ return [1,4,3,2][leader(c,2,f).trait]
+}
+export function entrench(g,t){
+ if(t.goal>=0)return 0
+ const days=Math.floor((g.time-t.dug)/(24*hour))
+ return days>=14?.45:days>=7?.30:days>=3?.15:days>=1?.05:0
+}
+export const leg=(a,b)=>towns[a][1]!==towns[b][1]&&role(a)==='항만'&&role(b)==='항만'?12:
+ Math.max(role(a)==='철도'||role(b)==='철도'?4:6,Math.ceil(distance(a,b)/6))
+// Shortest friendly route by travel time, including captured rail junctions.
+export function itinerary(g,i,base,goals){
+ const costs=new Map([[base,0]]),via=new Map(),pending=new Set([base])
+ if(g.cities[base]?.owner!==i)return null
+ while(pending.size){
+  let a
+  for(const j of pending)if(a===undefined||costs.get(j)<costs.get(a))a=j
+  if(goals.includes(a)){
+   const path=[a]
+   while(via.has(path[0]))path.unshift(via.get(path[0]))
+   return {path,hours:costs.get(a)}
+  }
+  pending.delete(a)
+  for(const b of roads[a]){
+   if(g.cities[b].owner!==i)continue
+   const cost=costs.get(a)+leg(a,b)
+   if(cost<(costs.get(b)??Infinity)){pending.add(b);via.set(b,a);costs.set(b,cost)}
+  }
+ }
+ return null
+}
+function march(t,path,now){
+ t.dug=now;t.goal=path.length>1?path.at(-1):-1
+ t.next=t.goal<0?0:now+hour*leg(path[0],path[1])
+}
+export function relocate(g,f,dest){
+ const i=g.player,c=g.countries[i],t=c.theaters[f]
+ if(!t||t.goal>=0||t.base===dest||g.ops.some(o=>o.from===i&&o.front===f)||!present(g,c,f).length)throw Error('현재 군단은 이동할 수 없습니다.')
+ const route=itinerary(g,i,t.base,[dest])
+ if(!route)throw Error('연결된 아군 도시만 이동 가능')
+ march(t,route.path,g.time)
+ report(g,fronts[f]+' · '+towns[dest][0]+' 이동 · '+route.hours+'시간')
+}
+function marches(g){
+ for(const [i,c] of g.countries.entries())for(const [f,t] of c.theaters.entries()){
+  while(t.goal>=0){
+   const route=itinerary(g,i,t.base,[t.goal])
+   if(!route||route.path.length<2){
+    march(t,[t.base],g.time)
+    g.ops=g.ops.filter(o=>o.from!==i||o.front!==f)
+    if(i===g.player)report(g,fronts[f]+' · 경로 단절로 이동 중단')
+    break
+   }
+   if(t.next>g.time)break
+   t.base=route.path[1];march(t,route.path.slice(1),t.next)
+  }
+ }
+}
+export function cancel(g,o){
+ if(!o||o.from!==g.player)return
+ const t=g.countries[o.from].theaters[o.front]
+ if(t.goal>=0)march(t,[t.base],g.time)
+ g.ops=g.ops.filter(a=>a!==o)
+}
+function observe(g,i,force=false){
+ if(i===g.player||relation(g,i,g.player)?.state!==2)return
+ const observer=g.countries[g.player],skill=leader(observer,2,0).skill[2]
+ for(const [f,t] of g.countries[i].theaters.entries()){
+  const near=roads[t.base].some(a=>g.cities[a].owner===g.player)
+  if(!force&&t.stamp&&!near&&g.time-t.stamp<48*hour)continue
+  const n=present(g,g.countries[i],f).reduce((s,u)=>s+sum(u.count),0)
+  t.seen=n?t.base:-1;t.stamp=g.time
+  t.confidence=Math.round(35+skill*.3+(near?29:0))
+  t.estimate=Math.round(n*(1+(roll(g)-.5)*(1-t.confidence/100))/100)*100
+ }
+}
+function activeWars(g,i){return g.wars.filter(w=>w.state===2&&(w.a===i||w.b===i)).length}
+function coverage(g,i,id){
+ const c=g.countries[i]
+ return c.theaters.reduce((total,t,f)=>{
+  const reach=1/(1+distance(t.base,id)/27)
+  const tied=t.goal>=0||g.ops.some(o=>o.from===i&&o.front===f)
+  return total+present(g,c,f).reduce((n,u)=>n+available(u,t.ratio,g.time)*nominal(u),0)*reach*(tied?.25:1)
+ },0)
+}
+function opportunity(g,i,j,id){
+ const other=g.countries[j],judgment=leader(g.countries[i],2,0).skill[2]
+ const mobilized=other.theaters.some(t=>t.goal>=0)||g.ops.some(o=>o.from===j)
+ const fort=other.theaters.find(t=>t.base===id)
+ const defense=coverage(g,j,id)*(role(id)==='요새'?1.25:1)*(fort?1+entrench(g,fort):1)
+ const odds=(coverage(g,i,id)+1800)/(defense+1800)
+ const disorder=other.theaters.some(t=>t.ratio<55)? .35:0
+ return Math.min(2,odds)+activeWars(g,j)*.22+disorder+(mobilized?.2:0)
+  -activeWars(g,i)*.43-g.countries[i].wear/110+(roll(g)-.5)*(1-judgment/110)
+}
+function politics(g,w){
+ if(w.until>g.time)return
+ if(w.state===3)return diplomacy(g,w,0)
+ if(w.state===2){
+  const tired=Math.max(g.countries[w.a].wear,g.countries[w.b].wear)
+  if(roll(g)<.035+tired*.0025)diplomacy(g,w,3)
+  return
+ }
+ let score=-Infinity
+ for(const [a,b] of links){
+  const x=g.cities[a].owner,y=g.cities[b].owner
+  if(Math.min(x,y)!==w.a||Math.max(x,y)!==w.b)continue
+  if(x!==g.player)score=Math.max(score,opportunity(g,x,y,b))
+  if(y!==g.player)score=Math.max(score,opportunity(g,y,x,a))
+ }
+ if(score>0&&roll(g)<Math.min(.55,.013+.082*score**2))diplomacy(g,w,w.state+1)
+}
+
 function officer(g,rank,id){
  return {id,rank,grade:rank,age:30+rank*6+Math.floor(roll(g)*8),watch:false,wins:0,fights:0,
   skill:ids(7,()=>40+Math.floor(roll(g)*49)),potential:roll(g),trait:Math.floor(roll(g)*4),
@@ -41,10 +163,10 @@ export function start(player,now,counts,seed){
   earned:0,base:counts.get(day(now))||0,answers:0,log:[],wars:[],ops:[],cities:[],countries:[],serial:0}
  g.cities=towns.map(([,home],i)=>({owner:home,dev:[81,72,62][i%3],anger:8,focus:0,guard:0}))
  g.countries=names.map((_,i)=>({
-  cash:[44000,39000,42000,30000,22000,31000][i],men:[15000,21000,23000,45000,12000,17000][i],
+  wear:0,cash:[44000,39000,42000,30000,22000,31000][i],men:[15000,21000,23000,45000,12000,17000][i],
   policy:[1,1,1,1],effective:[1,1,1,1],support:0,
-  theaters:ids(3,j=>({base:capital(i)+(i===1?[0,7,1]:[0,1,2])[j],supply:1,recruit:1,boost:0,ratio:100})),
-  units:ids(12,j=>({front:Math.floor(j/4),division:j>=10?independent:Math.floor(j/2),type:j%6,count:templates[j%6][1].map(v=>Math.floor(v*(j<8?.92:.8))),gear:95,
+  theaters:ids(3,j=>({...postState(now),base:capital(i)+(i===1?[0,7,1]:[0,1,2])[j],supply:1,recruit:1,boost:0,ratio:100})),
+  units:ids(12,j=>({tradition:0,front:Math.floor(j/4),division:j>=10?independent:Math.floor(j/2),type:j%6,count:templates[j%6][1].map(v=>Math.floor(v*(j<8?.92:.8))),gear:95,
    xp:42,morale:90,fatigue:0,arrival:0})),
   staff:ids(23,j=>officer(g,j<12?0:j<17?1:j<20?2:3,g.serial++))
  }))
@@ -61,20 +183,35 @@ export function adjacent(g,who,id){
 export const headquarters=(g,i)=>zones(g,i).filter(z=>z.cities.length>1).length>=2
 export function defender(g,i,target){
  const c=g.countries[i]
- return c.theaters.map((_,j)=>j).filter(f=>present(g,c,f).length).sort((a,b)=>distance(c.theaters[a].base,target)-distance(c.theaters[b].base,target))[0]??0
+ let best=Infinity,index=0
+ c.theaters.forEach((t,f)=>{
+  if(!present(g,c,f).length)return
+  const route=itinerary(g,i,t.base,[target])
+  if(!route)return
+  const cost=route.hours+(t.goal>=0?6:0)+(g.ops.some(o=>o.from===i&&o.front===f)?12:0)
+  if(cost<best){best=cost;index=f}
+ })
+ return index
 }
 export function diplomacy(g,w,state){
  if(!w||g.time<w.until)throw Error('협정 유지 기간입니다.')
  w.state=state;w.until=g.time+(state===3?120:24)*hour
  if([w.a,w.b].includes(g.player))report(g,names[w.a]+' · '+names[w.b]+' — '+phases[state])
- if(state!==2)g.ops=g.ops.filter(o=>relation(g,o.from,g.cities[o.target].owner)!==w)
+ if(state===2){
+  if(w.a===g.player||w.b===g.player)observe(g,w.a===g.player?w.b:w.a,true)
+ }else g.ops=g.ops.filter(o=>{
+  if(relation(g,o.from,o.enemy)!==w)return true
+  const t=g.countries[o.from].theaters[o.front]
+  if(t.goal>=0)march(t,[t.base],g.time)
+  return false
+ })
 }
 const present=(g,c,f)=>c.units.filter(u=>u.front===f&&u.arrival<=g.time)
 export function forecast(g,i,policy=g.countries[i].policy){
  const c=g.countries[i],owned=g.cities.filter(x=>x.owner===i)
  const effective=c.effective.map((x,k)=>(x+policy[k])/2)
  const [tax,draft,budget,invest]=effective
- const eff=i===g.player?1-g.penalty/100:1
+ const eff=(i===g.player?1-g.penalty/100:1)*(1-c.wear*.003)
  const scale=3/sizes[i]
  const output=owned.reduce((n,x)=>n+x.dev*(1-x.anger/150),0)*eff*scale
  const development=k=>g.cities.reduce((n,x,j)=>n+(x.owner===i&&role(j)===k?x.dev:0),0)*scale
@@ -86,7 +223,7 @@ export function forecast(g,i,policy=g.countries[i].policy){
  const growth=c.cash+net>0?.09+invest*.1:-.2
  const production=(c.cash+net>0?1:.5)*(.7+budget*.3)*(output+development('공업')*eff*.25)/220
  const transport=1100+development('철도')+development('교통')
- const anger=tax+draft-2.35+Math.max(0,owned.length-sizes[i]-2)*.3-(c.support>(g.day+1)*24*hour-9*hour?2:0)
+ const anger=tax+draft-2.35+c.wear*.012+Math.max(0,owned.length-sizes[i]-2)*.3-(c.support>(g.day+1)*24*hour-9*hour?2:0)
  return {owned,effective,eff,production,transport,cost,admin,income,military,industry,net,men,growth,anger}
 }
 export const growthFor=(plan,x)=>Math.min(100-x.dev,plan.growth<0?Math.max(-x.dev,plan.growth):plan.growth+x.focus*.25)
@@ -108,13 +245,16 @@ function economy(g,i){
  }
  const hops=routes(g,i)
  for(const [f,t] of c.theaters.entries()){
-  if(g.cities[t.base].owner!==i&&hops.size)t.base=hops.keys().next().value
+  if(g.cities[t.base].owner!==i&&hops.size){t.base=hops.keys().next().value;march(t,[t.base],g.time)}
   const group=present(g,c,f).sort((a,b)=>fill(a)-fill(b))
   const depth=hops.get(t.base)
-  const reach=depth===undefined?0:1/(1+depth*.035)
+  const occupation=owned.filter(x=>towns[g.cities.indexOf(x)][1]!==i).length
+  const reach=depth===undefined?0:1/(1+depth*.035+occupation*.025)
+  if(!reach){t.dug=g.time;for(const u of group){u.morale=cap(u.morale-6);u.fatigue=cap(u.fatigue+6)}}
   t.ratio=Math.round(cap(transport*production*share(c,f,'supply')*reach/Math.max(1,group.length)+(t.boost>g.time?35:0),135))
   let pool=Math.min(c.men,Math.floor(2100*eff*reach*share(c,f,'recruit')))
   for(const u of group){
+   if(!reach)continue
    pool-=allocate(c,u,Math.min(pool,250))
    for(const k of [4,5])u.count[k]=Math.min(full(u)[k],u.count[k]+Math.floor(t.ratio/15))
    u.gear=cap(u.gear+t.ratio/20);u.morale=cap(u.morale+(g.cities[capital(i)].owner===i?6:2));u.fatigue=cap(u.fatigue-12)
@@ -131,14 +271,17 @@ export function order(g,from,target,front,kind='도시',auto=false){
  if(!present(g,c,front).length||front===2||g.ops.some(o=>o.from===from&&o.front===front))throw Error('가용 군단이 없습니다.')
  if(g.ops.some(o=>o.from===from&&o.target===target))throw Error('이미 작전 중인 도시입니다.')
  const hops=routes(g,from)
- const origin=roads[target].filter(j=>hops.has(j)).sort((a,b)=>distance(a,c.theaters[front].base)-distance(b,c.theaters[front].base))[0]
- if(origin===undefined||!hops.has(c.theaters[front].base))throw Error('보급로가 끊겼습니다.')
- c.theaters[front].base=origin
- const begin=g.time+(auto?24:0)*hour
+ const t=c.theaters[front]
+ if(t.goal>=0)throw Error('행군 중인 군단입니다.')
+ const path=itinerary(g,from,t.base,roads[target].filter(j=>hops.has(j)))
+ if(!path||!hops.has(t.base))throw Error('보급로가 끊겼습니다.')
+ const origin=path.path.at(-1)
+ march(t,path.path,g.time)
+ const begin=g.time+Math.max(path.hours,auto?24:0)*hour
  const duration={'교전':[3,10],'도시':[24,49],'대규모':[72,97]}[kind]
  const end=begin+(duration[0]+Math.floor(roll(g)*duration[1]))*hour
  g.ops.push({origin,from,enemy,target,front,kind,begin,end,auto})
- if([from,enemy].includes(g.player))report(g,names[from]+' · '+towns[target][0]+' '+kind+(auto?' 공세 준비 · 24시간 후':' 작전 개시'))
+ if([from,enemy].includes(g.player))report(g,names[from]+' · '+towns[target][0]+' '+kind+(begin>g.time?' 준비 · '+((begin-g.time)/hour)+'시간 후':' 작전 개시'))
 }
 function power(g,c,f,attack){
  const group=present(g,c,f),t=c.theaters[f],cmd=leader(c,3,f)
@@ -150,21 +293,38 @@ function power(g,c,f,attack){
    return s+(a.ready>g.time?0:((attack?off:def)+jud+log+lead+(fill(u)<.65?crisis:55)+(k<2?scale:55)-330)/900+(a.specialty===u.type?0.025:0))
   },1)
   const joint=u.type===5&&u.division!==independent&&group.some(v=>v.division===u.division&&[0,4].includes(v.type))
-  return n+templates[u.type][attack?2:3]*nominal(u)*available(u,t.ratio,g.time)*(.6+u.xp/150)*bonus*(joint?1.15:1)
- },0)
+  return n+templates[u.type][attack?2:3]*nominal(u)*available(u,t.ratio,g.time)*(.6+u.xp/150)*bonus*(joint?1.15:1)*(1+u.tradition*.003)
+ },0)*modifiers[stance(g,g.countries.indexOf(c),f)][attack?0:1]*(1+Math.min(.1,(attack?t.victories-t.holds:t.holds)*.01))
+}
+export function defenseFactor(g,i,f,id){
+ const t=g.countries[i].theaters[f],path=itinerary(g,i,t.base,[id])
+ if(!path)return 0
+ const supplied=routes(g,i).has(t.base)
+ const busy=g.ops.some(o=>o.from===i&&o.front===f)
+ const simultaneous=g.ops.filter(o=>o.enemy===i&&o.target!==id&&defender(g,i,o.target)===f).length
+ const dug=t.base===id&&supplied&&!busy?entrench(g,t):0
+ return (1+dug)*(supplied?1:.45)*(busy?.25:t.goal>=0?.5:1)/(1+path.hours/12+simultaneous*.7)
 }
 function fight(g,o){
  const city=g.cities[o.target],a=g.countries[o.from],b=g.countries[o.enemy]
  if(o.cancelled||city.owner!==o.enemy||!adjacent(g,o.from,o.target)||relation(g,o.from,o.enemy)?.state!==2)return
  const f=o.front,d=defender(g,o.enemy,o.target)
- const x=power(g,a,f,true)/(1+.04*(routes(g,o.from).get(o.origin)??100))*(o.kind==='대규모'?1.15:1),y=power(g,b,d,false)*(1+city.dev/550)*(role(o.target)==='요새'?1.25:1)
+ if(a.theaters[f].base!==o.origin)return
+ const x=power(g,a,f,true)/(1+.04*(routes(g,o.from).get(o.origin)??100))*(o.kind==='대규모'?1.15:1),y=power(g,b,d,false)*defenseFactor(g,o.enemy,d,o.target)*(1+city.dev/550)*(role(o.target)==='요새'?1.25:1)
  const won=x>0&&roll(g)<x*x/Math.max(1,x*x+y*y)
  for(const [c,k,success,p,q] of [[a,f,won,x,y],[b,d,!won,y,x]]){
-  const troops=present(g,c,k),involved=new Set([slot(c,2,k)])
+  const troops=c===b&&!y?[]:present(g,c,k),involved=new Set([slot(c,2,k)])
   if(headquarters(g,g.countries.indexOf(c)))involved.add(slot(c,3,k))
+  const t=c.theaters[k]
+  if(troops.length){
+   t.battles++
+   if(success){t.victories++;if(c===b)t.holds++}
+  }
   for(const u of troops){
    involved.add(c.units.indexOf(u));if(u.division!==independent)involved.add(slot(c,1,u.division))
    const loss=Math.ceil((success?5:12)*(o.kind==='교전'?0.4:o.kind==='대규모'?1.4:1)*(0.6+roll(g)))
+   c.wear=cap(c.wear+loss*.045)
+   u.tradition=cap(u.tradition+(success?2:1),30)
    u.count=u.count.map((v,j)=>Math.max(0,v-Math.ceil(full(u)[j]*loss/100)));u.gear=cap(u.gear-loss);u.morale=cap(u.morale+(success?5:-12))
    u.fatigue=cap(u.fatigue+18);u.xp=cap(u.xp+2)
   }
@@ -181,18 +341,22 @@ function fight(g,o){
  const last=g.cities.filter(x=>x.owner===o.enemy).length===1
  const approved=o.from===g.player&&!o.auto&&o.kind==='대규모'
  const taken=won&&o.kind!=='교전'&&city.guard<=g.time&&(!last||approved)
- if(taken)a.theaters[f].base=o.target
+ if(taken){
+  a.theaters[f].base=o.target;a.theaters[f].dug=g.time
+  // Allow local commanders to regroup on the next line, even while offline.
+  for(const id of roads[o.target]){
+   const neighbor=g.cities[id]
+   if(neighbor.owner===o.enemy)neighbor.guard=Math.max(neighbor.guard,g.time+36*hour)
+  }
+ }
  if(taken)Object.assign(city,{owner:o.from,anger:45,dev:city.dev*0.92,focus:0,guard:g.time+72*hour})
  if([o.from,o.enemy].includes(g.player))report(g,fronts[g.player===o.from?f:d]+' 전적 · '+towns[o.target][0]+' · '+(g.player===o.from?'공격':'방어')+' · '+((g.player===o.from)===won?'승리':'패배')+(taken?' · '+names[o.from]+' 점령':''))
 }
 function grow(g,h){const k=Math.floor(roll(g)*7);h.skill[k]=cap(h.skill[k]+1+Math.floor(roll(g)*6))}
 function daily(g){
- for(const w of g.wars){
-  if(w.until>g.time)continue
-  if(w.state===3)diplomacy(g,w,0)
-  else if(roll(g)<[0.09,0.13,0.06][w.state])diplomacy(g,w,w.state+1)
- }
+ for(const w of g.wars)politics(g,w)
  for(const [i,c] of g.countries.entries()){
+  c.wear=cap(c.wear+(activeWars(g,i)? .22*activeWars(g,i):-3))
   economy(g,i)
   if((g.day-day(g.origin))%365===0)c.staff.forEach((h,j)=>{
    if(++h.age>=68){
@@ -209,16 +373,53 @@ function daily(g){
     if(i===g.player)report(g,'인사국 · 장교 '+(h.id+1)+'호 사단장 발탁')
    }
   }
+  const hops=routes(g,i)
+  // A locally commanded attack can be recalled to defend its district.
+  for(const o of [...g.ops]){
+   if(!o.auto||o.from!==i)continue
+   const t=c.theaters[o.front]
+   if(t.stance===5&&g.ops.some(x=>x.enemy===i&&x.kind!=='교전'&&x.end<o.end&&(x.target===t.base||roads[t.base].includes(x.target)))){
+    g.ops=g.ops.filter(a=>a!==o)
+    march(t,[t.base],g.time)
+    if(i===g.player)report(g,fronts[o.front]+' · 적 공세에 대비해 자체 공세 중단')
+   }
+  }
   for(const f of field(c)){
    const h=leader(c,headquarters(g,i)?3:2,f),t=c.theaters[f]
-   if(g.ops.some(o=>o.from===i&&o.front===f)||!present(g,c,f).length||h.ready>g.time)continue
-   const hops=routes(g,i)
-   if(!hops.has(t.base))continue
-   const targets=g.cities.flatMap((x,j)=>x.owner!==i&&roads[j].some(k=>hops.has(k))&&!g.ops.some(o=>o.from===i&&o.target===j)&&relation(g,i,x.owner)?.state===2&&x.guard<=g.time?[j]:[])
-   if(!targets.length||roll(g)>[0.66,0.28,0.33,0.42][h.trait])continue
-   if(t.ratio<60&&roll(g)<h.skill[2]/100)continue
-   order(g,i,targets[Math.floor(roll(g)*targets.length)],f,roll(g)<0.35?'교전':'도시',true)
+   const group=present(g,c,f)
+   if(t.goal>=0||g.ops.some(o=>o.from===i&&o.front===f)||!group.length||h.ready>g.time||!hops.has(t.base))continue
+   // Respond within the nearest corps' district. Never requisition another corps.
+   const local=id=>defender(g,i,id)===f
+   const threat=g.ops.find(o=>o.enemy===i&&hops.has(o.target)&&local(o.target))
+   if(threat){
+    if(t.base!==threat.target&&t.stance===5){
+     const r=itinerary(g,i,t.base,[threat.target])
+     if(r&&r.hours<=24&&g.time+r.hours*hour<threat.end)march(t,r.path,g.time)
+    }
+    continue
+   }
+   if(t.stance>=3&&t.stance!==5||t.ratio<45||group.some(u=>fill(u)<.55||u.fatigue>=70))continue
+   if(roll(g)>[.66,.28,.33,.42][h.trait]*(i===g.player?.6:1))continue
+   const targets=[]
+   for(const [j,x] of g.cities.entries()){
+    if(x.owner===i||x.guard>g.time||relation(g,i,x.owner)?.state!==2||g.ops.some(o=>o.from===i&&o.target===j))continue
+    const origins=roads[j].filter(k=>hops.has(k))
+    if(!origins.length)continue
+    const r=itinerary(g,i,t.base,origins)
+    if(!r||i===g.player&&(r.hours>18||!local(r.path.at(-1))))continue
+    const risk=opportunity(g,i,x.owner,j)
+    // A distant offensive exposes other approaches to the same garrison.
+    const exposed=roads[t.base].some(n=>g.cities[n].owner!==i&&g.cities[n].owner!==x.owner)
+    const score=risk-(exposed?.65:0)-r.hours/55+(towns[j][5]?.4:role(j)==='철도'?.15:0)+(roll(g)-.5)*(1-h.skill[2]/100)
+    targets.push({j,score})
+   }
+   const best=targets.sort((a,b)=>b.score-a.score)[0]
+   if(!best||best.score<(h.trait===0?.05:.3))continue
+   const probe=g.ops.some(o=>o.enemy===g.cities[best.j].owner&&o.kind!=='교전'&&o.from===i)||best.score<.8||t.ratio<70||roll(g)<.23
+   order(g,i,best.j,f,probe?'교전':'도시',true)
   }
+  observe(g,i)
+
  }
 }
 export function exchange(g,c,j,k,instant){
@@ -281,14 +482,14 @@ function resolve(g){
  const now=g.time
  const valid=o=>g.cities[o.target].owner===o.enemy&&g.cities[o.origin].owner===o.from&&routes(g,o.from).has(o.origin)
  for(const o of due){
-  g.time=o.end
+  g.time=o.end;marches(g)
   if(valid(o)&&g.ops.includes(o))fight(g,o)
   retreat(g)
   g.ops=g.ops.filter(x=>x!==o)
   for(const other of due)if(!valid(other))other.cancelled=true
   g.ops=g.ops.filter(valid)
  }
- g.time=now
+ g.time=now; marches(g)
  g.ops=g.ops.filter(valid)
  retreat(g)
 }
@@ -296,7 +497,7 @@ function retreat(g){
  for(const [i,c] of g.countries.entries())for(const t of c.theaters){
   if(g.cities[t.base].owner===i)continue
   const fallback=[...routes(g,i).keys()].sort((a,b)=>distance(t.base,a)-distance(t.base,b))[0]
-  if(fallback!==undefined)t.base=fallback
+  if(fallback!==undefined){t.base=fallback;march(t,[fallback],g.time)}
  }
 }
 
@@ -325,14 +526,14 @@ export function raise(g,level,index,front,base){
   front=c.theaters.length
   append(2)
   c.staff.push(officer(g,3,g.serial++))
-  c.theaters.push({base,supply:1,recruit:1,boost:0,ratio:100})
+  c.theaters.push({...postState(g.time),base,supply:1,recruit:1,boost:0,ratio:100})
  }
  for(const group of groups){
   const division=level?divisions(c):independent
   if(level)append(1)
   for(const type of group){
    append(0)
-   c.units.push({front,division,type,count:templates[type][1].map((n,i)=>i<4?n:0),
+   c.units.push({tradition:0,front,division,type,count:templates[type][1].map((n,i)=>i<4?n:0),
     gear:50,xp:12,morale:80,fatigue:0,arrival:g.time+24*hour})
   }
  }

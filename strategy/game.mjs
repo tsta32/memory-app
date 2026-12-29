@@ -1,9 +1,9 @@
 import {independent,divisions,slot,leader,field,concept,plans,estimate,title} from './organization.mjs'
-import {raise} from './engine.mjs'
+import {raise,stance,entrench,modifiers,doctrines,relocate,itinerary,leg,cancel} from './engine.mjs'
 import {capital,roads,role,zones,routes} from './atlas.mjs'
 import {arms,templates,fill,full,sum,missing,allocate,refit,strength} from './forces.mjs'
 import {forecast,growthFor,share,defender,headquarters} from './engine.mjs'
-import {brief,readiness,transfer,formations} from './briefing.mjs'
+import {brief,readiness,transferHours,transfer,formations} from './briefing.mjs'
 let political=true,cityOpen=false,listing=false,rows
 import {officerName,names,towns,fronts,grades,changeGrade,traits,types,phases,activity,start,advance,hour,day,adjacent,relation,diplomacy,order,exchange,spend} from './engine.mjs'
 import {commit,backup,unpack} from './save.mjs'
@@ -22,6 +22,77 @@ main.onclick=e=>{const b=e.target.closest('[data-id]');if(b&&!busy)handlers[b.da
 main.onchange=e=>{if(e.target.dataset.change&&!busy)handlers[e.target.dataset.change](e.target.selectedIndex)}
 const country=()=>g.countries[g.player]
 const officerLabel=h=>officerName(g.player,h.id)+' '+grades[h.grade]
+const counsel={
+ '작전 지도':'파란 표식은 아군, 붉은 표식은 적군의 최종 관측 위치입니다. 추정 병력에는 오차가 있습니다. 보급로를 끊으면 적의 진지 효과가 사라지고 충원이 멎습니다. 우회할 때는 아군 연결 도시도 지키십시오.',
+ '군단 관리':'충원·장비·정비는 매일 군단이 처리합니다. 자율 지휘관은 가까운 위협에만 대응합니다. 전략예비대를 옮기면 한쪽이 안전해지는 대신 다른 전선의 지원은 늦어집니다.',
+ '인사국':'보직이 지휘 범위를 정합니다. 계급만 바꾸면 전투력은 그대로입니다. 전공과 여러 전투의 성과를 함께 보고, 직접 키울 장교는 관심 등록으로 자동 인사에서 제외하십시오.',
+ '국가 정책':'오늘의 설정은 매일 절반씩 반영됩니다. 고세율·고징병은 병력과 예산을 늘리지만 점령지 불만이 빠르게 오릅니다. 전쟁 피로가 높으면 휴전도 검토하십시오.',
+ '전황 보고':'긴급부터 봅니다. 상시 보고는 결재할 필요가 없습니다. 전면 공세·타 군단 차출·주요 인사만 직접 판단하십시오. 백업 복원은 이 기기의 캠페인을 교체합니다.',
+ '국가 선택':'영국은 해협, 프랑스와 독일은 여러 국경이 핵심입니다. 어느 국가를 택하든 두 언어의 학습 보상이 합산됩니다. 게임은 이 기기에만 저장됩니다.',
+ '보직 교환':'일반 교체는 24시간 동안 지휘 보정이 비고 긴급 교체는 80 C가 듭니다. 방어전이 임박했다면 인수인계 공백을 피하십시오.',
+ '교육':'교육은 400 C에 총 두 번만 시도합니다. 성장이 보장되지 않으니 긴급 보급에 쓸 여유를 남기십시오.',
+ '부대 창설':'창설하면 국고와 대기 인원이 즉시 소모됩니다. 24시간 동안 전투에 참여할 수 없고 전차·야포는 나중에 보급됩니다. 당장 막아야 한다면 예비대가 빠릅니다.',
+ '재편·배속':'재편은 정원 초과 장비를 반납하고 결원을 남길 수 있습니다. 배속 중인 여단은 도착 전까지 양쪽 전투에서 빠집니다. 수동 충원은 빠르지만 숙련이 희석됩니다.',
+ '보급 우선':'배분량은 한정돼 있습니다. 이 군단의 몫을 늘리면 다른 군단 몫이 줄어듭니다. 고립됐다면 먼저 연결 도시를 되찾으십시오.',
+ '충원 우선':'결원이 큰 여단부터 자동 충원합니다. 지금 병력을 집중하면 다른 권역의 회복과 새 부대 창설이 늦어집니다.',
+ '세율':'세수를 늘리면 국고 회복이 빨라지지만 불만이 쌓입니다. 순수지가 흑자라면 점령지 안정에 무게를 두십시오.',
+ '징병률':'징병 확대는 대기 병력을 늘리지만 불만도 올립니다. 대기 인원이 충분하면 충원 우선순위부터 조정하십시오.',
+ '군비 지출':'장비 생산과 보급을 늘리는 대신 매일 국고가 줄어듭니다. 고립은 지출만으로 해결할 수 없습니다.',
+ '산업 투자':'전국의 기본 성장 속도가 빨라지지만 비용이 매일 듭니다. 적자라면 핵심 도시만 선별 투자하십시오.',
+ '도시 개발':'일반은 하루 100, 집중은 200입니다. 고불만 도시는 민생 안정이 우선입니다. 특별 지출은 학습 크레딧을 소모합니다.',
+ '외교':'새 전쟁은 상대의 빈틈을 노릴 기회지만 아군의 빈 국경도 다른 국가의 표적이 됩니다. 모든 전쟁이 끝나면 피로가 하루 3씩 줄어듭니다.',
+ '방침':'자율은 성향에 따라 제한 공세와 근거리 방어 이동을 결정합니다. 적극 방어·철벽방어는 독자 공세를 멈추고 현 위치를 유지합니다. 진지는 1·3·7·14일에 5·15·30·45%까지 강화되며 이동·출격 시 초기화됩니다.',
+ '이동':'아군 도시를 경유합니다. 철도 구간은 최소 4시간, 일반 구간은 최소 6시간입니다. 행군 중 방어력이 낮아지며 보급로가 끊기면 공세를 이어갈 수 없습니다.',
+ '공세':'교전은 정찰과 소모전이며 도시를 점령하지 않습니다. 대규모 공세는 전투력이 15% 높지만 피해와 소요 시간도 늘어납니다. 출격 군단의 본토 방어 기여는 25%로 줄어듭니다.'
+}
+const assistant=document.createElement('dialog')
+assistant.className='adviser'
+assistant.setAttribute('aria-label','부관 조언')
+root.append(assistant)
+function advise(topic,context=''){
+ assistant.innerHTML='<small>최고사령부　/　부관 조언</small><h2>'+esc(topic)+'</h2><p>'+esc(context)+'</p><p>'+esc(counsel[topic]||'')+'</p><button>확인</button>'
+ assistant.querySelector('button').onclick=()=>assistant.close()
+ assistant.showModal()
+}
+const hint=(topic,info='')=>button('?',()=>advise(topic,typeof info==='function'?info():info),'hint','aria-label="'+topic+' 부관 조언"')
+function situation(reports){
+ const c=country(),urgent=reports.filter(r=>r.level===0)
+ const lead=urgent.find(r=>r.front!=null&&!routes(g,g.player).has(c.theaters[r.front].base))||urgent[0]||reports.find(r=>r.level===1)
+ const advice=!lead?'긴급 지시 없음 · 군단이 관할 구역을 관리합니다.':
+  lead.op?.enemy===g.player?'방어 우선. 인접 군단은 자율 대응합니다. 예비대를 보내면 다른 국경 지원이 늦어집니다.':
+  lead.op?'계속 공격하면 돌파 기회를 얻지만 본거지 방어가 약해집니다.':
+  lead.policy?'민생 지원은 빠르지만 크레딧이 듭니다. 장기적으로 세율·징병률을 점검하십시오.':
+  !routes(g,g.player).has(c.theaters[lead.front].base)?'연결 도시 확보가 먼저입니다. 보급 우선순위만 올려서는 충원되지 않습니다.':
+  '공세를 줄이고 정비를 권합니다. 충원을 집중하면 다른 군단 회복이 늦어집니다.'
+ const vote=f=>{
+  const h=leader(c,2,f),t=c.theaters[f]
+  const push=t.ratio>=75&&(t.stance<2||t.stance===5&&[0,3].includes(h.trait))
+  const reason=t.ratio<75?'보급 안정이 우선입니다.':push?'지금 압박하면 적의 증원 준비를 늦출 수 있습니다.':'현 위치에서 진지를 유지해야 반격을 막을 수 있습니다.'
+  return '<small>'+officerLabel(h)+' · '+fronts[f]+'　'+reason+'</small>'
+ }
+ return '<aside class="sitrep"><div class="line"><b>부관 요약 · 긴급 '+urgent.length+'건</b>'+hint('전황 보고',advice)+'</div>'+
+ (lead?button(lead.title+' ›',()=>lead.op?focusCity(lead.op.target):lead.policy?go(3):openArmy(lead.front),'lead'):'')+
+ '<p>'+advice+'</p>'+(lead?'<details><summary>지휘관 의견 · 전쟁 피로 '+Math.round(c.wear)+'</summary>'+field(c).map(vote).join('')+'</details>':'')+'</aside>'
+}
+function marchPanel(c,f){
+ const t=c.theaters[f],mode=stance(g,g.player,f),[attack,defense]=modifiers[mode]
+ const pct=m=>(m>=1?'+':'')+Math.round((m-1)*100)+'%'
+ const active=g.ops.some(o=>o.from===g.player&&o.front===f)
+ const destinations=[...routes(g,g.player).keys()].filter(i=>i!==t.base)
+ const r=t.goal>=0?itinerary(g,g.player,t.base,[t.goal]):null
+ const eta=r&&r.path.length>1?t.next+(r.hours-leg(t.base,r.path[1]))*hour:0
+ return '<article><div class="line"><b>군단 방침</b>'+hint('방침')+select(doctrines,t.stance,k=>edit((s,a)=>{a.theaters[f].stance=k}))+'</div>'+
+ '<p>'+doctrines[mode]+' · 공격 '+pct(attack)+' · 방어 '+pct(defense)+'</p>'+
+ '<small>진지 +'+(active||!routes(g,g.player).has(t.base)?0:Math.round(entrench(g,t)*100))+'% · 본거지 방어 시</small>'+
+ '<div class="line"><b>주둔지 이동</b>'+hint('이동')+'</div>'+
+ (r?'<p>'+r.path.map(i=>towns[i][0]).join(' → ')+' · '+hours(eta)+' 후 도착</p>':active?'작전 수행 중':
+ select(['목적지 선택',...destinations.map(i=>towns[i][0])],0,k=>{
+  const dest=destinations[k-1],route=itinerary(g,g.player,t.base,[dest])
+  if(route&&confirm(route.path.map(i=>towns[i][0]).join(' → ')+' · '+route.hours+'시간 · 진지 초기화. 이동할까요?'))edit(s=>relocate(s,f,dest))
+  else render()
+ }))+'<p>부대 전통 · '+t.battles+'전 '+t.victories+'승 · 방어 '+t.holds+'승</p><small>공격 +'+Math.min(10,t.victories-t.holds)+'% · 방어 +'+Math.min(10,t.holds)+'% · 지휘관 교체 후 유지</small></article>'
+}
+
 async function save(action,success){
  if(busy)return
  busy=true
@@ -61,13 +132,13 @@ function render(){
  const date=g?new Date(Date.UTC(1939,8,1)+(g.day-day(g.origin))*86400000).toISOString().slice(0,10).replaceAll('-','.'):''
  const header='<header>'+button('‹ 학습',()=>modal.close())+'<b>'+(g?names[g.player]+' · '+date:'대전략')+'</b>'+button(g?'☰ 메뉴':'복원',()=>g?go(5):root.querySelector('input').click())+'</header><div id="note" role="status"></div>'
  if(!g){
-  main.innerHTML=header+'<h1>국가 선택</h1><p>126개 도시 캠페인 · 이전 18개 도시 저장과 별도로 시작합니다.</p><p>1939년 9월 · 가상 유럽 전역</p><div class="choices">'+names.map((n,i)=>button(flag(i)+'<small>'+n+' · '+['해협','서유럽','중부 유럽','동유럽','이베리아','지중해'][i]+'</small>',()=>choose(i))).join('')+'</div><p>현실 하루가 게임 하루입니다. 선택한 국가에 영어와 일본어 학습 보상을 합산합니다. 진행은 이 기기에만 저장됩니다.</p>'+restore()
+  main.innerHTML=header+'<h1>국가 선택 '+hint('국가 선택')+'</h1><p>126개 도시 캠페인 · 이전 18개 도시 저장과 별도로 시작합니다.</p><p>1939년 9월 · 가상 유럽 전역</p><div class="choices">'+names.map((n,i)=>button(flag(i)+'<small>'+n+' · '+['해협','서유럽','중부 유럽','동유럽','이베리아','지중해'][i]+'</small>',()=>choose(i))).join('')+'</div><p>현실 하루가 게임 하루입니다. 선택한 국가에 영어와 일본어 학습 보상을 합산합니다. 진행은 이 기기에만 저장됩니다.</p>'+restore()
  }else{
   const stats='<div class="stats">'+['국고','맨파워','크레딧','활력'].map((n,i)=>'<div><small>'+n+'</small>'+[c.cash.toLocaleString(),c.men.toLocaleString(),g.credits+' C',+(100-g.penalty).toFixed(1)+'%'][i]+'</div>').join('')+'</div>'
   const content=page===5?button('‹ 학습으로 돌아가기',()=>modal.close(),'menu')+button('기록과 백업',()=>go(4),'menu'):[mapView,army,people,policy,records][page]()
   const banner=page>0&&page<5?'<div class="panorama" style="--row:'+((page-1)*100/3)+'%" aria-hidden="true"></div>':''
   const heading='<header>'+button('☰',()=>go(page===5?0:5),'options')+
-   '<div><b>'+(page===0?'최고사령부':titles[page])+'</b><small>'+names[g.player]+' · '+date+'</small></div>'+
+   '<div><b>'+(page===0?'최고사령부':titles[page])+'</b><small>'+names[g.player]+' · '+date+'</small></div>'+hint(['작전 지도','군단 관리','인사국','국가 정책','전황 보고','전황 보고'][page])+
    button(icon(4),()=>go(4),'inbox')+'</header>'
   main.innerHTML='<div class="mast">'+stats+heading+'</div><div id="note" role="status"></div>'+banner+content+tabs()
   root.querySelector('.options').setAttribute('aria-label',page===5?'전황 복귀':'메뉴')
@@ -97,7 +168,7 @@ function reportCard(r){
  if(!o||o.from!==g.player)return open
  return open+button(o.begin>g.time?'공세 중지':'철수',()=>{
   if(confirm(towns[o.target][0]+' 작전을 중단할까요?'))edit(s=>{
-   s.ops=s.ops.filter(a=>a.from!==o.from||a.front!==o.front||a.end!==o.end)
+   cancel(s,s.ops.find(a=>a.from===o.from&&a.front===o.front&&a.end===o.end))
   })
  },'recall')
 }
@@ -138,9 +209,16 @@ function garrison(){
  return rows[city].map(({nation,f,here,incoming})=>{
   const mine=nation===g.player
   const label=names[nation]+' '+fronts[f]
-  const info=here.length?'주둔 '+here.length+'개 여단'+(mine?' · '+num(here.reduce((n,u)=>n+sum(u.count),0))+'명':''):'주둔 없음'
+  if(!mine){
+   const t=g.countries[nation].theaters[f],age=Math.max(0,Math.floor((g.time-t.stamp)/hour))
+   const confidence=Math.max(10,t.confidence-Math.floor(age/2)),error=(100-confidence)/100
+   const estimate=v=>num(100*Math.round(t.estimate*v/100))
+   return '<div class="station foe">'+label+' · 최종 관측<small>추정 '+estimate(1-error)+'~'+estimate(1+error)+'명 · 신뢰도 '+confidence+'% · '+age+'시간 전</small></div>'
+  }
+  const post=country().theaters[f]
+  const info=post.goal>=0?'행군 중 → '+towns[post.goal][0]:here.length?'주둔 '+here.length+'개 여단'+(mine?' · '+num(here.reduce((n,u)=>n+sum(u.count),0))+'명':''):'주둔 없음'
   const detail='<small>'+info+(incoming?' · 이동·편성 중 '+incoming+'개 여단':'')+'</small>'
-  return mine?button(label+' ›'+detail,()=>openArmy(f),'station ally'):'<div class="station foe">'+label+detail+'</div>'
+  return button(label+' ›'+detail,()=>openArmy(f),'station ally')
  }).join('')||'<small>확인된 주둔 부대 없음</small>'
 }
 function mapView(){
@@ -150,15 +228,16 @@ function mapView(){
  const reports=brief(g),options=field(country())
  let chosen=options.includes(front)?front:0
  const action=mine?button('투자 정책',()=>go(3)):w.state===2&&adjacent(g,g.player,city)?
- '<nav>'+select(options.map(j=>fronts[j]),options.indexOf(chosen),i=>{chosen=options[i];front=chosen})+['교전','도시','대규모'].map(k=>button(k,()=>{if(confirm(towns[city][0]+' · '+k+' 작전을 시작할까요?'))edit(s=>order(s,s.player,city,chosen,k))})).join('')+'</nav>':
+ hint('공세',()=>{const t=country().theaters[chosen];return fronts[chosen]+' · 보급 '+t.ratio+'% · '+(t.ratio<75?'보급 회복을 먼저 권합니다.':'진지 포기와 반격 위험을 확인하십시오.')})+'<nav>'+select(options.map(j=>fronts[j]),options.indexOf(chosen),i=>{chosen=options[i];front=chosen})+['교전','도시','대규모'].map(k=>button(k,()=>{const r=itinerary(g,g.player,country().theaters[chosen].base,roads[city]);if(confirm(towns[city][0]+' · '+k+' · 행군 '+(r?.hours??0)+'시간 · 진지 초기화. 시작할까요?'))edit(s=>order(s,s.player,city,chosen,k))})).join('')+'</nav>':
  button(w.state===2?'작전 불가 · 비인접 도시':'외교 · '+phases[w.state],()=>go(3))
- const inspector=cityOpen?'<article><div class="line">'+select(towns.map(t=>t[0]),city,focusCity)+'<b>'+names[x.owner]+' · '+role(city)+'</b>'+button('닫기',()=>{cityOpen=false;render()})+'</div><p>발전 '+Math.round(x.dev)+' · 불만 '+Math.round(x.anger)+'</p>'+garrison()+'<small>연결 도시 · 눌러서 이동</small><div class="assign">'+roads[city].map(j=>button(towns[j][0]+' · '+names[g.cities[j].owner],()=>focusCity(j))).join('')+'</div>'+action+'</article>':''
+ const inspector=cityOpen?'<article><div class="line">'+select(towns.map(t=>t[0]),city,focusCity)+'<b>'+names[x.owner]+' · '+role(city)+'</b>'+button('닫기',()=>{cityOpen=false;render()})+'</div><p>발전 '+Math.round(x.dev)+' · 불만 '+Math.round(x.anger)+'</p>'+(x.guard>g.time?'<small>재정비 보호 · '+hours(x.guard)+' 후 점령 가능</small>':'')+garrison()+'<small>연결 도시 · 눌러서 이동</small><div class="assign">'+roads[city].map(j=>button(towns[j][0]+' · '+names[g.cities[j].owner],()=>focusCity(j))).join('')+'</div>'+action+'</article>':''
  const warnings=reports.filter(r=>r.front!=null&&r.level<2)
- return (warnings.length?button('군단 위험 보고 '+warnings.length+'건　'+warnings[0].title+' ›',()=>go(4),'alarm'):'')+
+ const sightings=rows.flatMap((list,i)=>list.filter(a=>a.nation!==g.player).map(a=>button(names[a.nation]+' '+fronts[a.f]+' · '+towns[i][0]+' ›',()=>focusCity(i),'menu foe')))
+ return situation(reports)+(warnings.length>1?button('군단 위험 보고 '+warnings.length+'건　'+warnings[0].title+' ›',()=>go(4),'alarm'):'')+
  '<section class="chart">'+button(political?'작전도':'지형도',()=>{political=!political;render()},'layers')+button(zoom?'축소':'확대',()=>{zoom=!zoom;render()},'magnify')+
  '<div class="'+(zoom?'zoom':'')+'"><canvas aria-label="도시별 전황"></canvas></div></section>'+
  '<div class="line mapkey"><small><span class="ally">■ 아군</span>　<span class="foe">■ 적군</span>　숫자 = 군단</small>'+button('도시 목록',()=>{listing=true;render();modal.scrollTop=0})+'</div>'+inspector+
- (cityOpen?'':'<div class="stationList">'+rows.flatMap((list,i)=>list.map(a=>button('<b>'+towns[i][0]+'</b><small>'+names[a.nation]+' '+fronts[a.f]+(!a.here.length?' · 이동 중':'')+'</small>',()=>focusCity(i),a.nation===g.player?'ally':'foe'))).join('')+'</div>')+frontList()+
+ (cityOpen?'':'<div class="stationList">'+rows.flatMap((list,i)=>list.map(a=>button('<b>'+towns[i][0]+'</b><small>'+names[a.nation]+' '+fronts[a.f]+(!a.here.length?' · 이동 중':'')+'</small>',()=>focusCity(i),a.nation===g.player?'ally':'foe'))).join('')+'</div>')+(sightings.length?'<details><summary>정보국 · 적군 최종 관측 '+sightings.length+'건</summary>'+sightings.join('')+'</details>':'')+frontList()+
  reports.slice(0,3).map(reportCard).join('')+
  (!reports.length?logs(2):'')+button('전체 보고 및 기록 ›',()=>go(4),'menu')
 }
@@ -168,11 +247,27 @@ function logs(n){
   return '<div class="dispatch"><span class="thumb" style="--row:'+art*100/3+'%"></span><span><small>'+Math.floor((g.time-l.at)/hour)+'시간 전</small>'+esc(l.msg)+'</span></div>'
  }).join('')
 }
-const stage=(label,i,fn)=>'<div class="line row"><b>'+label+'</b><nav class="levels" aria-label="'+label+'">'+
+function policyAdvice(label){
+ const c=country(),k=['세율','징병률','군비 지출','산업 투자'].indexOf(label)
+ if(k<0){
+  const key=label==='보급 우선'?'supply':'recruit'
+  return fronts[front]+' · 현재 '+Math.round(share(c,front,key)*100)+'% → 높음 '+Math.round(share(c,front,key,2)*100)+'%'
+ }
+ const plan=forecast(g,g.player)
+ const changes=[0,2].map((v,j)=>{
+  const p=c.policy.slice();p[k]=v
+  const q=forecast(g,g.player,p)
+  return (j?'높음':'낮음')+' · 순수지 '+num(q.net)+' / 불만 '+q.anger.toFixed(2)+' / 징병 '+num(q.men)+'명'
+ })
+ return '현재 예상 순수지 '+num(plan.net)+'\n'+changes.join('\n')
+}
+const stage=(label,i,fn)=>'<div class="line row"><b>'+label+'</b>'+hint(label,()=>policyAdvice(label))+'<nav class="levels" aria-label="'+label+'">'+
  ['낮음','보통','높음'].map((v,j)=>button(v,()=>edit((s,c)=>fn(c,j,s)),j===i?'on':'')).join('')+'</nav></div>'
 function send(indices,label){
  return select(fronts.slice(0,country().theaters.length).map((x,i)=>i===front?'배속 변경':x+'으로'),front,k=>{
-  if(confirm(label+' 이동에 12시간이 걸립니다. '+fronts[k]+'에 배속할까요?'))edit((s,a)=>transfer(s,a,indices,k))
+  const travel=transferHours(g,country(),front,k)
+  if(!travel){render();return message('연결된 이동 경로가 없습니다.')}
+  if(confirm(label+' 이동에 '+travel+'시간이 걸립니다. '+fronts[k]+'에 배속할까요?'))edit((s,a)=>transfer(s,a,indices,k))
   else render()
  })
 }
@@ -209,7 +304,7 @@ function manual(actions){
 function brigade(c,i){
  const u=c.units[i],moving=u.arrival>g.time
  const active=g.ops.some(o=>o.from===g.player&&o.front===front)
- return '<div class="brigade" data-brigade="'+i+'"><b>제'+(i+1)+'여단 · '+types[u.type]+'</b><small>여단장 '+officerLabel(c.staff[i])+' · '+templates[u.type][4]+'</small>'+
+ return '<div class="brigade" data-brigade="'+i+'"><b>제'+(i+1)+'여단 · '+types[u.type]+'</b><small>전통 '+u.tradition+' / 30 · 여단장 '+officerLabel(c.staff[i])+' · '+templates[u.type][4]+'</small>'+
  ledger([u],c.theaters[front])+'<p>정비 '+Math.round(u.gear)+' · 숙련 '+Math.round(u.xp)+' · 사기 '+Math.round(u.morale)+' · 피로 '+Math.round(u.fatigue)+'</p>'+
  (moving?'이동 중 · '+hours(u.arrival):
  manual([0,1,2,3].map(k=>reinforce([i],k)).join(''))+
@@ -302,7 +397,7 @@ function builder(){
  const names=['독립여단','사단','군단']
  const menu=plans[level]
  const ok=c.men>=need&&c.cash>=cost&&cities.includes(level===2?base:c.theaters[front].base)
- return button('‹ 군단 일람',()=>openArmy(front,'list'),'menu')+'<h2>부대 창설</h2><nav>'+names.map((n,k)=>button(n,()=>createMenu(front,k),level===k?'on':'')).join('')+'</nav>'+
+ return button('‹ 군단 일람',()=>openArmy(front,'list'),'menu')+'<h2>부대 창설 '+hint('부대 창설')+'</h2><nav>'+names.map((n,k)=>button(n,()=>createMenu(front,k),level===k?'on':'')).join('')+'</nav>'+
  '<div class="line">'+(level===2?'주둔지 '+select(cities.map(i=>towns[i][0]),cities.indexOf(base),j=>{base=cities[j];render()}):'배속 '+select(fronts.slice(0,c.theaters.length),front,j=>{front=j;render()}))+'</div>'+
  menu.map(([n,,desc],j)=>button('<b>'+n+['여단','사단','군단'][level]+'</b><small>'+desc+'</small>',()=>{plan=j;render()},'template '+(plan===j?'on':''))).join('')+
  '<article><h2>'+name+'</h2>'+groups.map((group,j)=>'<p>'+(level===2?'제'+(divisions(c)+1+j)+'사단 · ':'')+group.map(k=>types[k]+'여단').join(' + ')+'</p>').join('')+
@@ -320,10 +415,10 @@ function army(){
  const c=country(),t=c.theaters[front],groups=formations(c,front)
  const alert=readiness(g,front)
  const indices=groups.flatMap(e=>e[1]),ready=indices.filter(i=>c.units[i].arrival<=g.time)
- return '<div class="line">'+button('‹ 군단 일람',()=>openArmy(front,'list'))+button('＋ 예하 부대 창설',()=>createMenu(front,1))+'</div>'+deployment(c,front)+
+ return '<div class="line">'+button('‹ 군단 일람',()=>openArmy(front,'list'))+button('＋ 예하 부대 창설',()=>createMenu(front,1))+'</div>'+marchPanel(c,front)+deployment(c,front)+
  (alert?'<p class="danger">'+alert.title+' · '+alert.detail+'</p>':'')+'<article><div class="line"><h2>'+fronts[front]+' · '+towns[t.base][0]+'</h2><b>'+groups.filter(([d])=>d!==independent).length+'개 사단 · 보급 '+t.ratio+'%</b></div><small>'+(headquarters(g,g.player)?'전역사령관 '+officerLabel(leader(c,3,front))+'　':'')+'군단장 '+officerLabel(leader(c,2,front))+'</small>'+
  ledger(indices.map(i=>c.units[i]),t)+'<small>평시 정원·장비·사기·보급 충족 기준. 이동 중인 여단은 제외됩니다. 지휘관과 지형 효과는 별도입니다.</small><p>매일 자동 충원 · 결원율 높은 순 · 대기 '+num(c.men)+'명</p>'+manual(reinforce(ready))+
- '<div class="tree">'+groups.map(entry=>division(c,entry)).join('')+'</div>'+
+ '<div class="line"><b>예하 편제</b>'+hint('재편·배속')+'</div><div class="tree">'+groups.map(entry=>division(c,entry)).join('')+'</div>'+
  (front!==2?button('＋ 예비전력 배속',()=>openArmy(2),'menu'):'<p>사단을 열어 지원할 군단을 선택하세요.</p>')+'</article>'+
  '<article><b>군수 지원</b>'+(t.boost>g.time?' · 긴급 보급 '+hours(t.boost):'')+stage('보급 우선',t.supply,(a,j)=>a.theaters[front].supply=j)+distribution(c,'supply')+stage('충원 우선',t.recruit,(a,j)=>a.theaters[front].recruit=j)+distribution(c,'recruit')+button('긴급 보급 · 150 C',()=>edit(s=>spend(s,2,front)))+'</article>'
 }
@@ -341,11 +436,11 @@ function gradeMenu(h,i){
    if(confirm(officerLabel(h)+' → '+label+' · 보직은 유지됩니다.'))edit(s=>changeGrade(s,i,d))
   })
  })
- return '<details><summary>계급 변경 · '+grades[h.grade]+'</summary><nav>'+choices.join('')+'</nav></details>'
+ return '<details><summary>계급 변경 · '+grades[h.grade]+'</summary>'+hint('인사국')+'<nav>'+choices.join('')+'</nav></details>'
 }
 function people(){
  const c=country()
- return '<nav>'+['전체','관심','추천'].map((s,i)=>button(s,()=>{filter=i;render()},i===filter?'on':'')).join('')+'</nav><p>관심 장교는 자동 인사에서 제외됩니다. 전공 2회 이상이면 추천 명단에 오릅니다.</p>'+
+ return '<nav>'+['전체','관심','추천'].map((s,i)=>button(s,()=>{filter=i;render()},i===filter?'on':'')).join('')+'</nav><div class="line">교육 '+hint('교육')+' 보직 교환 '+hint('보직 교환')+'</div><p>관심 장교는 자동 인사에서 제외됩니다. 전공 2회 이상이면 추천 명단에 오릅니다.</p>'+
  (c.staff.map((h,i)=>{
   if(filter===1&&!h.watch||filter===2&&(h.merit<2||h.grade===3))return ''
   const n=h.id%16
@@ -360,13 +455,13 @@ function swap(i,c){
 function policy(){
  const c=country()
  return budget()+'<p>매일 자정에 점진적으로 반영됩니다. 높은 세율과 징병률은 도시 불만을 높입니다.</p>'+['세율','징병률','군비 지출','산업 투자'].map((label,i)=>stage(label,c.policy[i],(a,j)=>a.policy[i]=j)+preview(c,i)).join('')+
- '<h2>외교</h2>'+g.wars.filter(w=>[w.a,w.b].includes(g.player)).map(w=>{
+ '<h2>외교 '+hint('외교')+'</h2><p>전쟁 피로 '+Math.round(c.wear)+' / 100 · 생산·세수·징병 효율 −'+(c.wear*.3).toFixed(1)+'%</p>'+g.wars.filter(w=>[w.a,w.b].includes(g.player)).map(w=>{
   const k=g.wars.indexOf(w)
   return '<div class="line row">'+names[w.a===g.player?w.b:w.a]+' · '+phases[w.state]+(w.until>g.time?hours(w.until)+' 후 변경':button(w.state===2?'휴전':'선전포고',()=>{if(confirm('외교 상태를 변경할까요?'))edit(s=>diplomacy(s,s.wars[k],w.state===2?3:2))}))+'</div>'
  }).join('')+investments()+button('국가 특별지원 · 7일간 불만 완화 600 C',()=>edit(s=>spend(s,5)))
 }
 function records(){
- return '<article>오늘 '+g.answers+'문제 · 획득 '+g.earned+' / 100 C<p>출석 10 C, 풀이당 1 C · 한국·일본 자정 기준<br>미학습 3일째부터 매일 효율 3%p 감소, 최대 20%p. 10문제당 3%p, 하루 최대 6%p 회복.</p></article><p>게임은 이 기기에만 저장됩니다. 기기 변경이나 삭제 전에 파일 앱의 iCloud Drive 등에 보관하세요. 학습 백업은 별도입니다.</p>'+button('게임 백업 내보내기',download)+restore()+'<h2>전황 보고</h2>'+brief(g).map(reportCard).join('')+'<h2>최근 기록</h2>'+logs(50)
+ return situation(brief(g))+'<article>오늘 '+g.answers+'문제 · 획득 '+g.earned+' / 100 C<p>출석 10 C, 풀이당 1 C · 한국·일본 자정 기준<br>미학습 3일째부터 매일 효율 3%p 감소, 최대 20%p. 10문제당 3%p, 하루 최대 6%p 회복.</p></article><p>게임은 이 기기에만 저장됩니다. 기기 변경이나 삭제 전에 파일 앱의 iCloud Drive 등에 보관하세요. 학습 백업은 별도입니다.</p>'+button('게임 백업 내보내기',download)+restore()+'<h2>전황 보고</h2>'+brief(g).map(reportCard).join('')+'<h2>최근 기록</h2>'+logs(50)
 }
 function restore(){return '<label class="file">게임 백업 복원<input type="file" hidden accept=".json,application/json"></label>'}
 async function download(){
@@ -406,7 +501,7 @@ function preview(c,i){
 }
 function investments(){
  const q=forecast(g,g.player)
- return '<h2>도시 개발 계획</h2><p>모든 도시를 집중 투자로 설정할 수 있습니다. 비용은 매일 국고에서 차감됩니다. 국고가 바닥나면 발전도가 하락합니다.</p>'+
+ return '<h2>도시 개발 계획 '+hint('도시 개발','내일 개발비 '+num(q.cost)+' · 예상 순수지 '+num(q.net))+'</h2><p>모든 도시를 집중 투자로 설정할 수 있습니다. 비용은 매일 국고에서 차감됩니다. 국고가 바닥나면 발전도가 하락합니다.</p>'+
  g.cities.map((x,i)=>{
  if(x.owner!==g.player)return ''
  const delta=growthFor(q,x)
