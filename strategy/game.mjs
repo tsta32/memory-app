@@ -5,7 +5,7 @@ import {arms,templates,fill,full,sum,missing,allocate,refit,strength} from './fo
 import {forecast,growthFor,share,defender,headquarters} from './engine.mjs'
 import {brief,readiness,transfer,formations} from './briefing.mjs'
 let political=true,cityOpen=false,listing=false,rows
-import {officerName,names,towns,fronts,ranks,traits,types,phases,activity,start,advance,hour,day,adjacent,relation,diplomacy,order,exchange,spend} from './engine.mjs'
+import {officerName,names,towns,fronts,grades,changeGrade,traits,types,phases,activity,start,advance,hour,day,adjacent,relation,diplomacy,order,exchange,spend} from './engine.mjs'
 import {commit,backup,unpack} from './save.mjs'
 import {draw,stations} from './map.mjs'
 const root=document.createElement('div').attachShadow({mode:'open'})
@@ -21,6 +21,7 @@ const select=(list,i,f)=>'<select aria-label="선택" data-change="'+(handlers.p
 main.onclick=e=>{const b=e.target.closest('[data-id]');if(b&&!busy)handlers[b.dataset.id]()}
 main.onchange=e=>{if(e.target.dataset.change&&!busy)handlers[e.target.dataset.change](e.target.selectedIndex)}
 const country=()=>g.countries[g.player]
+const officerLabel=h=>officerName(g.player,h.id)+' '+grades[h.grade]
 async function save(action,success){
  if(busy)return
  busy=true
@@ -208,7 +209,7 @@ function manual(actions){
 function brigade(c,i){
  const u=c.units[i],moving=u.arrival>g.time
  const active=g.ops.some(o=>o.from===g.player&&o.front===front)
- return '<div class="brigade" data-brigade="'+i+'"><b>제'+(i+1)+'여단 · '+types[u.type]+'</b><small>여단장 '+officerName(g.player,c.staff[i].id)+' · '+templates[u.type][4]+'</small>'+
+ return '<div class="brigade" data-brigade="'+i+'"><b>제'+(i+1)+'여단 · '+types[u.type]+'</b><small>여단장 '+officerLabel(c.staff[i])+' · '+templates[u.type][4]+'</small>'+
  ledger([u],c.theaters[front])+'<p>정비 '+Math.round(u.gear)+' · 숙련 '+Math.round(u.xp)+' · 사기 '+Math.round(u.morale)+' · 피로 '+Math.round(u.fatigue)+'</p>'+
  (moving?'이동 중 · '+hours(u.arrival):
  manual([0,1,2,3].map(k=>reinforce([i],k)).join(''))+
@@ -245,7 +246,7 @@ function division(c,[d,indices]){
  const advice=group.some(u=>u.type===2)&&!group.some(u=>u.type===0)?'포병과 보병을 함께 편성하면 방어에 유리합니다.':
   group.some(u=>u.type===1)&&!group.some(u=>u.type===3)?'기갑과 기계화 여단을 함께 편성해 기동 전력을 보강하세요.':'군단이 매일 충원과 정비를 담당합니다.'
  return '<details class="division" data-group="'+d+'"><summary><span><b>'+label+(detached?' · 분견대':'')+'</b><small>'+total.map(num).join(' / ')+'명'+(moving?' · 이동 중':'')+'</small></span><span><small>가용전투력 '+score+'%</small><progress aria-label="가용전투력" max="100" value="'+score+'"></progress></span></summary>'+
- '<div class="command"><div class="line"><b>'+officerName(g.player,leader(c,1,d).id)+'</b>'+(moving?'이동 중':send(indices,label+(detached?' 현 전역 분견대':'')))+'</div><p>'+advice+'</p>'+(moving||detached?'':presets(indices))+'</div>'+
+ '<div class="command"><div class="line"><b>'+officerLabel(leader(c,1,d))+'</b>'+(moving?'이동 중':send(indices,label+(detached?' 현 전역 분견대':'')))+'</div><p>'+advice+'</p>'+(moving||detached?'':presets(indices))+'</div>'+
  indices.map(i=>brigade(c,i)).join('')+'</details>'
 }
 let view='list',level=2,plan=0,base=0
@@ -267,7 +268,7 @@ function cardFor(f){
  const {total,score,risk}=strength(units,t.ratio,g.time)
  const alert=readiness(g,f)
  const moving=units.filter(u=>u.arrival>g.time).length
- return button(insignia(f)+'<span><b>'+title(g.player,f)+'</b><small>'+towns[t.base][0]+' · '+concept(units)+' · '+officerName(g.player,leader(c,2,f).id)+'</small><small>'+description+'</small><span class="line">'+total.map(num).join(' / ')+'명<strong>'+score+'%</strong></span><progress max="100" value="'+score+'"></progress>'+(alert?'<small class="danger">'+alert.title+'</small>':'')+(moving?'<small>이동·편성 중 '+moving+'개 여단</small>':'')+'</span><span>›</span>',()=>openArmy(f),'corps')
+ return button(insignia(f)+'<span><b>'+title(g.player,f)+'</b><small>'+towns[t.base][0]+' · '+concept(units)+' · '+officerLabel(leader(c,2,f))+'</small><small>'+description+'</small><span class="line">'+total.map(num).join(' / ')+'명<strong>'+score+'%</strong></span><progress max="100" value="'+score+'"></progress>'+(alert?'<small class="danger">'+alert.title+'</small>':'')+(moving?'<small>이동·편성 중 '+moving+'개 여단</small>':'')+'</span><span>›</span>',()=>openArmy(f),'corps')
 }
 function catalog(){
  const c=country()
@@ -320,7 +321,7 @@ function army(){
  const alert=readiness(g,front)
  const indices=groups.flatMap(e=>e[1]),ready=indices.filter(i=>c.units[i].arrival<=g.time)
  return '<div class="line">'+button('‹ 군단 일람',()=>openArmy(front,'list'))+button('＋ 예하 부대 창설',()=>createMenu(front,1))+'</div>'+deployment(c,front)+
- (alert?'<p class="danger">'+alert.title+' · '+alert.detail+'</p>':'')+'<article><div class="line"><h2>'+fronts[front]+' · '+towns[t.base][0]+'</h2><b>'+groups.filter(([d])=>d!==independent).length+'개 사단 · 보급 '+t.ratio+'%</b></div><small>'+(headquarters(g,g.player)?'전역사령관 '+officerName(g.player,leader(c,3,front).id)+'　':'')+'군단장 '+officerName(g.player,leader(c,2,front).id)+'</small>'+
+ (alert?'<p class="danger">'+alert.title+' · '+alert.detail+'</p>':'')+'<article><div class="line"><h2>'+fronts[front]+' · '+towns[t.base][0]+'</h2><b>'+groups.filter(([d])=>d!==independent).length+'개 사단 · 보급 '+t.ratio+'%</b></div><small>'+(headquarters(g,g.player)?'전역사령관 '+officerLabel(leader(c,3,front))+'　':'')+'군단장 '+officerLabel(leader(c,2,front))+'</small>'+
  ledger(indices.map(i=>c.units[i]),t)+'<small>평시 정원·장비·사기·보급 충족 기준. 이동 중인 여단은 제외됩니다. 지휘관과 지형 효과는 별도입니다.</small><p>매일 자동 충원 · 결원율 높은 순 · 대기 '+num(c.men)+'명</p>'+manual(reinforce(ready))+
  '<div class="tree">'+groups.map(entry=>division(c,entry)).join('')+'</div>'+
  (front!==2?button('＋ 예비전력 배속',()=>openArmy(2),'menu'):'<p>사단을 열어 지원할 군단을 선택하세요.</p>')+'</article>'+
@@ -328,21 +329,33 @@ function army(){
 }
 const position=j=>{
  const c=country(),rank=c.staff[j].rank,n=j-slot(c,rank,0)
- return rank<2?'제'+(n+1)+(rank?'사단':'여단'):fronts[n]+(rank===3?' 담당':'')
+ if(rank===0)return '제'+(n+1)+'여단장'
+ if(rank===1)return c.units.some(u=>u.division===n)?'제'+(n+1)+'사단장':'보직 대기'
+ if(rank===2)return n===2?'전략예비대장':fronts[n]+'장'
+ return headquarters(g,g.player)?'전역사령관 · '+fronts[n]+' 담당':'보직 대기'
+}
+function gradeMenu(h,i){
+ const choices=[1,-1].filter(d=>grades[h.grade+d]).map(d=>{
+  const label=grades[h.grade+d]+' '+(d>0?'진급':'강등')
+  return button(label,()=>{
+   if(confirm(officerLabel(h)+' → '+label+' · 보직은 유지됩니다.'))edit(s=>changeGrade(s,i,d))
+  })
+ })
+ return '<details><summary>계급 변경 · '+grades[h.grade]+'</summary><nav>'+choices.join('')+'</nav></details>'
 }
 function people(){
  const c=country()
  return '<nav>'+['전체','관심','추천'].map((s,i)=>button(s,()=>{filter=i;render()},i===filter?'on':'')).join('')+'</nav><p>관심 장교는 자동 인사에서 제외됩니다. 전공 2회 이상이면 추천 명단에 오릅니다.</p>'+
  (c.staff.map((h,i)=>{
-  if(filter===1&&!h.watch||filter===2&&(h.merit<2||h.rank===3))return ''
+  if(filter===1&&!h.watch||filter===2&&(h.merit<2||h.grade===3))return ''
   const n=h.id%16
-  return '<article><div class="person"><div class="face" style="--face:'+n%4*100/3+'% '+Math.floor(n/4)*100/3+'%"></div><div><b>'+officerName(g.player,h.id)+'</b><small>'+position(i)+' · '+ranks[h.rank]+' · '+h.age+'세 · '+traits[h.trait]+'</small>'+h.fights+'전 '+h.wins+'승 · 전공 '+h.merit+'회<small>'+(h.fights>=3?types[h.specialty]+' 특화':'특성 관찰 중')+'</small></div></div><nav>'+button(h.watch?'★ 관심 해제':'☆ 관심 등록',()=>edit((s,a)=>{a.staff[i].watch=!h.watch}))+button('교육 '+h.training+'/2 · 400 C',()=>edit(s=>spend(s,4,i)))+'</nav>'+
- (h.ready>g.time?'복귀까지 '+hours(h.ready):'<details><summary>보직 교환 · 진급 / 강등</summary><p>최대 두 단계 · 일반 교체 24시간, 긴급 즉시</p>'+swap(i,c)+'</details>')+'</article>'
+  return '<article><div class="person"><div class="face" style="--face:'+n%4*100/3+'% '+Math.floor(n/4)*100/3+'%"></div><div><b>'+officerLabel(h)+'</b><small>'+position(i)+' · '+h.age+'세 · '+traits[h.trait]+'</small>'+h.fights+'전 '+h.wins+'승 · 전공 '+h.merit+'회<small>'+(h.fights>=3?types[h.specialty]+' 특화':'특성 관찰 중')+'</small></div></div><nav>'+button(h.watch?'★ 관심 해제':'☆ 관심 등록',()=>edit((s,a)=>{a.staff[i].watch=!h.watch}))+button('교육 '+h.training+'/2 · 400 C',()=>edit(s=>spend(s,4,i)))+'</nav>'+
+ gradeMenu(h,i)+(h.ready>g.time?'인수인계 중 · '+hours(h.ready):'<details><summary>보직 교환 · 계급 유지</summary><p>최대 두 단계 · 일반 교체 24시간, 긴급 즉시</p>'+swap(i,c)+'</details>')+'</article>'
  }).reverse().join('')||'<p>대상자가 없습니다.</p>')
 }
 function swap(i,c){
  let target=i
- return select(c.staff.map((h,j)=>position(j)+' · '+officerName(g.player,h.id)),i,j=>{target=j})+'<nav>'+[false,true].map(v=>button(v?'긴급 80 C':'일반 교체',()=>edit((s,a)=>exchange(s,a,i,target,v)))).join('')+'</nav>'
+ return select(c.staff.map((h,j)=>position(j)+' · '+officerLabel(h)),i,j=>{target=j})+'<nav>'+[false,true].map(v=>button(v?'긴급 80 C':'일반 교체',()=>edit((s,a)=>exchange(s,a,i,target,v)))).join('')+'</nav>'
 }
 function policy(){
  const c=country()
