@@ -31,3 +31,37 @@ canvas{display:block;width:100%;touch-action:pan-y}
 .file{display:block;text-align:center;margin-top:8px}
 details{margin:14px 0}summary{cursor:pointer;padding:12px;background:#232520}
 @media(max-width:360px){main{padding-left:9px;padding-right:9px}button,select{padding:8px;font-size:14px}}
+
+/* Shared command desk. Only the masthead and current destination use national colors. */
+main{--tone:#364765;--edge:#c4ad7d;--stripe:#873d42,#b5ad94,#394f6c;padding-top:0;padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+main[data-nation="1"]{--tone:#304d70;--edge:#b9c6d4;--stripe:#37578a,#c7c3ae,#983d44}
+main[data-nation="2"]{--tone:#47494b;--edge:#d2c7b4;--stripe:#090a0b,#c1bcaa,#8c3638}
+main[data-nation="3"]{--tone:#633436;--edge:#c79c68;--stripe:#692627,#926537,#692627}
+main[data-nation="4"]{--tone:#60432c;--edge:#d1aa67;--stripe:#762925,#c19545,#762925}
+main[data-nation="5"]{--tone:#304d40;--edge:#bbbd94;--stripe:#305a43,#c3bca6,#903e37}
+.mast{position:sticky;top:0;z-index:4;padding-top:env(safe-area-inset-top);background:#121311;margin:0 -14px;box-shadow:0 2px 7px #0006}
+.mast header{position:relative;background:linear-gradient(105deg,var(--tone),#1b1d1def 34%,#161817ed 70%,var(--tone)),#111;text-align:center;border-block:1px solid #565448;padding:4px 8px}
+.mast header:before,.current:before{content:'';position:absolute;inset:auto 0 0;height:2px;background:linear-gradient(90deg,var(--stripe))}
+.mast header b{font:700 20px Georgia,'AppleMyungjo',serif;letter-spacing:.06em}
+.mast header small{font:12px system-ui;color:#cabfa9;letter-spacing:.05em}
+.mast header button{width:44px;display:grid;place-items:center;color:#d8cfb7;font-size:22px}
+.stats{padding:8px 5px;gap:0;background:linear-gradient(#222321,#111210);font:600 clamp(11px,3.1vw,14px) system-ui}
+.stats div{display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;border-right:1px solid #48473e}
+.stats div:last-child{border:0}
+.stats small{font-size:inherit;font-weight:400;color:#cdc4ae}
+.tabs{position:fixed;z-index:5;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,540px);background:linear-gradient(#252624,#101110);padding:0 0 env(safe-area-inset-bottom);margin:0;border-top:1px solid #665e4e;gap:0;box-shadow:0 -4px 14px #0008}
+.tabs button{position:relative;display:grid;place-items:center;gap:4px;background:transparent;border:0;border-right:1px solid #ffffff14;border-radius:0;color:#bbb7ac;font-size:14px;min-height:64px}
+.tabs button.current{background:linear-gradient(150deg,var(--tone),#232421);color:#fff1d6;box-shadow:inset 0 0 0 1px var(--edge)}
+.panorama{margin:0 -14px 12px;background:linear-gradient(0deg,#10121177,transparent 40%),url(banners.webp) center var(--row)/100% auto;aspect-ratio:4}
+.chart{position:relative;margin:0 -14px 7px}
+.magnify{position:absolute;top:8px;right:8px;z-index:1;background:#131714e6;border-color:#b4a68088}
+.levels{flex:0 0 54%;margin:0;gap:0}
+.levels button{padding:4px 0;font-size:14px;border-radius:0}
+nav:not(.tabs) .on{background:#c5b997;color:#191915;border-color:#d7cfbd;font-weight:700}
+article{border-radius:4px;border-color:#45463f;box-shadow:inset 0 1px #ffffff08}
+progress{width:100%;height:7px;accent-color:#9da56c}
+.person b{font:700 19px Georgia,'AppleMyungjo',serif}
+.face{width:85px;height:100px;border:1px solid #5f5d52}
+#note{top:calc(91px + env(safe-area-inset-top))}
+main[data-nation=""]{padding-top:env(safe-area-inset-top)}
+@media(max-width:360px){.mast,.panorama,.chart{margin-inline:-9px}.stats small{font-size:10px}.levels button{font-size:13px}}

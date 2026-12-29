@@ -1,10 +1,10 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v160';
+var CACHE_NAME = 'srs-app-v161';
 
 var ASSETS = [
   './strategy/game.mjs', './strategy/map.mjs', './strategy/engine.mjs',
-  './strategy/save.mjs', './strategy/game.css', './strategy/officers.webp',
+  './strategy/save.mjs', './strategy/game.css', './strategy/banners.webp', './strategy/officers.webp',
   './docs/grand-strategy-menus.webp',
   './index.html',
   './app.js?v=116',
