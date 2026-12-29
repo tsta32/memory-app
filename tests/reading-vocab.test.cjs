@@ -83,3 +83,14 @@ test('Loop stable import replays on either device and preserves original card ID
   assert.equal(r.view(retry.settings).pending.length,1);
   await assert.rejects(r.importTransfer(a.settings,{...batch,items:[{...batch.items[0],expression:'small'}]}),/Conflicting reading record/);
 });
+
+test('canonical receive baseline permits only verified semantic equivalence',()=>{
+  const {inspect}=require('../sync-integrity');
+  const seed={srs_cards_v2:'{"cards":[]}',srs_chapters_v1:'{"chapters":[]}',srs_notes_v1:'{}',srs_trends_v1:'[]',srs_biz_sessions_v1:'[]',srs_error_history_v1:'{"version":1,"records":[]}'};
+  const a={...seed,srs_settings_v1:JSON.stringify({volume:50,grammarOptions:{article:true}})};
+  const b={...seed,srs_settings_v1:JSON.stringify({grammarOptions:{tense:true,number:true,modal:true,article:true,preposition:true},volume:50})};
+  assert.notEqual(a.srs_settings_v1,b.srs_settings_v1);
+  assert.equal(inspect(a).canonical,inspect(b).canonical);
+  const changed={...b,srs_settings_v1:JSON.stringify({volume:51,grammarOptions:{article:true}})};
+  assert.notEqual(inspect(a).canonical,inspect(changed).canonical);
+});

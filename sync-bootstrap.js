@@ -449,11 +449,17 @@ window.memoryReadingTransfer={
     var flushed=await window.memorySyncFlush();
     if(!flushed.ok)throw Error('기존 동기화 먼저 완료해 주세요.');
     return navigator.locks.request('memory-app-sync-write',async function(){
-      var baseline=signature(snapshot());
+      var baselineData=snapshot(),baseline=signature(baselineData);
       function settled(){return canRefresh()&&!readLocal(DIRTY_KEY,[]).length&&signature(snapshot())===baseline;}
       if(!settled())throw Error('동기화 진행 중입니다. 다시 시도해 주세요.');
       var current=await request('get');
-      if(!settled()||!current.compact?.deltaSources||signature(current.data)!==baseline)throw Error('최신 동기화가 필요합니다.');
+      if(!settled())throw Error('동기화 진행 중입니다. 다시 시도해 주세요.');
+      if(!current.compact?.deltaSources)throw Error('등록된 delta 동기화가 필요합니다.');
+      // The ordinary slot merge materializes legacy grammar defaults and can reorder
+      // JSON keys. Use the existing canonical integrity comparison for the remote
+      // baseline, while retaining the exact local signature and dirty checks above.
+      var localIntegrity=window.SyncIntegrity.inspect(baselineData),remoteIntegrity=window.SyncIntegrity.inspect(current.data);
+      if(localIntegrity.conflictCount||remoteIntegrity.conflictCount||localIntegrity.canonical!==remoteIntegrity.canonical)throw Error('최신 동기화가 필요합니다.');
       var listing=await readingRequest('list');
       if(!Array.isArray(listing.batches)||listing.batches.length>16||
         listing.batches.some(id=>!/^[0-9a-f-]{36}$/i.test(id)))throw Error('등록 대기함 응답 오류');
