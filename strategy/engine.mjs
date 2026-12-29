@@ -8,7 +8,15 @@ export {towns,links} from './atlas.mjs'
 export {types} from './forces.mjs'
 export const costs=[80,100,150,300,400,600]
 export const traits=['공격적','신중함','병력 중시','계획적']
-export const ranks=['여단장','사단장','군단장','전역 사령관']
+// rank is the legacy post tier. grade belongs to the officer, independent of the slot.
+export const grades=['준장','소장','중장','대장']
+export function changeGrade(g,j,delta){
+ const h=g.countries[g.player].staff[j]
+ if(!h||![-1,1].includes(delta)||!grades[h.grade+delta])throw Error('계급 범위를 확인하세요.')
+ const old=h.grade
+ h.grade+=delta
+ report(g,'인사국 · '+officerName(g.player,h.id)+' '+grades[old]+' → '+grades[h.grade]+' · 보직 유지')
+}
 export const phases=['평화','긴장','전쟁','휴전']
 export const hour=3600000
 export const day=t=>Math.floor((t+9*hour)/(24*hour))
@@ -24,7 +32,7 @@ export function activity(raw){
  return result
 }
 function officer(g,rank,id){
- return {id,rank,age:30+rank*6+Math.floor(roll(g)*8),watch:false,wins:0,fights:0,
+ return {id,rank,grade:rank,age:30+rank*6+Math.floor(roll(g)*8),watch:false,wins:0,fights:0,
   skill:ids(7,()=>40+Math.floor(roll(g)*49)),potential:roll(g),trait:Math.floor(roll(g)*4),
   training:0,ready:0,merit:0,specialty:Math.floor(roll(g)*templates.length)}
 }
