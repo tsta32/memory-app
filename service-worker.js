@@ -1,6 +1,6 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v165';
+var CACHE_NAME = 'srs-app-v166';
 
 var ASSETS = [
   './strategy/organization.mjs',
@@ -42,7 +42,14 @@ var ASSETS = [
 self.addEventListener('install', function(event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function(cache) {
-      return cache.addAll(ASSETS);
+      // Unversioned strategy modules may still be fresh in the HTTP cache.
+      // Refresh them together on install, retaining cache-first offline play.
+      return cache.addAll(ASSETS.map(function(path) {
+        if (/^\.\/strategy\/.*\.(mjs|css)$/.test(path)) {
+          return new Request(new URL(path, self.location.href), { cache: 'reload' });
+        }
+        return path;
+      }));
     })
   );
 });
