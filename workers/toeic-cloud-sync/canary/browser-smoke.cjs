@@ -23,6 +23,7 @@ async function main(){
       let data=await fs.readFile(file);
       if(!isLoop&&rel==='index.html')data=replaceExact(data.toString(),'data-reading-vocab="disabled"','data-reading-vocab="enabled"');
       if(!isLoop&&rel==='sync-bootstrap.js')data=replaceExact(data.toString(),expected+'/',canary+'/');
+      if(isLoop&&rel==='index.html')data=replaceExact(data.toString(),expected+' ',canary+' '); // test-only CSP host
       if(isLoop&&rel==='app.js')data=replaceExact(data.toString(),expected+'/reading/send',canary+'/reading/send');
       res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(data);
     }catch{res.writeHead(404);res.end();}
@@ -48,6 +49,7 @@ async function main(){
         if(r.status()>=400)try{const e=await r.json();diagnostic=String(e.error||'').replace(/[^a-zA-Z0-9 ;_-]/g,'').slice(0,80);}catch{}
         console.log('Reading HTTP',endpoint,r.status(),diagnostic);
       }});
+      page.on('console',m=>{if(m.type()==='error'&&m.text().includes('Content Security Policy'))console.log('Browser CSP denied a request');});
       page.on('requestfailed',r=>{const u=new URL(r.url());if(u.origin===canary)console.log('Canary request failed',u.pathname.split('/').slice(0,3).join('/'),r.failure()?.errorText);});
       return page;
     }
