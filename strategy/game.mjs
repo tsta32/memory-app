@@ -7,7 +7,7 @@ root.innerHTML='<link rel="stylesheet" href="strategy/game.css"><dialog aria-lab
 const modal=root.querySelector('dialog'),main=root.querySelector('main')
 let g=null,rev=0,busy=false,page=0,city=0,front=0,filter=0,zoom=false,handlers=[]
 const counts=()=>activity(localStorage.getItem('srs_settings_v1'))
-const message=s=>{const note=root.querySelector('#note');if(note)note.textContent=s;else alert(s)}
+const message=s=>{const note=root.querySelector('#note');if(note){note.textContent=s;modal.scrollTop=0}else alert(s)}
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const button=(s,f,cls='')=>'<button class="'+cls+'" data-id="'+(handlers.push(f)-1)+'">'+s+'</button>'
 const select=(list,i,f)=>'<select aria-label="선택" data-change="'+(handlers.push(f)-1)+'">'+list.map((x,j)=>'<option '+(i===j?'selected':'')+'>'+x+'</option>').join('')+'</select>'
@@ -66,7 +66,7 @@ function logs(n){return g.log.slice(0,n).map(l=>'<div class="row"><small>'+Math.
 const stage=(label,i,fn)=>'<div class="line row"><b>'+label+'</b>'+select(['낮음','보통','높음'],i,j=>edit((s,c)=>fn(c,j,s)))+'</div>'
 function army(){
  const c=country(),t=c.theaters[front]
- return '<h1>군단 관리</h1><nav>'+fronts.map((n,i)=>button(n,()=>{front=i;render()},i===front?'on':'')).join('')+'</nav><article>제'+(front+1)+'군단 · 보급 '+t.ratio+'%'+stage('보급 우선',t.supply,(a,j)=>a.theaters[front].supply=j)+stage('충원 우선',t.recruit,(a,j)=>a.theaters[front].recruit=j)+button('긴급 보급 · 150 C',()=>edit(s=>spend(s,2,front)))+'</article><p>추천 편제 · 보병과 포병은 방어, 기갑과 기계화는 기동 중심입니다. 전역 이동은 12시간이 걸립니다.</p>'+
+ return '<h1>군단 관리</h1><nav>'+fronts.map((n,i)=>button(n,()=>{front=i;render()},i===front?'on':'')).join('')+'</nav><article>제'+(front+1)+'군단 · 보급 '+t.ratio+'%'+(t.boost>g.time?' · 긴급 보급 '+hours(t.boost):'')+stage('보급 우선',t.supply,(a,j)=>a.theaters[front].supply=j)+stage('충원 우선',t.recruit,(a,j)=>a.theaters[front].recruit=j)+button('긴급 보급 · 150 C',()=>edit(s=>spend(s,2,front)))+'</article><p>추천 편제 · 보병과 포병은 방어, 기갑과 기계화는 기동 중심입니다. 전역 이동은 12시간이 걸립니다.</p>'+
  c.units.map((u,i)=>u.front!==front?'':'<article><div class="line"><b>제'+(u.division+1)+'사단 · '+(i+1)+'여단</b>'+select(types,u.type,j=>edit((s,a)=>{a.units[i].type=j}))+'</div><p>병력 '+Math.round(u.strength)+'% · 장비 '+Math.round(u.gear)+'% · 숙련 '+Math.round(u.xp)+'<br>사기 '+Math.round(u.morale)+' · 피로 '+Math.round(u.fatigue)+'</p>'+
  (u.arrival>g.time?'이동 중 · '+hours(u.arrival):'<div class="line">'+select(Array.from({length:6},(_,k)=>'제'+(k+1)+'사단'),u.division,k=>edit((s,a)=>{a.units[i].division=k}))+
  select(fronts.map(x=>x+' 배속'),u.front,k=>edit((s,a)=>{a.units[i].front=k;a.units[i].arrival=s.time+12*hour}))+'</div>')+'</article>').join('')

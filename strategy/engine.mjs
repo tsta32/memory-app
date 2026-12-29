@@ -101,6 +101,7 @@ function economy(g,i){
 export function order(g,from,target,front,kind='도시',auto=false){
  const c=g.countries[from],enemy=g.cities[target].owner
  if(enemy===from||relation(g,from,enemy)?.state!==2||!adjacent(g,from,target))throw Error('교전 중인 인접 도시만 선택하세요.')
+ if(!auto&&kind==='도시'&&g.cities.filter(x=>x.owner===enemy).length===1)throw Error('마지막 거점은 대규모 작전이 필요합니다.')
  if(!present(g,c,front).length||front===2||g.ops.some(o=>o.from===from&&o.front===front))throw Error('가용 전역이 없습니다.')
  const begin=g.time+(auto?24:0)*hour
  const duration={'교전':[3,10],'도시':[24,49],'대규모':[72,97]}[kind]
@@ -143,7 +144,10 @@ function fight(g,o){
    }
   }
  }
- const taken=won&&o.kind!=='교전'&&city.guard<=g.time
+ // Local commanders cannot eliminate a nation on their own.
+ const last=g.cities.filter(x=>x.owner===o.enemy).length===1
+ const approved=o.from===g.player&&!o.auto&&o.kind==='대규모'
+ const taken=won&&o.kind!=='교전'&&city.guard<=g.time&&(!last||approved)
  if(taken)Object.assign(city,{owner:o.from,anger:45,dev:city.dev*0.92,focus:0,guard:g.time+72*hour})
  if([o.from,o.enemy].includes(g.player))report(g,towns[o.target][0]+' · '+names[won?o.from:o.enemy]+(taken?' 점령':' 승리'))
 }
@@ -196,10 +200,16 @@ export function spend(g,index,id){
   if(roll(g)<0.35+h.potential*0.5)grow(g,h)
   report(g,'특별교육 등록 · 3일간 지휘 공백')
  }
+ if(index===1&&civic(g,id).anger===0||index===3&&civic(g,id).dev>=100)throw Error('지원이 필요하지 않습니다.')
  if(index===1)civic(g,id).anger=cap(g.cities[id].anger-20)
- if(index===2)c.theaters[id].boost=g.time+72*hour
+ if(index===2){
+  const theater=c.theaters[id]
+  if(theater.boost>g.time)throw Error('이미 긴급 보급 중입니다.')
+  theater.boost=g.time+72*hour
+  theater.ratio=cap(theater.ratio+35,135)
+ }
  if(index===3)civic(g,id).dev=cap(g.cities[id].dev+5)
- if(index===5)c.support=g.time+7*24*hour
+ if(index===5)c.support=Math.max(c.support,g.time)+7*24*hour
  g.credits-=price
 }
 function civic(g,id){

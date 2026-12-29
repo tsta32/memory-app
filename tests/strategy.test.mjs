@@ -52,3 +52,10 @@ test('six powers, deterministic long absence, no first-day collapse',()=>{
   assert.deepEqual(copy.countries,g.countries)
  }
 })
+test('automatic operations cannot eliminate the last city while away',()=>{
+ for(let p=0;p<6;p++)for(let i=0;i<20;i++){
+  const g=start(p,t,new Map(),i*1031+42)
+  advance(g,t+30*D,new Map())
+  assert.equal(new Set(g.cities.map(c=>c.owner)).size,6)
+ }
+})
