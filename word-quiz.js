@@ -92,7 +92,7 @@ const isEnglishJournalKey=key=>key.startsWith(prefix)||key.startsWith(legacyPref
 const japaneseReviewPrefix='japaneseReview.v1:';
 const meaningPrefix='japaneseMeaning.v1:';
 const japaneseLiteralPrefix='japaneseLiteral.v1:';
-const isJournalKey=key=>key.startsWith(meaningPrefix)||key.startsWith(translationPrefix)||isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix)||key.startsWith(japaneseLiteralPrefix);
+const isJournalKey=key=>key.startsWith(readingPrefix)||key.startsWith(meaningPrefix)||key.startsWith(translationPrefix)||isEnglishJournalKey(key)||key.startsWith(japanesePrefix)||key.startsWith(japaneseReviewPrefix)||key.startsWith(japaneseLiteralPrefix);
 const goodId=value=>typeof value==='string'&&uuid.test(value);
 const keyEntry=(type,id)=>type==='grade'?gradePrefix+id:prefix+type+':'+id;
 const eventOrder=(a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0);
@@ -914,8 +914,170 @@ function applyTranslations(settings,cards,doc){
   return {settings:next,added};
 }
 const translations={kind:translationKind,index:translationIndex,apply:applyTranslations};
-function validateJournals(settings){meaningView(settings);translationIndex(settings);records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
-const api={mistakeCause,mistakeSummary,translations,japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
+
+// Reading vocabulary records are independent of template and Japanese cards.
+// No caller writes these records until the compatibility and release gates pass.
+const readingPrefix='readingVocab.v1:';
+const readingVocabulary=(()=>{
+  const types=new Set(['source','pending','draft','approve','delete','attempt']);
+  const clean=(v,max)=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.length<=max&&!/[\r\n]/.test(v);
+  const normal=v=>v.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ');
+  const answerKey=v=>v.normalize('NFC').replace(/\s+/gu,'');
+  const grade=(answer,meaning)=>typeof answer==='string'&&answerKey(answer)===answerKey(meaning);
+  const senseKey=d=>JSON.stringify([normal(d.base),answerKey(d.meaning)]);
+  const time=v=>Number.isSafeInteger(v)&&v>0;
+  const keys=(v,list)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===list.length&&list.every(k=>Object.hasOwn(v,k));
+  const meaning=v=>clean(v,160)&&/\p{Script=Hangul}/u.test(v);
+  function valid(type,v){
+    if(type==='source')return keys(v,['text'])&&clean(v.text,2000);
+    if(type==='pending')return keys(v,['at','expression','sourceId','meaning','origin'])&&time(v.at)&&clean(v.expression,120)&&
+      (v.sourceId===null||goodId(v.sourceId))&&(v.meaning===null||meaning(v.meaning))&&
+      (v.sourceId!==null||v.meaning!==null)&&['memory','loop'].includes(v.origin)&&
+      (v.origin!=='loop'||v.sourceId!==null&&v.meaning===null);
+    if(type==='draft')return keys(v,['target','at','base','meaning','example','translation','range'])&&goodId(v.target)&&time(v.at)&&
+      clean(v.base,120)&&meaning(v.meaning)&&clean(v.example,240)&&clean(v.translation,240)&&
+      validRange(v.example,v.range,true)&&v.example.split(/\s+/u).length>=5&&v.example.split(/\s+/u).length<=9;
+    if(type==='approve')return keys(v,['target','draft','at'])&&goodId(v.target)&&goodId(v.draft)&&time(v.at);
+    if(type==='delete')return keys(v,['target','at'])&&goodId(v.target)&&time(v.at);
+    return keys(v,['target','at','verdict','retest'])&&goodId(v.target)&&time(v.at)&&['correct','wrong'].includes(v.verdict)&&v.retest===0;
+  }
+  function records(settings){
+    if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid reading settings');
+    const data=Object.fromEntries([...types].map(type=>[type,new Map()]));
+    const ids=new Set();
+    for(const [key,value] of Object.entries(settings)){
+      if(!key.startsWith(readingPrefix))continue;
+      const [type,id,...rest]=key.slice(readingPrefix.length).split(':');
+      if(rest.length||!types.has(type)||!goodId(id)||ids.has(id)||!valid(type,value))throw Error('Invalid reading record');
+      ids.add(id);data[type].set(id,value);
+    }
+    for(const p of data.pending.values()){
+      if(p.sourceId!==null){
+        const s=data.source.get(p.sourceId);
+        if(!s||!normal(s.text).includes(normal(p.expression)))throw Error('Missing reading source or expression');
+      }
+    }
+    for(const d of data.draft.values()){
+      const p=data.pending.get(d.target);
+      if(!p||d.at<p.at||p.meaning!==null&&p.meaning!==d.meaning)throw Error('Invalid reading draft reference');
+    }
+    for(const a of data.approve.values()){
+      const d=data.draft.get(a.draft);
+      if(!d||d.target!==a.target||a.at<d.at)throw Error('Invalid reading approval reference');
+    }
+    for(const d of data.delete.values()){
+      const p=data.pending.get(d.target);
+      if(!p||d.at<p.at)throw Error('Invalid reading deletion reference');
+    }
+    for(const a of data.attempt.values()){
+      const approved=data.approve.get(a.target);
+      if(!approved||a.at<approved.at)throw Error('Invalid reading attempt reference');
+    }
+    return data;
+  }
+  function append(settings,additions){
+    const next={...settings};
+    for(const [type,id,value] of additions){
+      const key=readingPrefix+type+':'+id;
+      if(Object.hasOwn(next,key)&&JSON.stringify(next[key])!==JSON.stringify(value))throw Error('Conflicting reading record');
+      next[key]=value;
+    }
+    records(next);return next;
+  }
+  const ordered=map=>Array.from(map,([id,value])=>({...value,id})).sort(eventOrder);
+  function view(settings){
+    const data=records(settings), drafts=ordered(data.draft), approvals=ordered(data.approve);
+    const removed=new Set([...data.delete.values()].map(d=>d.target));
+    const pending=[],cards=[],conflicts=[];
+    const seen=new Map(),byPending=new Map();
+    for(const a of approvals){
+      if(removed.has(a.target))continue;
+      const d=data.draft.get(a.draft),p=data.pending.get(a.target);
+      const card={...d,id:a.id,pendingId:a.target,source:p.sourceId===null?null:data.source.get(p.sourceId).text,origin:p.origin};
+      const previous=byPending.get(a.target)||seen.get(senseKey(d));
+      if(previous){conflicts.push({card,existingId:previous.id});continue;}
+      byPending.set(a.target,card);seen.set(senseKey(d),card);cards.push(card);
+    }
+    const approvedTargets=new Set(approvals.map(a=>a.target));
+    for(const p of ordered(data.pending)){
+      if(removed.has(p.id)||approvedTargets.has(p.id))continue;
+      const revisions=drafts.filter(d=>d.target===p.id),draft=revisions.at(-1)||null;
+      pending.push({...p,source:p.sourceId===null?null:data.source.get(p.sourceId).text,draft});
+    }
+    return {pending,cards,conflicts,attempts:ordered(data.attempt)};
+  }
+  function enqueue(settings,input,newId,at=Date.now()){
+    const data=records(settings),expression=input.expression.trim(),source=input.source?.trim()||null,meaning=input.meaning?.trim()||null;
+    const additions=[];
+    let sourceId=null;
+    if(source){
+      sourceId=[...data.source].find(([,entry])=>entry.text===source)?.[0]||newId();
+      if(!data.source.has(sourceId))additions.push(['source',sourceId,{text:source}]);
+    }
+    // Retain repeat submissions for a deliberate user decision, not a silent overwrite.
+    const duplicate=[...data.pending].filter(([,p])=>normal(p.expression)===normal(expression)&&
+      (p.sourceId===null?null:data.source.get(p.sourceId).text)===source&&p.meaning===meaning).map(([id])=>id);
+    if(duplicate.length&&!input.allowRepeat)return {settings,duplicate,id:null};
+    const id=newId();
+    additions.push(['pending',id,{at,expression,sourceId,meaning,origin:input.origin||'memory'}]);
+    return {settings:append(settings,additions),duplicate,id};
+  }
+  function addDraft(settings,target,proposal,newId,at=Date.now()){
+    const p=view(settings).pending.find(p=>p.id===target);
+    if(!p)throw Error('Reading item is not pending');
+    const id=newId();
+    const d={target,at,base:proposal.base,meaning:p.meaning??proposal.meaning,example:proposal.example,translation:proposal.translation,range:proposal.range};
+    return {settings:append(settings,[['draft',id,d]]),id};
+  }
+  function approve(settings,targets,newId,at=Date.now()){
+    const v=view(settings),seen=new Set(v.cards.map(senseKey)),additions=[];
+    for(const target of targets){
+      const p=v.pending.find(p=>p.id===target);
+      if(!p?.draft)throw Error('Reading draft required');
+      const key=senseKey(p.draft);
+      if(seen.has(key))throw Error('Duplicate reading meaning');
+      seen.add(key);additions.push(['approve',newId(),{target,draft:p.draft.id,at}]);
+    }
+    return append(settings,additions);
+  }
+  function remove(settings,target,newId,at=Date.now()){
+    if(!view(settings).pending.some(p=>p.id===target))throw Error('Reading item is not pending');
+    return append(settings,[['delete',newId(),{target,at}]]);
+  }
+  function answer(settings,target,value,newId,at=Date.now()){
+    const card=view(settings).cards.find(c=>c.id===target);
+    if(!card)throw Error('Reading card unavailable');
+    const correct=grade(value,card.meaning);
+    return {correct,settings:append(settings,[['attempt',newId(),{target,at,verdict:correct?'correct':'wrong',retest:0}]])};
+  }
+  function stats(settings,schedule){
+    return project(view(settings).attempts,schedule);
+  }
+
+  // Loop item UUIDs and source IDs are stable across both enrolled devices.
+  // Replays (including after an ACK response is lost) produce identical keys.
+  async function importTransfer(settings,batch){
+    if(!batch||Object.keys(batch).sort().join(',')!=='id,items,version'||batch.version!==1||!goodId(batch.id)||
+      !Array.isArray(batch.items)||!batch.items.length||batch.items.length>10)throw Error('Invalid reading batch');
+    const changes=[],ids=new Set();
+    for(const item of batch.items){
+      if(!item||Object.keys(item).sort().join(',')!=='at,expression,id,source'||!goodId(item.id)||ids.has(item.id)||
+        !time(item.at)||!clean(item.expression,120)||!clean(item.source,2000)||
+        !normal(item.source).includes(normal(item.expression)))throw Error('Invalid reading transfer');
+      ids.add(item.id);
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('memory-reading-source-v1:'+item.source))),v=>v.toString(16).padStart(2,'0')).join('');
+      const sourceId=digest.slice(0,8)+'-'+digest.slice(8,12)+'-5'+digest.slice(13,16)+'-8'+digest.slice(17,20)+'-'+digest.slice(20,32);
+      changes.push(['source',sourceId,{text:item.source}],['pending',item.id,{at:item.at,expression:item.expression,sourceId,meaning:null,origin:'loop'}]);
+    }
+    const next=append(settings,changes);
+    return {settings:next,added:changes.filter(([type,id])=>type==='pending'&&!Object.hasOwn(settings,readingPrefix+type+':'+id)).length,
+      keys:[...new Set(changes.map(([type,id])=>readingPrefix+type+':'+id))]};
+  }
+  return {records,append,view,enqueue,addDraft,approve,remove,answer,grade,stats,importTransfer};
+})();
+
+function validateJournals(settings){readingVocabulary.records(settings);meaningView(settings);translationIndex(settings);records(settings);japaneseReviews(settings);japaneseLiterals(settings);}
+const api={readingVocabulary,mistakeCause,mistakeSummary,translations,japanese,validateJournals,isJournalKey,gradeFor,technicalRange,gradeChanges,gradeProposalKind,gradeProposal,reviewGrades,applyGrades,preferences,define,resolve,deduplicate,render,records,append,project,rangeSignature,rangeProposalKind,rangeProposal,applyRanges};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryWordQuiz=api;
 })(typeof window==='undefined'?globalThis:window);

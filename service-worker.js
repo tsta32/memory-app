@@ -1,10 +1,10 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v156';
+var CACHE_NAME = 'srs-app-v158';
 
 var ASSETS = [
   './index.html',
-  './app.js?v=115',
+  './app.js?v=116',
   './voice-answer.js?v=13',
   './business-contexts.js?v=80',
   './business-priorities.js?v=80',
@@ -13,9 +13,10 @@ var ASSETS = [
   './sync-retry.js?v=1',
   './sync-delta.js?v=3',
   './sync-merge.js?v=5',
-  './word-quiz.js?v=19',
+  './word-quiz.js?v=21',
+  './reading-vocab-ui.js?v=2',
   './word-quiz-ui.js?v=32',
-  './sync-bootstrap.js?v=125',
+  './sync-bootstrap.js?v=127',
   './storage-capacity.js?v=1',
   './error-library.js?v=2',
   './card-overrides.js?v=94',
@@ -75,7 +76,7 @@ self.addEventListener('fetch', function(event) {
     url.pathname.endsWith('/index.html') ||
     url.pathname.endsWith('/app.js') ||
     url.pathname.endsWith('/voice-answer.js') ||
-    url.pathname.endsWith('/word-quiz.js') || url.pathname.endsWith('/word-quiz-ui.js') ||
+    url.pathname.endsWith('/reading-vocab-ui.js') || url.pathname.endsWith('/word-quiz.js') || url.pathname.endsWith('/word-quiz-ui.js') ||
     url.pathname.endsWith('/business-contexts.js') ||
     url.pathname.endsWith('/business-priorities.js') ||
     url.pathname.endsWith('/sync-integrity.js') ||

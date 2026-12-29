@@ -48,3 +48,24 @@ catalog receipt. Do that before enabling a new feature in the private
 publisher or dispatching actual changes. When an enrolled device processes
 the queue, use a subsequent fresh receipt to verify application. Device
 parity requires separate device evidence.
+
+## Reading vocabulary transfer candidate
+
+The /reading/ routes are independent of /proposals/ and /delta/. A paired,
+enrolled delta owner issues a random rv1 token and may revoke it. Only the
+SHA-256 token is stored; the token is syntactically invalid as an existing sync
+credential. The current pairing is scoped to the code and generation. A sender
+can only submit the allowlisted expression/source/UUID/time payload (10 items,
+32 KiB); it cannot list, read, ACK, issue a token or use the existing APIs.
+The pending namespace has a 16-batch bound, and entries have no automatic
+expiry. The enrolled client ACKs after confirming durable immutable records
+via the ordinary Worker pull. Replays after ACK are safe at the client by
+stable UUID. KV is eventually consistent: re-pair/revoke and writes may not
+be visible immediately; retries preserve their batch ID. The existing origin
+allowlist is unchanged; same-origin browser apps do not have storage isolation.
+
+Before production use, validate this new contract on the existing isolated
+hosted Worker canary using synthetic enrollment, wrong credentials, scope
+isolation, retry, bounded queue, ACK and representative usage; do not provision
+or modify the production profile for a canary. No new binding or paid service
+is required. Keep app activation disabled pending this validation.

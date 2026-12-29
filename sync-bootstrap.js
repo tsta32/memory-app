@@ -275,7 +275,7 @@ function installStorageHooks(){
   };
 }
 function loadApp(){
-  var s=document.createElement('script');s.src='app.js?v=115';
+  var s=document.createElement('script');s.src='app.js?v=116';
   s.onerror=function(){console.error('[Memory sync] Could not load app.js');};
   document.body.appendChild(s);
 }
@@ -425,6 +425,71 @@ async function checkProposals(received, expected){
     proposalInspection={snapshot:expected,batches:batchIds};
   });
 }
+
+async function readingRequest(path,body){
+  if(!syncCode||!compactState)throw Error('등록된 Memory 동기화 기기에서만 사용할 수 있습니다.');
+  var direction=path==='list'||path.startsWith('read/')?'read':'write';
+  syncLimits.check(direction);
+  var response=await fetch(new URL('reading/'+path,API),{method:'POST',redirect:'error',
+    headers:{Authorization:'Bearer '+syncCode,'X-Memory-Device':syncDevice(),'X-Memory-Generation':compactState.generation,'Content-Type':'application/json'},
+    body:JSON.stringify(body||{}),signal:AbortSignal.timeout?AbortSignal.timeout(15000):undefined});
+  if(!response.ok){var error=window.MemorySyncRetry.fromResponse(response,direction);syncLimits.remember(error);throw error;}
+  return response.json();
+}
+window.memoryReadingTransfer={
+  pair:async function(){
+    var response=await readingRequest('pair');
+    if(!/^rv1\.[a-f0-9]{64}$/.test(response.token))throw Error('전송 코드 발급 실패');
+    return response.token;
+  },
+  revoke:async function(){return readingRequest('revoke');},
+  list:async function(){return readingRequest('list');},
+  receive:async function(){
+    if(!navigator.locks||!compactState||studyProtected())throw Error('학습을 종료한 후 다시 시도해 주세요.');
+    var flushed=await window.memorySyncFlush();
+    if(!flushed.ok)throw Error('기존 동기화 먼저 완료해 주세요.');
+    return navigator.locks.request('memory-app-sync-write',async function(){
+      var baselineData=snapshot(),baseline=signature(baselineData);
+      function settled(){return canRefresh()&&!readLocal(DIRTY_KEY,[]).length&&signature(snapshot())===baseline;}
+      if(!settled())throw Error('동기화 진행 중입니다. 다시 시도해 주세요.');
+      var current=await request('get');
+      if(!settled())throw Error('동기화 진행 중입니다. 다시 시도해 주세요.');
+      if(!current.compact?.deltaSources)throw Error('등록된 delta 동기화가 필요합니다.');
+      // The ordinary slot merge materializes legacy grammar defaults and can reorder
+      // JSON keys. Use the existing canonical integrity comparison for the remote
+      // baseline, while retaining the exact local signature and dirty checks above.
+      var localIntegrity=window.SyncIntegrity.inspect(baselineData),remoteIntegrity=window.SyncIntegrity.inspect(current.data);
+      if(localIntegrity.conflictCount||remoteIntegrity.conflictCount||localIntegrity.canonical!==remoteIntegrity.canonical)throw Error('최신 동기화가 필요합니다.');
+      var listing=await readingRequest('list');
+      if(!Array.isArray(listing.batches)||listing.batches.length>16||
+        listing.batches.some(id=>!/^[0-9a-f-]{36}$/i.test(id)))throw Error('등록 대기함 응답 오류');
+      var candidate=snapshotData(current.data),settings=JSON.parse(candidate.srs_settings_v1),keys=new Set(),ack=[],added=0;
+      for(var id of listing.batches){
+        var batch;
+        try{batch=await readingRequest('read/'+id);}catch(e){throw Error('대기 항목을 읽지 못했습니다. 다시 시도해 주세요.');}
+        if(batch.id!==id)throw Error('전송 ID 불일치');
+        var result=await window.MemoryWordQuiz.readingVocabulary.importTransfer(settings,batch);
+        settings=result.settings;added+=result.added;result.keys.forEach(k=>keys.add(k));ack.push(id);
+      }
+      if(!ack.length)return {added:0,received:0};
+      candidate.srs_settings_v1=JSON.stringify(settings);
+      var measured=window.MemoryStorageCapacity.snapshot(candidate,DATA_KEYS);
+      if(measured.chars>=980000||measured.bytes>=2940000||
+          Math.max(0,candidate.srs_settings_v1.length-(snapshot().srs_settings_v1||'').length)*2+32768>window.MemoryStorageCapacity.local(localStorage).remaining)
+        throw Error('저장 공간이 부족합니다. Loop 전송 항목은 유지됩니다.');
+      if(!settled())throw Error('기록이 변경되었습니다. 다시 시도해 주세요.');
+      if(added)await writeCompact(current,candidate,new Set(['srs_settings_v1']),settled);
+      var confirmed=await request('get'),stored=JSON.parse(confirmed.data.srs_settings_v1);
+      if(!settled()||!confirmed.compact||[...keys].some(k=>JSON.stringify(stored[k])!==JSON.stringify(settings[k])))
+        throw Error('동기화 확인 전입니다. 대기 항목은 유지됩니다.');
+      applyRemote(confirmed.data,confirmed.compact);
+      // ACK only after ordinary Worker pull verifies every immutable entry.
+      for(var id of ack)await readingRequest('ack/'+id);
+      return {added,received:ack.length};
+    });
+  }
+};
+
 function refreshRemote(){
   if(pulling||!canRefresh()||syncLimits.until('read')>Date.now())return;
   pulling=true;
