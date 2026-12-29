@@ -43,11 +43,17 @@ async function main(){
         }
       },{code,device:devices[slot],generation,slot});
       const page=await ctx.newPage();page.setDefaultTimeout(12000);page.on('dialog',d=>d.accept());
+      page.on('response',async r=>{const u=new URL(r.url());if(u.origin===canary&&u.pathname.startsWith('/reading/')){
+        const endpoint=u.pathname.split('/').slice(0,3).join('/');let diagnostic='';
+        if(r.status()>=400)try{const e=await r.json();diagnostic=String(e.error||'').replace(/[^a-zA-Z0-9 ;_-]/g,'').slice(0,80);}catch{}
+        console.log('Reading HTTP',endpoint,r.status(),diagnostic);
+      }});
+      page.on('requestfailed',r=>{const u=new URL(r.url());if(u.origin===canary)console.log('Canary request failed',u.pathname.split('/').slice(0,3).join('/'),r.failure()?.errorText);});
       return page;
     }
     const btn=(p,name)=>p.getByRole('button',{name,exact:true});
     const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-    const retry=async(fn,attempts=5)=>{for(let i=0;i<attempts;i++){if(await fn())return;if(i+1<attempts)await wait(15000);}throw Error('KV propagation or UI operation did not settle');};
+    const retry=async(fn,attempts=7)=>{for(let i=0;i<attempts;i++){if(await fn())return;if(i+1<attempts)await wait(15000);}throw Error('KV propagation or UI operation did not settle');};
     async function openMemory(slot){const p=await context(slot);await p.goto(local+'/');await p.locator('#tabReadingVocab').waitFor({state:'visible',timeout:45000});return p;}
     stage='Memory pair UI';const first=await openMemory(0);
     await first.locator('#tabReadingVocab').click();await btn(first,'Loop 연결 코드').click();
@@ -60,7 +66,7 @@ async function main(){
     await sender.waitForFunction(async()=>/^rv1\.[a-f0-9]{64}$/.test(await io('reading-transfer-token')));
     await sender.locator('nav button:nth-child(1)').click();await sender.locator('#readingSelect').click();await sender.locator('#w0-1').click();
     await sender.locator('#readingSend').click();
-    await retry(async()=>{await sender.locator('#readingConfirm').click();await sender.waitForFunction(()=>!readingBusy);return await sender.evaluate(()=>readingData().sent.length===1);});
+    await retry(async()=>{await sender.locator('#readingConfirm').click();await sender.waitForFunction(()=>!readingBusy);const sent=await sender.evaluate(()=>readingData().sent.length===1);if(!sent)console.log('Loop result:',(await sender.locator('#toast').textContent()).slice(0,180));return sent;});
     const items=await sender.evaluate(()=>readingData().sent[0].items.map(({expression,source})=>({expression,source})));assert.equal(items.length,1);
     console.log('PASS Loop actual send UI');
     stage='Memory receive UI';await first.bringToFront();
@@ -68,7 +74,7 @@ async function main(){
     const received=()=>first.evaluate(()=>MemoryWordQuiz.readingVocabulary.view(JSON.parse(localStorage.getItem('srs_settings_v1'))).pending.filter(p=>p.origin==='loop').map(({expression,source})=>({expression,source})));
     await retry(async()=>{
       await btn(first,'Loop에서 가져오기').click();await first.locator('#readingVocabDialog').waitFor({state:'visible',timeout:45000});
-      const found=await received();const status=await first.locator('#readingVocabDialog [role=status]').textContent();return status.includes('묶음 확인')&&found.length===1&&found[0].expression===items[0].expression&&found[0].source===items[0].source;
+      const found=await received();const status=await first.locator('#readingVocabDialog [role=status]').textContent();console.log('Receive result:',status.slice(0,180));return status.includes('묶음 확인')&&found.length===1&&found[0].expression===items[0].expression&&found[0].source===items[0].source;
     });
     assert.deepEqual(await received(),items);await first.getByLabel(items[0].expression+' 선택',{exact:true}).waitFor({state:'visible'});console.log('PASS Memory receive, durable journal and source UI');
     stage='second Memory device';const other=await openMemory(1);await other.locator('#tabReadingVocab').click();await btn(other,'등록 대기함').click();
