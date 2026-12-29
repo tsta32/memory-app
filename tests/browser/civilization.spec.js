@@ -43,9 +43,8 @@ test('mobile study home opens original controls and keeps the two ledgers separa
   await expect(page.locator('#launchMain')).toBeInViewport();
   await page.locator('#studyJapanese').click();
   await expect(page.locator('#launchMain')).toHaveText('표현시험 시작 →');
-  await page.locator('#village').click();
-  await expect(page.locator('#townDetails')).toContainText('어촌');
-  await page.locator('#townDetails button').click();
+  await expect(page.locator('#village,#townDetails,#troopCount')).toHaveCount(0);
+  await expect(page.locator('#openStrategy')).toBeInViewport();
   await page.locator('#summary').click();
   await expect(page.locator('#japaneseCount')).toBeInViewport();
   await page.locator('#backToTown').click();
@@ -55,7 +54,7 @@ test('mobile study home opens original controls and keeps the two ledgers separa
   expect(keys.length).toBe(2);
 });
 
-test('mobile navigation keeps the era header and bottom tabs across both languages',async({page})=>{
+test('mobile navigation keeps the language header and bottom tabs across both languages',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.route('**/*.workers.dev/**',route=>route.abort());
   await page.goto('/');
@@ -84,7 +83,7 @@ test('seven day muster counts attempts per active formation and ages out',()=>{
     expect(game.replay({[id(today-7)]:400,[id(today-6)]:n,[id(today)]:0},'ja',today).strength).toBe(strength);
   }
 });
-test('era assets, troops, mixed equipment and tab skins fit mobile screens',async({page})=>{
+test('archived assets remain intact and study works without replay',async({page})=>{
   await page.route('**/*.workers.dev/**',route=>route.abort());
   await page.setViewportSize({width:390,height:844});
   await page.goto('/');
@@ -100,37 +99,25 @@ test('era assets, troops, mixed equipment and tab skins fit mobile screens',asyn
   });
   expect(sizes).toEqual([...Array(2).fill([1120,896]),...Array(5).fill([1400,1400]),...Array(4).fill([960,720])]);
   await page.evaluate(()=>{
-    const replay=MemoryCivilization.replay;
-    MemoryCivilization.replay=(...args)=>{
-      const s=replay(...args),level=s.lang==='ja'?4:8;
-      return {...s,level,name:MemoryCivilization.country[s.lang][level-1],party:3,strength:10,
-        gear:[[4],[4],[4],[2],[3],[],[8],[8],[7]]};
-    };
+    MemoryCivilization.replay=()=>{throw Error('legacy game ran on study home')};
     MemoryHome.invalidate();
   });
-  const troops=page.locator('.trooper');
-  await expect(troops).toHaveCount(30);
-  await expect(page.locator('.support')).toHaveCount(2);
-  await expect(page.locator('.support').last()).toHaveAttribute('data-tier','7');
   for(const width of [320,430]){
     await page.setViewportSize({width,height:740});
     await expect(page.locator('#launchMain')).toBeInViewport();
-    await expect(troops.first()).toBeInViewport({ratio:.98});
-    await expect(troops.last()).toBeInViewport({ratio:.98});
+    await expect(page.locator('#openStrategy')).toBeInViewport();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  await expect(page.locator('#setupScreen')).toHaveAttribute('data-period','steel');
   await page.locator('#studyJapanese').click();
-  await expect(page.locator('#setupScreen')).toHaveAttribute('data-period','crest');
-  await page.locator('#village').click();
-  await expect(page.locator('#townDetails')).toContainText('병력 30명');
-  await page.locator('#townDetails button').click();
+  await expect(page.locator('#launchMain')).toHaveText('표현시험 시작 →');
+  await expect(page.locator('#todayCount')).toHaveText('0 / 30');
   await page.locator('#tabSettings').click();
-  await expect(page.locator('#townBanner')).toContainText('성하마을');
+  await expect(page.locator('#townBanner span')).toHaveText('일본어');
+  await expect(page.locator('#openStrategy')).toBeHidden();
   await expect(page.locator('#tabSettings')).toBeInViewport();
 });
 
-test('startup keeps legacy setup hidden until the town is mounted',async({page})=>{
+test('startup keeps legacy setup hidden until study home is mounted',async({page})=>{
   await page.route('**/*.workers.dev/**',route=>route.abort());
   let release;
   const gate=new Promise(resolve=>{release=resolve;});

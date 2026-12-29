@@ -83,7 +83,7 @@ function replay(data,lang,today=day()){
   s.fee=fee(s);s.progress=count(s,s.level);
   return s;
 }
-const api={day,replay,prices,rents,country,top,value,slots};
+const api={day,collect,replay,prices,rents,country,top,value,slots};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryCivilization=api;
 })(globalThis);
