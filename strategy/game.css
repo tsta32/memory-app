@@ -107,3 +107,21 @@ article nav.levels{margin:10px 0}
 .position small{padding-top:4px}
 article>.line:has(.patch){justify-content:flex-start;gap:16px}
 .template.on small{color:#e0c797}
+
+/* Operations map and searchable city index */
+.ally,.ally small,small.ally{color:#a8d6fc}
+.foe,.foe small,small.foe{color:#ffa795}
+.stationList{display:flex;gap:6px;overflow-x:auto;padding:3px 0 8px}
+.stationList button{flex:none;text-align:left;padding:7px 11px;border-left:3px solid currentColor}
+.stationList small,.station small,.place small{display:block}
+.station{display:block;background:#151a19;border:0;border-left:3px solid currentColor;width:100%;text-align:left;padding:8px 10px;margin-bottom:9px}
+.directory input{width:100%;background:#1e2422;color:#eee7d8;border:1px solid #655e50;border-radius:4px;font:inherit;font-size:16px;padding:12px}
+.places{margin-top:9px;overflow-y:auto;max-height:calc(100dvh - 400px);min-height:180px}
+.place:not([hidden]){display:grid;grid-template-columns:1fr auto 12px;text-align:left;gap:8px;align-items:center;padding:11px;width:100%;border:0;border-bottom:1px solid #45463e;border-radius:0;background:#1b1e1b}
+.place[hidden]{display:none}
+.place span+span{text-align:right}
+.mapkey small{font-size:12px}
+.layers{position:absolute;z-index:1;top:8px;left:8px;background:#161c19ef;border-color:#b4a68088;font-weight:600}
+.alarm{width:100%;background:#3c2420;color:#ffc1a5;border:1px solid #714438;margin:5px 0;font-size:14px}
+.stationList .ally{background:linear-gradient(110deg,#243646,#171f25)}
+.stationList .foe{background:linear-gradient(110deg,#432c29,#251c19)}
