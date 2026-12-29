@@ -1,3 +1,5 @@
+import {independent,divisions,slot,leader,field,concept,plans,estimate,title} from './organization.mjs'
+import {raise} from './engine.mjs'
 import {capital,roads,role,zones,routes} from './atlas.mjs'
 import {arms,templates,fill,full,sum,missing,allocate,refit,strength} from './forces.mjs'
 import {forecast,growthFor,share,defender,headquarters} from './engine.mjs'
@@ -48,7 +50,7 @@ const icons=[
 const icon=i=>'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+icons[i]+'"/></svg>'
 function tabs(){
  return '<nav class="tabs" aria-label="사령부">'+['전황','군단','인사','정책'].map((label,i)=>
-  button(icon(i)+label,()=>go(i),page===i?'current':'')).join('')+'</nav>'
+  button(icon(i)+label,()=>i===1?openArmy(0,"list"):go(i),page===i?'current':'')).join('')+'</nav>'
 }
 function render(){
  const expanded=[...main.querySelectorAll(".division[open]")].map(el=>el.dataset.group)
@@ -84,7 +86,7 @@ function reportCard(r){
   if(r.op){city=r.op.target;cityOpen=true;go(0)}
   else if(r.personnel){filter=2;go(2)}
   else if(r.policy)go(3)
-  else{front=r.front;go(1)}
+  else{openArmy(r.front)}
  }
  const open=button('<span class="thumb" style="--row:'+r.art*100/3+'%"></span><span><small>'+['긴급','주의','보고'][r.level]+'</small><b>'+r.title+'</b><small>'+r.detail+'</small></span><span>›</span>',visit,'dispatch priority'+r.level)
  const o=r.op
@@ -97,9 +99,10 @@ function reportCard(r){
 }
 function mapView(){
  const x=g.cities[city],mine=x.owner===g.player,w=relation(g,g.player,x.owner)
- const reports=brief(g)
+ const reports=brief(g),options=field(country())
+ let chosen=options.includes(front)?front:0
  const action=mine?button('투자 정책',()=>go(3)):w.state===2&&adjacent(g,g.player,city)?
- '<nav>'+select(fronts.slice(0,2),front%2,i=>{front=i})+['교전','도시','대규모'].map(k=>button(k,()=>{if(confirm(towns[city][0]+' · '+k+' 작전을 시작할까요?'))edit(s=>order(s,s.player,city,front%2,k))})).join('')+'</nav>':
+ '<nav>'+select(options.map(j=>fronts[j]),options.indexOf(chosen),i=>{chosen=options[i];front=chosen})+['교전','도시','대규모'].map(k=>button(k,()=>{if(confirm(towns[city][0]+' · '+k+' 작전을 시작할까요?'))edit(s=>order(s,s.player,city,chosen,k))})).join('')+'</nav>':
  button(w.state===2?'작전 불가 · 비인접 도시':'외교 · '+phases[w.state],()=>go(3))
  const inspector=cityOpen?'<article><div class="line">'+select(towns.map(t=>t[0]),city,i=>{city=i;render()})+'<b>'+names[x.owner]+' · '+role(city)+'</b>'+button('닫기',()=>{cityOpen=false;render()})+'</div><p>발전 '+Math.round(x.dev)+' · 불만 '+Math.round(x.anger)+'</p><small>연결 도시 · 눌러서 이동</small><div class="assign">'+roads[city].map(j=>button(towns[j][0]+' · '+names[g.cities[j].owner],()=>{city=j;render()})).join('')+'</div>'+action+'</article>':''
  return '<section class="chart">'+button(zoom?'축소':'확대',()=>{zoom=!zoom;render()},'magnify')+
@@ -117,7 +120,7 @@ function logs(n){
 const stage=(label,i,fn)=>'<div class="line row"><b>'+label+'</b><nav class="levels" aria-label="'+label+'">'+
  ['낮음','보통','높음'].map((v,j)=>button(v,()=>edit((s,c)=>fn(c,j,s)),j===i?'on':'')).join('')+'</nav></div>'
 function send(indices,label){
- return select(fronts.map((x,i)=>i===front?'배속 변경':x+'으로'),front,k=>{
+ return select(fronts.slice(0,country().theaters.length).map((x,i)=>i===front?'배속 변경':x+'으로'),front,k=>{
   if(confirm(label+' 이동에 12시간이 걸립니다. '+fronts[k]+'에 배속할까요?'))edit((s,a)=>transfer(s,a,indices,k))
   else render()
  })
@@ -152,7 +155,7 @@ function reinforce(indices,k=-1){
 function brigade(c,i){
  const u=c.units[i],moving=u.arrival>g.time
  const active=g.ops.some(o=>o.from===g.player&&o.front===front)
- return '<div class="brigade"><b>제'+(i+1)+'여단 · '+types[u.type]+'</b><small>여단장 '+officerName(g.player,c.staff[i].id)+' · '+templates[u.type][4]+'</small>'+
+ return '<div class="brigade" data-brigade="'+i+'"><b>제'+(i+1)+'여단 · '+types[u.type]+'</b><small>여단장 '+officerName(g.player,c.staff[i].id)+' · '+templates[u.type][4]+'</small>'+
  ledger([u],c.theaters[front])+'<p>정비 '+Math.round(u.gear)+' · 숙련 '+Math.round(u.xp)+' · 사기 '+Math.round(u.morale)+' · 피로 '+Math.round(u.fatigue)+'</p>'+
  (moving?'이동 중 · '+hours(u.arrival):
  '<div class="assign">'+[0,1,2,3].map(k=>reinforce([i],k)).join('')+'</div>'+
@@ -162,7 +165,7 @@ function brigade(c,i){
  const kept=a.map((v,k)=>Math.min(v,u.count[k]))
  if(confirm(name+'여단으로 개편할까요? 남는 '+num(sum(u.count)-sum(kept))+'명은 대기 인원으로 돌아갑니다. 결원 '+num(sum(a)-sum(kept))+'명. 초과 장비는 반납하며 새 장비는 보급으로 채웁니다.'))edit((s,b)=>refit(b,b.units[i],j))
  },'template')).join('')+'</details>')+
- '<div class="line">'+select(Array.from({length:6},(_,k)=>'제'+(k+1)+'사단'),u.division,k=>edit((s,a)=>{a.units[i].division=k}))+send([i],'제'+(i+1)+'여단')+'</div>')+'</div>'
+ '<div class="line">'+select(['독립여단',...Array.from({length:divisions(c)},(_,k)=>'제'+(k+1)+'사단')],u.division===independent?0:u.division+1,k=>edit((s,a)=>{a.units[i].division=k?k-1:independent}))+send([i],'제'+(i+1)+'여단')+'</div>')+'</div>'
 }
 function frontList(){
  const all=zones(g,g.player)
@@ -181,6 +184,7 @@ function presets(indices){
  },'template')).join('')+'</details>'
 }
 function division(c,[d,indices]){
+ if(d===independent)return '<h3>직할 독립여단</h3>'+indices.map(i=>brigade(c,i)).join('')
  const group=indices.map(i=>c.units[i]),{score,total}=strength(group,c.theaters[front].ratio,g.time)
  const moving=group.some(u=>u.arrival>g.time)
  const detached=c.units.some(u=>u.division===d&&u.front!==front)
@@ -188,20 +192,89 @@ function division(c,[d,indices]){
  const advice=group.some(u=>u.type===2)&&!group.some(u=>u.type===0)?'포병과 보병을 함께 편성하면 방어에 유리합니다.':
   group.some(u=>u.type===1)&&!group.some(u=>u.type===3)?'기갑과 기계화 여단을 함께 편성해 기동 전력을 보강하세요.':'병력과 장비를 확인한 뒤 부족한 여단을 보충하세요.'
  return '<details class="division" data-group="'+d+'"><summary><span><b>'+label+(detached?' · 분견대':'')+'</b><small>'+total.map(num).join(' / ')+'명'+(moving?' · 이동 중':'')+'</small></span><span><small>가용전투력 '+score+'%</small><progress aria-label="가용전투력" max="100" value="'+score+'"></progress></span></summary>'+
- '<div class="command"><div class="line"><b>'+officerName(g.player,c.staff[12+d].id)+'</b>'+(moving?'이동 중':send(indices,label+(detached?' 현 전역 분견대':'')))+'</div><p>'+advice+'</p>'+(moving||detached?'':presets(indices))+'</div>'+
+ '<div class="command"><div class="line"><b>'+officerName(g.player,leader(c,1,d).id)+'</b>'+(moving?'이동 중':send(indices,label+(detached?' 현 전역 분견대':'')))+'</div><p>'+advice+'</p>'+(moving||detached?'':presets(indices))+'</div>'+
  indices.map(i=>brigade(c,i)).join('')+'</details>'
 }
+let view='list',level=2,plan=0,base=0
+const badges=['M9 16L20 7 31 16 20 13Z M20 12V32 M14 26L20 32 26 26','M10 24L19 9 18 20 30 16 19 33 22 22Z','M20 8V31 M10 18H30 M12 26L20 32 28 26','M10 13L29 29M30 13L11 29M15 10H25','M10 26L20 10 30 26Z M14 26H26','M10 15H30L20 29Z M15 21H25','M10 24L20 14 30 24M10 17L20 7 30 17','M13 12H27V24L20 30 13 24Z']
+function insignia(f){
+ return '<svg class="patch" viewBox="0 0 40 44" aria-hidden="true"><path d="M3 4L20 1 37 4V23Q37 34 20 42Q3 34 3 23Z" fill="'+['#394e54','#684439','#494d36','#50435a','#634f39','#385249','#44495e','#5c3943'][f]+'" stroke="#c2ad7f"/><path d="M6 7L20 4 34 7V23Q34 32 20 38Q6 32 6 23Z" fill="none" stroke="#fff4ca55"/><path d="'+badges[f]+'" stroke="#eed6a6" stroke-width="2.2" fill="none" stroke-linejoin="round"/></svg>'
+}
+function openArmy(f,mode='detail'){
+ front=f;view=mode;go(1)
+}
+const rosterInfo=(c,f)=>{
+ const units=c.units.filter(u=>u.front===f)
+ const count=new Set(units.map(u=>u.division).filter(d=>d!==independent)).size
+ const free=units.filter(u=>u.division===independent).length
+ return {units,description:count+'개 사단 · '+units.length+'개 여단'+(free?' (독립 '+free+')':'')}
+}
+function cardFor(f){
+ const c=country(),t=c.theaters[f],{units,description}=rosterInfo(c,f)
+ const {total,score,risk}=strength(units,t.ratio,g.time)
+ const moving=units.filter(u=>u.arrival>g.time).length
+ return button(insignia(f)+'<span><b>'+title(g.player,f)+'</b><small>'+towns[t.base][0]+' · '+concept(units)+' · '+officerName(g.player,leader(c,2,f).id)+'</small><small>'+description+'</small><span class="line">'+total.map(num).join(' / ')+'명<strong>'+score+'%</strong></span><progress max="100" value="'+score+'"></progress>'+(risk?'<small class="danger">병력 위험 '+risk+'개 여단</small>':'')+(moving?'<small>이동·편성 중 '+moving+'개 여단</small>':'')+'</span><span>›</span>',()=>openArmy(f),'corps')
+}
+function catalog(){
+ const c=country()
+ return '<div class="line"><h2>군단 일람</h2>'+button('＋ 부대 창설',()=>createMenu(0,2))+'</div><p>현원 / 정원 · 평시 대비 가용전투력</p>'+
+ field(c).map(cardFor).join('')+'<h3>예비 전력</h3>'+cardFor(2)+'<h3>독립여단</h3>'+
+ (c.units.map((u,i)=>u.division!==independent?'':button('제'+(i+1)+'여단 · '+types[u.type]+'<small>'+fronts[u.front]+' · '+towns[c.theaters[u.front].base][0]+' · '+num(sum(u.count))+'명</small>',()=>{openArmy(u.front);main.querySelector('[data-brigade="'+i+'"]')?.scrollIntoView({block:'center'})},'menu')).join('')||'<p>독립여단 없음</p>')
+}
+function deployment(c,f){
+ const t=c.theaters[f],op=g.ops.find(o=>o.from===g.player&&o.front===f)
+ const [name,,x,y]=towns[t.base],points=roads[t.base]
+ const list=formations(c,f)
+ const rows=list.map(([d,ids])=>'<div class="position"><b>'+(d===independent?'독립여단':'제'+(d+1)+'사단')+'</b>'+ids.map(i=>{
+  const u=c.units[i]
+  return '<small>제'+(i+1)+'여단 · '+types[u.type]+' · '+num(sum(u.count))+'명 · '+(u.arrival>g.time?name+' 도착·편성까지 '+hours(u.arrival):name+' 주둔')+'</small>'
+ }).join('')+'</div>').join('')
+ const history=g.log.filter(l=>l.msg.startsWith(fronts[f]+' 전적 · ')).slice(0,5)
+ const vx=Math.min(380,Math.max(0,x-60)),vy=Math.min(440,Math.max(0,y-30))
+ return '<article><div class="line">'+insignia(f)+'<div><h2>'+title(g.player,f)+'</h2><small>'+concept(rosterInfo(c,f).units)+' · '+rosterInfo(c,f).description+'</small></div></div>'+
+ '<h3>배치도 · '+name+'</h3><svg class="deployment" viewBox="'+[vx,vy,120,60].join(' ')+'"><image href="strategy/terrain.webp" width="500" height="500" opacity=".6"/>'+
+ points.map(j=>'<path d="M'+x+' '+y+'L'+towns[j][2]+' '+towns[j][3]+'" stroke="'+(op?.target===j?'#f8b05e':'#dfd0af99')+'" stroke-width=".7"/><circle cx="'+towns[j][2]+'" cy="'+towns[j][3]+'" r="1.6" fill="'+(g.cities[j].owner===g.player?'#c6d0ad':'#dc8875')+'"/>').join('')+
+ '<circle cx="'+x+'" cy="'+y+'" r="3" fill="#ffe2a2" stroke="#332513"/><text x="'+x+'" y="'+(y-5)+'" font-size="5" fill="white" stroke="black" stroke-width="1" paint-order="stroke" text-anchor="middle">'+name+'</text></svg>'+
+ button(op?name+' → '+towns[op.target][0]+' · '+op.kind+' 작전 ›':'전황 지도에서 보기 ›',()=>{city=op?.target??t.base;zoom=true;cityOpen=true;go(0)},'menu')+rows+
+ '<h3>최근 전적</h3>'+(history.map(l=>'<p>'+Math.floor((g.time-l.at)/hour)+'시간 전 · '+esc(l.msg.split(' · ').slice(1).join(' · '))+'</p>').join('')||'<small>최근 기록에 교전 결과가 없습니다.</small>')+'</article>'
+}
+function createMenu(f,k){
+ level=k;plan=0;base=country().theaters[f].base;openArmy(f,'create')
+}
+function builder(){
+ const c=country(),{groups,need,cost,name}=estimate(level,plan)
+ const cities=[...routes(g,g.player).keys()]
+ const names=['독립여단','사단','군단']
+ const menu=plans[level]
+ const ok=c.men>=need&&c.cash>=cost&&cities.includes(level===2?base:c.theaters[front].base)
+ return button('‹ 군단 일람',()=>openArmy(front,'list'),'menu')+'<h2>부대 창설</h2><nav>'+names.map((n,k)=>button(n,()=>createMenu(front,k),level===k?'on':'')).join('')+'</nav>'+
+ '<div class="line">'+(level===2?'주둔지 '+select(cities.map(i=>towns[i][0]),cities.indexOf(base),j=>{base=cities[j];render()}):'배속 '+select(fronts.slice(0,c.theaters.length),front,j=>{front=j;render()}))+'</div>'+
+ menu.map(([n,,desc],j)=>button('<b>'+n+['여단','사단','군단'][level]+'</b><small>'+desc+'</small>',()=>{plan=j;render()},'template '+(plan===j?'on':''))).join('')+
+ '<article><h2>'+name+'</h2>'+groups.map((group,j)=>'<p>'+(level===2?'제'+(divisions(c)+1+j)+'사단 · ':'')+group.map(k=>types[k]+'여단').join(' + ')+'</p>').join('')+
+ '<div>인원 '+num(need)+' / '+num(c.men)+'명</div><div>국고 '+num(cost)+' / '+num(c.cash)+'</div><p>편성 24시간 · 지휘관 자동 임명 · 전차와 야포는 이후 보급</p>'+
+ (ok?button(name+' 창설',()=>{
+ if(confirm(name+' 창설에 '+num(need)+'명과 국고 '+num(cost)+'을 사용합니다. 진행할까요?')){
+ let dest
+ save(s=>{dest=raise(s,level,plan,front,base)},()=>{front=dest;view='detail';modal.scrollTop=0})
+ }
+ },'on'):'<p class="danger">인원·국고 또는 보급로가 부족합니다.</p>')+'</article>'
+}
 function army(){
+ if(view==='list')return catalog()
+ if(view==='create')return builder()
  const c=country(),t=c.theaters[front],groups=formations(c,front)
  const indices=groups.flatMap(e=>e[1]),ready=indices.filter(i=>c.units[i].arrival<=g.time)
- return '<nav>'+fronts.map((n,i)=>button(n,()=>{front=i;render()},i===front?'on':'')).join('')+'</nav>'+
- (!routes(g,g.player).has(t.base)?'<p class="danger">보급로 단절 · 군단 고립</p>':'')+'<article><div class="line"><h2>'+fronts[front]+' · '+towns[t.base][0]+'</h2><b>'+groups.length+'개 사단 · 보급 '+t.ratio+'%</b></div><small>'+(headquarters(g,g.player)?'전역사령관 '+officerName(g.player,c.staff[21+front].id)+'　':'')+'군단장 '+officerName(g.player,c.staff[18+front].id)+'</small>'+
+ return '<div class="line">'+button('‹ 군단 일람',()=>openArmy(front,'list'))+button('＋ 예하 부대 창설',()=>createMenu(front,1))+'</div>'+deployment(c,front)+
+ (!routes(g,g.player).has(t.base)?'<p class="danger">보급로 단절 · 군단 고립</p>':'')+'<article><div class="line"><h2>'+fronts[front]+' · '+towns[t.base][0]+'</h2><b>'+groups.filter(([d])=>d!==independent).length+'개 사단 · 보급 '+t.ratio+'%</b></div><small>'+(headquarters(g,g.player)?'전역사령관 '+officerName(g.player,leader(c,3,front).id)+'　':'')+'군단장 '+officerName(g.player,leader(c,2,front).id)+'</small>'+
  ledger(indices.map(i=>c.units[i]),t)+'<small>평시 정원·장비·사기·보급 충족 기준. 이동 중인 여단은 제외됩니다. 지휘관과 지형 효과는 별도입니다.</small><p>대기 인원 '+num(c.men)+'명 · 결원율 높은 순</p>'+reinforce(ready)+
  '<div class="tree">'+groups.map(entry=>division(c,entry)).join('')+'</div>'+
- (front!==2?button('＋ 예비전력 배속',()=>{front=2;render()},'menu'):'<p>사단을 열어 지원할 군단을 선택하세요.</p>')+'</article>'+
+ (front!==2?button('＋ 예비전력 배속',()=>openArmy(2),'menu'):'<p>사단을 열어 지원할 군단을 선택하세요.</p>')+'</article>'+
  '<article><b>군수 지원</b>'+(t.boost>g.time?' · 긴급 보급 '+hours(t.boost):'')+stage('보급 우선',t.supply,(a,j)=>a.theaters[front].supply=j)+distribution(c,'supply')+stage('충원 우선',t.recruit,(a,j)=>a.theaters[front].recruit=j)+distribution(c,'recruit')+button('긴급 보급 · 150 C',()=>edit(s=>spend(s,2,front)))+'</article>'
 }
-const position=j=>j<12?(j+1)+'여단':j<18?(j-11)+'사단':j<21?(j-17)+'군단':fronts[j-21]+' 담당'
+const position=j=>{
+ const c=country(),rank=c.staff[j].rank,n=j-slot(c,rank,0)
+ return rank<2?'제'+(n+1)+(rank?'사단':'여단'):fronts[n]+(rank===3?' 담당':'')
+}
 function people(){
  const c=country()
  return '<nav>'+['전체','관심','추천'].map((s,i)=>button(s,()=>{filter=i;render()},i===filter?'on':'')).join('')+'</nav><p>관심 장교는 자동 인사에서 제외됩니다. 전공 2회 이상이면 추천 명단에 오릅니다.</p>'+

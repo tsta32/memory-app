@@ -1,3 +1,5 @@
+import {fronts,slot,leader,independent,divisions,field,estimate} from './organization.mjs'
+export {fronts} from './organization.mjs'
 // Pure simulation. Time and daily aggregate counts are supplied by the host.
 export const names=['영국','프랑스','독일','소련','스페인','이탈리아']
 import {towns,capital,roads,distance,routes,sizes,role,zones} from './atlas.mjs'
@@ -6,7 +8,6 @@ export {towns,links} from './atlas.mjs'
 export {types} from './forces.mjs'
 export const costs=[80,100,150,300,400,600]
 export const traits=['공격적','신중함','병력 중시','계획적']
-export const fronts=['제1군단','제2군단','예비군단']
 export const ranks=['여단장','사단장','군단장','전역 사령관']
 export const phases=['평화','긴장','전쟁','휴전']
 export const hour=3600000
@@ -35,9 +36,9 @@ export function start(player,now,counts,seed){
   cash:[44000,39000,42000,30000,22000,31000][i],men:[15000,21000,23000,45000,12000,17000][i],
   policy:[1,1,1,1],effective:[1,1,1,1],support:0,
   theaters:ids(3,j=>({base:capital(i)+(i===1?[0,7,1]:[0,1,2])[j],supply:1,recruit:1,boost:0,ratio:100})),
-  units:ids(12,j=>({front:Math.floor(j/4),division:Math.floor(j/2),type:j%6,count:templates[j%6][1].map(v=>Math.floor(v*(j<8?.92:.8))),gear:95,
+  units:ids(12,j=>({front:Math.floor(j/4),division:j>=10?independent:Math.floor(j/2),type:j%6,count:templates[j%6][1].map(v=>Math.floor(v*(j<8?.92:.8))),gear:95,
    xp:42,morale:90,fatigue:0,arrival:0})),
-  staff:ids(24,j=>officer(g,j<12?0:j<18?1:j<21?2:3,g.serial++))
+  staff:ids(23,j=>officer(g,j<12?0:j<17?1:j<20?2:3,g.serial++))
  }))
  for(let a=0;a<6;a++)for(let b=a+1;b<6;b++)g.wars.push({a,b,state:1,until:0})
 
@@ -52,7 +53,7 @@ export function adjacent(g,who,id){
 export const headquarters=(g,i)=>zones(g,i).filter(z=>z.cities.length>1).length>=2
 export function defender(g,i,target){
  const c=g.countries[i]
- return [0,1,2].filter(f=>present(g,c,f).length).sort((a,b)=>distance(c.theaters[a].base,target)-distance(c.theaters[b].base,target))[0]??0
+ return c.theaters.map((_,j)=>j).filter(f=>present(g,c,f).length).sort((a,b)=>distance(c.theaters[a].base,target)-distance(c.theaters[b].base,target))[0]??0
 }
 export function diplomacy(g,w,state){
  if(!w||g.time<w.until)throw Error('협정 유지 기간입니다.')
@@ -114,7 +115,7 @@ function economy(g,i){
  if(i===g.player)report(g,'일일 정산 · 도시 '+owned.length+'개 · 국고 '+c.cash+' · 충원 대기 '+c.men)
 }
 export function order(g,from,target,front,kind='도시',auto=false){
- if(![0,1].includes(front))throw Error('군단을 확인하세요.')
+ if(!field(g.countries[from]).includes(front))throw Error('군단을 확인하세요.')
  const c=g.countries[from],enemy=g.cities[target].owner
  if(enemy===from||relation(g,from,enemy)?.state!==2||!adjacent(g,from,target))throw Error('교전 중인 인접 도시만 선택하세요.')
  if(g.cities[target].guard>g.time&&kind!=='교전')throw Error('점령 보호 기간에는 교전만 가능합니다.')
@@ -132,15 +133,15 @@ export function order(g,from,target,front,kind='도시',auto=false){
  if([from,enemy].includes(g.player))report(g,names[from]+' · '+towns[target][0]+' '+kind+(auto?' 공세 준비 · 24시간 후':' 작전 개시'))
 }
 function power(g,c,f,attack){
- const group=present(g,c,f),t=c.theaters[f],cmd=c.staff[21+f]
+ const group=present(g,c,f),t=c.theaters[f],cmd=leader(c,3,f)
  return group.reduce((n,u)=>{
-  const staff=[headquarters(g,g.countries.indexOf(c))?cmd:null,c.staff[18+f],c.staff[12+u.division],c.staff[c.units.indexOf(u)]]
+  const staff=[headquarters(g,g.countries.indexOf(c))?cmd:null,leader(c,2,f),u.division===independent?null:leader(c,1,u.division),c.staff[c.units.indexOf(u)]]
   const bonus=staff.reduce((s,a,k)=>{
    if(!a)return s
    const [off,def,jud,log,lead,crisis,scale]=a.skill
    return s+(a.ready>g.time?0:((attack?off:def)+jud+log+lead+(fill(u)<.65?crisis:55)+(k<2?scale:55)-330)/900+(a.specialty===u.type?0.025:0))
   },1)
-  const joint=u.type===5&&group.some(v=>v.division===u.division&&[0,4].includes(v.type))
+  const joint=u.type===5&&u.division!==independent&&group.some(v=>v.division===u.division&&[0,4].includes(v.type))
   return n+templates[u.type][attack?2:3]*nominal(u)*available(u,t.ratio,g.time)*(.6+u.xp/150)*bonus*(joint?1.15:1)
  },0)
 }
@@ -151,10 +152,10 @@ function fight(g,o){
  const x=power(g,a,f,true)/(1+.04*(routes(g,o.from).get(o.origin)??100))*(o.kind==='대규모'?1.15:1),y=power(g,b,d,false)*(1+city.dev/550)*(role(o.target)==='요새'?1.25:1)
  const won=x>0&&roll(g)<x*x/Math.max(1,x*x+y*y)
  for(const [c,k,success,p,q] of [[a,f,won,x,y],[b,d,!won,y,x]]){
-  const troops=present(g,c,k),involved=new Set([18+k])
-  if(headquarters(g,g.countries.indexOf(c)))involved.add(21+k)
+  const troops=present(g,c,k),involved=new Set([slot(c,2,k)])
+  if(headquarters(g,g.countries.indexOf(c)))involved.add(slot(c,3,k))
   for(const u of troops){
-   involved.add(c.units.indexOf(u));involved.add(12+u.division)
+   involved.add(c.units.indexOf(u));if(u.division!==independent)involved.add(slot(c,1,u.division))
    const loss=Math.ceil((success?5:12)*(o.kind==='교전'?0.4:o.kind==='대규모'?1.4:1)*(0.6+roll(g)))
    u.count=u.count.map((v,j)=>Math.max(0,v-Math.ceil(full(u)[j]*loss/100)));u.gear=cap(u.gear-loss);u.morale=cap(u.morale+(success?5:-12))
    u.fatigue=cap(u.fatigue+18);u.xp=cap(u.xp+2)
@@ -174,7 +175,7 @@ function fight(g,o){
  const taken=won&&o.kind!=='교전'&&city.guard<=g.time&&(!last||approved)
  if(taken)a.theaters[f].base=o.target
  if(taken)Object.assign(city,{owner:o.from,anger:45,dev:city.dev*0.92,focus:0,guard:g.time+72*hour})
- if([o.from,o.enemy].includes(g.player))report(g,towns[o.target][0]+' · '+names[won?o.from:o.enemy]+(taken?' 점령':' 승리'))
+ if([o.from,o.enemy].includes(g.player))report(g,fronts[g.player===o.from?f:d]+' 전적 · '+towns[o.target][0]+' · '+(g.player===o.from?'공격':'방어')+' · '+((g.player===o.from)===won?'승리':'패배')+(taken?' · '+names[o.from]+' 점령':''))
 }
 function grow(g,h){const k=Math.floor(roll(g)*7);h.skill[k]=cap(h.skill[k]+1+Math.floor(roll(g)*6))}
 function daily(g){
@@ -191,17 +192,17 @@ function daily(g){
     c.staff[j]=officer(g,h.rank,g.serial++)
    }
   })
-  for(let k=0;k<6;k++){
+  for(let k=0;k<divisions(c);k++){
    const j=c.units.findIndex(u=>u.division===k)
    if(j<0)continue
-   const h=c.staff[j],boss=c.staff[k+12]
+   const h=c.staff[j],boss=c.staff[slot(c,1,k)]
    if(h.merit>=3&&h.merit>boss.merit+1&&!h.watch&&!boss.watch&&h.ready<=g.time&&boss.ready<=g.time){
-    exchange(g,c,j,k+12,false)
+    exchange(g,c,j,slot(c,1,k),false)
     if(i===g.player)report(g,'인사국 · 장교 '+(h.id+1)+'호 사단장 발탁')
    }
   }
-  for(const f of [0,1]){
-   const h=c.staff[(headquarters(g,i)?21:18)+f],t=c.theaters[f]
+  for(const f of field(c)){
+   const h=leader(c,headquarters(g,i)?3:2,f),t=c.theaters[f]
    if(g.ops.some(o=>o.from===i&&o.front===f)||!present(g,c,f).length||h.ready>g.time)continue
    const hops=routes(g,i)
    if(!hops.has(t.base))continue
@@ -301,5 +302,33 @@ const roster=[
 ]
 export function officerName(country,id){
  const [given,surname]=roster[country]
- return given.split(' ')[Math.floor(id/6)%4]+' '+surname.split(' ')[id%6]
+ return given.split(' ')[Math.floor(id/6)%4]+' '+surname.split(' ')[id%6]+(id>=138?' '+(id-137)+'기':'')
+}
+export function raise(g,level,index,front,base){
+ const c=g.countries[g.player],{groups,need,cost,name}=estimate(level,index)
+ if(c.men<need||c.cash<cost)throw Error('대기 인원 또는 국고 부족')
+ if(!Number.isInteger(front)||!c.theaters[front])throw Error('배속을 확인하세요.')
+ if(level!==2)base=c.theaters[front].base
+ if(!routes(g,g.player).has(base))throw Error('보급이 연결된 아군 도시를 선택하세요.')
+ if(level===2&&c.theaters.length>=fronts.length||c.units.length+groups.flat().length>48||
+    divisions(c)+(level?groups.length:0)>24)throw Error('편제 상한 · 예비대 포함 8군단 규모, 24사단, 48여단')
+ const append=rank=>c.staff.splice(slot(c,rank+1,0),0,officer(g,rank,g.serial++))
+ if(level===2){
+  front=c.theaters.length
+  append(2)
+  c.staff.push(officer(g,3,g.serial++))
+  c.theaters.push({base,supply:1,recruit:1,boost:0,ratio:100})
+ }
+ for(const group of groups){
+  const division=level?divisions(c):independent
+  if(level)append(1)
+  for(const type of group){
+   append(0)
+   c.units.push({front,division,type,count:templates[type][1].map((n,i)=>i<4?n:0),
+    gear:50,xp:12,morale:80,fatigue:0,arrival:g.time+24*hour})
+  }
+ }
+ c.cash-=cost;c.men-=need
+ report(g,fronts[front]+' · '+name+' 창설 · '+towns[base][0]+' · 24시간 편성')
+ return front
 }

@@ -133,3 +133,41 @@ test('budget projection and daily city debit match settlement',()=>{
  assert.equal(c.cash,money+plan.net)
  assert.equal(x.dev,dev+.69)
 })
+import {raise} from '../strategy/engine.mjs'
+import {leader,divisions,independent,estimate} from '../strategy/organization.mjs'
+test('all levels raise without renumbering command assignments, survive restore and enter field',async()=>{
+ const g=start(1,t,new Map(),88),c=g.countries[1]
+ const commanders=[0,1,2,3].map(r=>leader(c,r,0).id)
+ assert.equal(c.units.filter(u=>u.division===independent).length,2)
+ c.cash=60000;c.men=60000
+ for(const [level,plan] of [[2,1],[1,0],[0,5]]){
+  const {need,cost}=estimate(level,plan),before=[c.men,c.cash]
+  assert.equal(raise(g,level,plan,3===c.theaters.length?0:3,id('파리')),3)
+  assert.deepEqual([c.men,c.cash],[before[0]-need,before[1]-cost])
+  assert.deepEqual([0,1,2,3].map(r=>leader(c,r,0).id),commanders)
+  validate(g)
+ }
+ assert.equal(divisions(c),8)
+ assert.equal(c.units.length,19)
+ assert.equal(c.units.at(-1).division,independent)
+ assert.equal(c.units.at(-1).count[5],0)
+ diplomacy(g,relation(g,1,0),2)
+ assert.throws(()=>order(g,1,id('도버'),3))
+ advance(g,t+D,new Map())
+ g.ops=[]
+ order(g,1,id('도버'),3,'교전')
+ assert.deepEqual(await unpack(await backup(g)),g)
+ advance(g,t+D+13*hour,new Map())
+ assert.ok(g.log.some(l=>l.msg.startsWith('제3군단 전적')))
+ validate(g)
+})
+test('insufficient manpower or hostile base cannot create a corps',()=>{
+ const g=start(1,t,new Map(),7)
+ g.countries[1].men=0
+ const original=structuredClone(g)
+ assert.throws(()=>raise(g,2,0,0,id('파리')))
+ assert.deepEqual(g,original)
+ g.countries[1].men=30000
+ assert.throws(()=>raise(g,2,0,0,id('런던')))
+ assert.equal(g.countries[1].men,30000)
+})

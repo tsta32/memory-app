@@ -96,3 +96,14 @@ article .line{flex-wrap:wrap}
 .zoom canvas{width:1300px}
 .brigade .counts{grid-template-columns:1fr 1fr}
 article nav.levels{margin:10px 0}
+.corps{width:100%;display:grid;grid-template-columns:48px minmax(0,1fr) 10px;gap:12px;align-items:center;text-align:left;padding:15px 12px;margin:8px 0;background:linear-gradient(120deg,#2f322c,#191c19);border-color:#514f45}
+.patch{width:46px;filter:drop-shadow(0 3px 3px #0006)}
+.corps b{font:700 18px Georgia,'AppleMyungjo',serif}
+.corps small{margin:4px 0}
+.corps .line{font-size:13px;font-variant-numeric:tabular-nums}
+.corps progress{display:block;margin-top:6px}
+.deployment{display:block;width:100%;background:#101717;border:1px solid #605942}
+.position{border-left:2px solid #8a7d60;margin:10px 0;padding-left:10px}
+.position small{padding-top:4px}
+article>.line:has(.patch){justify-content:flex-start;gap:16px}
+.template.on small{color:#e0c797}

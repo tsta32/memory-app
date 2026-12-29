@@ -12,7 +12,7 @@ export function formations(c,front){
  return [...groups.entries()].sort(([a],[b])=>a-b)
 }
 export function transfer(g,c,indices,to){
- if(!Number.isInteger(to)||to<0||to>2||!indices.length)throw Error('배속 군단을 확인하세요.')
+ if(!Number.isInteger(to)||to<0||to>=c.theaters.length||!indices.length)throw Error('배속 군단을 확인하세요.')
  const units=indices.map(i=>c.units[i])
  if(units.some(u=>!u||u.arrival>g.time||u.front===to))throw Error('이동 중이거나 이미 배속된 부대입니다.')
  const from=units[0].front
