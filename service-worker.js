@@ -1,6 +1,6 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v167';
+var CACHE_NAME = 'srs-app-v168';
 
 var ASSETS = [
   './strategy/organization.mjs',

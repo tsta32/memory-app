@@ -183,3 +183,24 @@ test('corps reports consolidate active readiness risks and clear on recovery',()
  Object.assign(u,old)
  assert.equal(brief(g).length,0)
 })
+import {changeGrade} from '../strategy/engine.mjs'
+test('personal grades survive swaps, old backups upgrade and corrupt grades fail closed',async()=>{
+ const old=start(0,t,new Map(),13)
+ for(const c of old.countries)for(const h of c.staff)delete h.grade
+ const g=await unpack(await backup(old)),c=g.countries[0]
+ const h=c.staff[0]
+ assert.equal(h.grade,0)
+ exchange(g,c,0,12,false)
+ assert.equal(c.staff[12].grade,0)
+ assert.equal(c.staff[0].grade,1)
+ changeGrade(g,12,1)
+ assert.equal(h.grade,1)
+ assert.equal(h.rank,1)
+ changeGrade(g,12,-1)
+ assert.equal((await unpack(await backup(g))).countries[0].staff[12].grade,0)
+ assert.throws(()=>changeGrade(g,12,-1))
+ h.grade=4
+ await assert.rejects(unpack(await backup(g)))
+ delete h.grade
+ await assert.rejects(unpack(await backup(g)))
+})

@@ -69,7 +69,7 @@ export function brief(g){
  g.cities.forEach((city,id)=>{
   if(city.owner===g.player&&city.anger>=65)reports.push({level:city.anger>=85?0:1,title:towns[id][0]+' · 민심 악화',detail:'불만 '+Math.round(city.anger)+' · 민생 지원 검토',policy:true,art:2})
  })
- const candidates=c.staff.filter(h=>h.merit>=2&&h.rank<3).sort((a,b)=>b.merit-a.merit)
+ const candidates=c.staff.filter(h=>h.merit>=2&&h.grade<3).sort((a,b)=>b.merit-a.merit)
  if(candidates.length)reports.push({level:2,title:'인사국 · 진급 검토 '+candidates.length+'명',detail:officerName(g.player,candidates[0].id)+' 외 후보 명단 확인',personnel:true,art:1})
  return reports.sort((a,b)=>a.level-b.level)
 }
