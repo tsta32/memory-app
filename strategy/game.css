@@ -84,3 +84,15 @@ main[data-nation=""]{padding-top:env(safe-area-inset-top)}
 article .line{flex-wrap:wrap}
 .division select{font-size:14px;padding:6px}
 .zoom{max-height:52dvh}
+.roster{background:#131613;border:1px solid #48493f;padding:10px;margin:9px 0}
+.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 3px;margin-top:10px;font-variant-numeric:tabular-nums}
+.counts b{font-size:clamp(11px,3vw,14px)}
+.counts small{font-size:11px}
+.danger{color:#ffa88e}
+.assign{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+.assign button{font-size:13px;padding:5px 8px}
+.template{display:block;width:100%;text-align:left}
+.stats .treasury{display:flex;align-items:center;gap:4px;font:inherit;min-height:28px;padding:0;background:none;border:0;color:#efd59b}
+.zoom canvas{width:1300px}
+.brigade .counts{grid-template-columns:1fr 1fr}
+article nav.levels{margin:10px 0}
