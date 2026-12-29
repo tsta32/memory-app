@@ -171,3 +171,15 @@ test('insufficient manpower or hostile base cannot create a corps',()=>{
  assert.throws(()=>raise(g,2,0,0,id('런던')))
  assert.equal(g.countries[1].men,30000)
 })
+test('corps reports consolidate active readiness risks and clear on recovery',()=>{
+ const g=start(0,t,new Map(),9),c=g.countries[0],u=c.units[0]
+ assert.equal(brief(g).length,0)
+ const old=structuredClone(u)
+ u.fatigue=80;u.morale=40;u.gear=45;u.count[0]=300;u.count[5]=0
+ const reports=brief(g)
+ assert.equal(reports.length,1)
+ assert.match(reports[0].title,/병력 위험/)
+ assert.match(reports[0].detail,/중장비.*정비.*사기.*피로/)
+ Object.assign(u,old)
+ assert.equal(brief(g).length,0)
+})
