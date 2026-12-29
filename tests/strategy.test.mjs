@@ -1,0 +1,54 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {start,advance,activity,day,hour,order,exchange,spend,relation} from '../strategy/engine.mjs'
+import {backup,unpack,validate} from '../strategy/save.mjs'
+const t=Date.UTC(2026,11,29),d=day(t),D=hour*24
+test('combined counters, baseline, attendance cap and missed days',()=>{
+ const settings=JSON.stringify({['civ1:en:'+d+':one']:10,['civ1:ja:'+d+':two']:9,unrelated:999})
+ const counts=activity(settings)
+ assert.equal(counts.get(d),19)
+ const g=start(0,t,counts,83)
+ assert.equal(g.credits,10)
+ counts.set(d,24)
+ advance(g,t,counts);advance(g,t,counts)
+ assert.equal(g.credits,15)
+ counts.set(d,290);advance(g,t,counts)
+ assert.equal(g.credits,100)
+ advance(g,t+4*D,counts)
+ assert.equal(g.penalty,3);assert.equal(g.credits,110)
+ advance(g,t+15*D,counts);assert.equal(g.penalty,20)
+ counts.set(d+15,10);advance(g,t+15*D,counts);assert.equal(g.penalty,17)
+ counts.set(d+15,99);advance(g,t+15*D,counts);assert.equal(g.penalty,14)
+})
+test('local backup integrity and elapsed time',async()=>{
+ const g=start(0,t,new Map(),4)
+ const raw=await backup(g)
+ assert.deepEqual(await unpack(raw),g)
+ await assert.rejects(unpack(raw.replace('"credits":10','"credits":500')))
+ assert.throws(()=>advance(g,t-1,new Map()))
+ assert.throws(()=>validate({...g,player:6}))
+})
+test('campaign orders, appointments and education',()=>{
+ const g=start(0,t,new Map(),4),c=g.countries[0]
+ assert.equal(relation(g,0,1).state,2)
+ order(g,0,3,0,'도시',true)
+ assert.equal(g.ops[0].begin,t+D);assert.equal(g.credits,10)
+ assert.throws(()=>exchange(g,c,0,21,false))
+ exchange(g,c,0,12,false)
+ assert.equal(c.staff[12].ready,t+D)
+ g.credits=1000
+ spend(g,4,1);assert.throws(()=>spend(g,4,1))
+ advance(g,t+3*D,new Map());spend(g,4,1)
+ advance(g,t+6*D,new Map());assert.throws(()=>spend(g,4,1))
+})
+test('six powers, deterministic long absence, no first-day collapse',()=>{
+ for(let i=0;i<6;i++){
+  const g=start(i,t,new Map(),i+10),copy=structuredClone(g)
+  advance(g,t+D,new Map())
+  assert.equal(g.cities.filter(x=>x.owner===i).length,3)
+  for(let n=2;n<=365;n++)validate(advance(g,t+n*D,new Map()))
+  validate(advance(copy,t+365*D,new Map()))
+  assert.deepEqual(copy.cities,g.cities)
+  assert.deepEqual(copy.countries,g.countries)
+ }
+})

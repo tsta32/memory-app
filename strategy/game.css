@@ -1,0 +1,33 @@
+:host{color-scheme:dark}
+dialog{width:100vw;height:100dvh;max-width:none;max-height:none;border:0;padding:0;margin:0;background:#101211;color:#ede4d1;font:15px/1.5 system-ui;overscroll-behavior:contain}
+dialog::backdrop{background:#111}
+*{box-sizing:border-box}
+main{max-width:540px;margin:auto;padding:env(safe-area-inset-top) 14px calc(36px + env(safe-area-inset-bottom));word-break:keep-all}
+button,select,.file{font:inherit;color:inherit;background:#222521;border:1px solid #46453c;padding:9px 12px;min-height:44px;border-radius:3px;cursor:pointer}
+button:disabled{opacity:.45}
+button:active,.on{background:#453c2a;color:#ffda92;border-color:#937344}
+header,.line,nav{display:flex;gap:6px;align-items:center;justify-content:space-between}
+header{position:sticky;top:0;background:#101211f7;z-index:3;padding:8px 0}
+header button{border:0;background:none;padding:6px}
+h1,h2,h3{font-family:Georgia,'AppleMyungjo',serif;margin:12px 0 6px;font-weight:600}
+h1{font-size:23px}h2{font-size:19px}h3{font-size:16px;color:#e5c58c}
+small,p{font-size:13px;color:#b9b6a9}p{margin:5px 0 9px}small{display:block}
+b{font-weight:650}strong{color:#f1ce8f}
+article,.row{padding:13px 0;border-bottom:1px solid #343631}
+article{background:linear-gradient(105deg,#262823,#181b19);padding:13px;margin:9px 0;border:1px solid #373a32}
+nav{margin:8px 0}nav>*{flex:1;min-width:0;padding:8px 3px}
+select{max-width:100%;font-size:16px}
+.flag{display:block;width:100%;aspect-ratio:1.65;background-image:url(../docs/grand-strategy-menus.webp);background-size:304% auto;background-position:var(--x) var(--y);border:0;border-radius:0}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choices button{padding:0;overflow:hidden}
+.menu{display:flex;width:100%;justify-content:space-between;text-align:left;font:18px Georgia,'AppleMyungjo',serif;padding:16px;border:0;border-bottom:1px solid #393934;background:transparent}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:7px 0 11px;font-size:15px;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100%;touch-action:pan-y}
+.zoom{overflow:auto}.zoom canvas{width:750px;touch-action:auto}
+.face{width:76px;height:88px;flex:none;background-image:url(officers.webp);background-size:400% 400%;background-position:var(--face)}
+.person{display:flex;gap:12px;align-items:center}
+#note{background:#473726;color:#ffe7b7;padding:9px;position:sticky;top:58px;z-index:2}
+#note:empty{display:none}
+.file{display:block;text-align:center;margin-top:8px}
+details{margin:14px 0}summary{cursor:pointer;padding:12px;background:#232520}
+@media(max-width:360px){main{padding-left:9px;padding-right:9px}button,select{padding:8px;font-size:14px}}

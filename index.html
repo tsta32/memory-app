@@ -329,6 +329,10 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
 @keyframes bootSun{from{opacity:.35;transform:translateY(25px)}}
 @keyframes bootPulse{to{opacity:.62}}
 </style>
+<style>
+#openStrategy{display:none}
+.memoryReady:has(#quizPane.active) #openStrategy:not([hidden]){display:block;position:absolute;right:0;top:62px;z-index:3;min-height:44px;border:1px solid #c5ab76;border-radius:3px;background:#191912ed;color:#ffe3af;padding:6px 13px;font:700 15px system-ui}
+</style>
 </head>
 <body>
 <div id="memoryBoot" role="status" aria-live="polite">
@@ -381,6 +385,7 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
 
   <!-- ===== SETUP SCREEN ===== -->
   <div id="setupScreen">
+    <button id="openStrategy" type="button" hidden>대전략 ›</button>
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
       <h1 style="font-size:20px;">Memory</h1>
     </div>
@@ -1202,5 +1207,6 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
 <script src="civilization.js?v=2"></script>
 <script src="memory-home.js?v=5"></script>
 <script src="sync-bootstrap.js?v=127"></script>
+<script type="module" src="strategy/game.mjs"></script>
 </body>
 </html>

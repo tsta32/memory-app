@@ -1,0 +1,66 @@
+import {advance,day,start} from './engine.mjs'
+const invalid=()=>{throw Error('게임 백업 형식 또는 데이터가 올바르지 않습니다.')}
+const integer=(x,max)=>Number.isSafeInteger(x)&&x>=0&&x<=max
+function shape(sample,value){
+ if(Array.isArray(sample)){
+  if(!Array.isArray(value)||value.length!==sample.length)invalid()
+  sample.forEach((s,i)=>shape(s,value[i]))
+ }else if(typeof sample==='object'){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==Object.keys(sample).length)invalid()
+  for(const k of Object.keys(sample))shape(sample[k],value[k])
+ }else if(typeof value!==typeof sample||typeof value==='number'&&(!Number.isFinite(value)||value<0||value>Number.MAX_SAFE_INTEGER))invalid()
+}
+export function validate(g){
+ if(g?.version!==1||!integer(g.player,5)||!integer(g.time,8640000000000000)||g.origin>g.time||g.day!==day(g.time)||!Array.isArray(g.ops)||g.ops.length>12||!Array.isArray(g.log)||g.log.length>50)invalid()
+ const sample=start(g.player,g.origin,new Map(),1)
+ sample.ops=g.ops.map(()=>({from:0,target:0,front:0,enemy:0,kind:'',begin:0,end:0,auto:true}))
+ sample.log=g.log.map(()=>({at:0,msg:''}))
+ shape(sample,g)
+ if(g.penalty>20||g.earned!==Math.min(100,10+g.answers)||g.log.some(l=>l.msg.length>300))invalid()
+ g.wars.forEach((w,i)=>{if(w.a!==sample.wars[i].a||w.b!==sample.wars[i].b||!integer(w.state,3))invalid()})
+ for(const o of g.ops)if(!integer(o.from,5)||!integer(o.enemy,5)||!integer(o.target,17)||!integer(o.front,1)||!['도시','교전','대규모'].includes(o.kind)||o.end<o.begin)invalid()
+ for(const x of g.cities)if(!integer(x.owner,5)||!integer(x.focus,2)||x.anger>100||x.dev>100)invalid()
+ for(const c of g.countries){
+  if(!c.policy.every(v=>integer(v,2)))invalid()
+  for(const t of c.theaters)if(!integer(t.recruit,2)||!integer(t.supply,2))invalid()
+  for(const u of c.units)if(!integer(u.front,2)||!integer(u.division,5)||!integer(u.type,3)||u.strength>100)invalid()
+  c.staff.forEach((h,i)=>{if(h.rank!==sample.countries[0].staff[i].rank||!integer(h.trait,3)||!integer(h.specialty,3)||!integer(h.training,2)||!integer(h.id,g.serial))invalid()})
+ }
+ return g
+}
+async function digest(g){
+ const bytes=new TextEncoder().encode(JSON.stringify(g))
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')
+}
+export async function backup(g){return JSON.stringify({format:'memory-strategy-1',game:g,checksum:await digest(g)})}
+export async function unpack(raw){
+ const x=JSON.parse(raw)
+ if(x?.format!=='memory-strategy-1'||await digest(x.game)!==x.checksum)invalid()
+ return validate(x.game)
+}
+// Single record transaction serializes all tabs. Abort without replacing the last good save.
+export function commit(rev,counts,action){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open('memory-strategy-local',1)
+  req.onupgradeneeded=()=>req.result.createObjectStore('campaign')
+  req.onerror=()=>reject(req.error)
+  req.onsuccess=()=>{
+   const db=req.result,tx=db.transaction('campaign','readwrite'),store=tx.objectStore('campaign')
+   const read=store.get('active')
+   let next,problem
+   tx.oncomplete=()=>{db.close();resolve(next)}
+   tx.onabort=()=>{db.close();reject(problem||tx.error||Error('저장 실패'))}
+   read.onsuccess=()=>{
+    try{
+     const prev=read.result,now=Date.now()
+     if(action&&rev!==(prev?.rev||0))throw Error('다른 창에서 변경됨 · 다시 열어주세요.')
+     const game=prev?advance(prev.game,now,counts):null
+     const result=action?.(game,now)||game
+     if(!result){next={rev:0,game:null};return}
+     next={rev:(prev?.rev||0)+1,game:validate(result)}
+     store.put(next,'active')
+    }catch(e){problem=e;tx.abort()}
+   }
+  }
+ })
+}

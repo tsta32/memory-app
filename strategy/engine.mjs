@@ -1,0 +1,256 @@
+// Pure simulation. Time and daily aggregate counts are supplied by the host.
+export const names=['영국','프랑스','독일','소련','스페인','이탈리아']
+export const towns=[
+ ['런던',0,86,115],['리버풀',0,53,83],['에든버러',0,55,43],
+ ['파리',1,111,168],['리옹',1,136,211],['마르세유',1,144,256],
+ ['베를린',2,215,116],['에센',2,164,127],['빈',2,238,193],
+ ['모스크바',3,388,85],['레닌그라드',3,332,33],['키이우',3,344,158],
+ ['마드리드',4,49,278],['빌바오',4,55,240],['바르셀로나',4,100,278],
+ ['로마',5,209,280],['밀라노',5,180,217],['제노바',5,176,247]]
+export const links=[[0,3],[0,7],[1,13],[3,7],[4,7],[4,16],[5,17],[5,14],[4,13],[6,10],[6,9],[8,11],[8,16],[14,17],[11,15]]
+for(let i=0;i<18;i+=3)links.push([i,i+1],[i,i+2],[i+1,i+2])
+export const costs=[80,100,150,300,400,600]
+export const types=['보병','기갑','포병','기계화']
+export const traits=['공격적','신중함','병력 중시','계획적']
+export const fronts=['서부','동부','예비']
+export const ranks=['여단장','사단장','군단장','전역 사령관']
+export const phases=['평화','긴장','전쟁','휴전']
+export const hour=3600000
+export const day=t=>Math.floor((t+9*hour)/(24*hour))
+const cap=(v,max=100)=>Math.max(0,Math.min(max,v))
+const ids=(n,fn)=>Array.from({length:n},(_,i)=>fn(i))
+function roll(g){g.seed=(Math.imul(1664525,g.seed)+1013904223)>>>0;return g.seed/4294967296}
+export function activity(raw){
+ const result=new Map()
+ for(const [key,n] of Object.entries(JSON.parse(raw||'{}'))){
+  const m=/^civ1:(?:en|ja):(\d+):.+$/.exec(key)
+  if(m&&Number.isSafeInteger(n)&&n>=0&&n<=1000000)result.set(+m[1],(result.get(+m[1])||0)+n)
+ }
+ return result
+}
+function officer(g,rank,id){
+ return {id,rank,age:30+rank*6+Math.floor(roll(g)*8),watch:false,wins:0,fights:0,
+  skill:ids(7,()=>40+Math.floor(roll(g)*49)),potential:roll(g),trait:Math.floor(roll(g)*4),
+  training:0,ready:0,merit:0,specialty:Math.floor(roll(g)*4)}
+}
+export function start(player,now,counts,seed){
+ const g={version:1,player,seed,origin:now,time:now,day:day(now),miss:0,penalty:0,credits:0,
+  earned:0,base:counts.get(day(now))||0,answers:0,log:[],wars:[],ops:[],cities:[],countries:[],serial:0}
+ g.cities=towns.map(([,home],i)=>({owner:home,dev:[81,72,62][i%3],anger:8,focus:0,guard:0}))
+ g.countries=names.map((_,i)=>({
+  cash:[44000,39000,42000,30000,22000,31000][i],men:[15000,21000,23000,45000,12000,17000][i],
+  policy:[1,1,1,1],effective:[1,1,1,1],support:0,
+  theaters:ids(3,()=>({supply:1,recruit:1,boost:0,ratio:100})),
+  units:ids(12,j=>({front:Math.floor(j/4),division:Math.floor(j/2),type:j%4,strength:100,gear:95,
+   xp:42,morale:90,fatigue:0,arrival:0})),
+  staff:ids(24,j=>officer(g,j<12?0:j<18?1:j<21?2:3,g.serial++))
+ }))
+ for(let a=0;a<6;a++)for(let b=a+1;b<6;b++)g.wars.push({a,b,state:1,until:0})
+ relation(g,player,neighbors(g,player)[0]).state=2
+ report(g,'최고사령부 출범 · 국경 도시를 선택해 전황을 확인하세요.')
+ return advance(g,now,counts)
+}
+const report=(g,msg)=>{g.log.unshift({at:g.time,msg});g.log.length=Math.min(50,g.log.length)}
+export const relation=(g,a,b)=>g.wars.find(w=>w.a===Math.min(a,b)&&w.b===Math.max(a,b))
+export function adjacent(g,who,id){
+ return links.some(pair=>pair.includes(id)&&pair.some(k=>g.cities[k].owner===who))
+}
+function neighbors(g,who){
+ return [...new Set(g.cities.flatMap((c,i)=>c.owner!==who&&adjacent(g,who,i)?[c.owner]:[]))]
+}
+export function diplomacy(g,w,state){
+ if(!w||g.time<w.until)throw Error('협정 유지 기간입니다.')
+ w.state=state;w.until=g.time+(state===3?120:24)*hour
+ if([w.a,w.b].includes(g.player))report(g,names[w.a]+' · '+names[w.b]+' — '+phases[state])
+ if(state!==2)g.ops=g.ops.filter(o=>relation(g,o.from,g.cities[o.target].owner)!==w)
+}
+const present=(g,c,f)=>c.units.filter(u=>u.front===f&&u.arrival<=g.time)
+function economy(g,i){
+ const c=g.countries[i],owned=g.cities.filter(x=>x.owner===i)
+ const [tax,draft,budget,invest]=c.effective=c.effective.map((x,k)=>(x+c.policy[k])/2)
+ const eff=i===g.player?1-g.penalty/100:1
+ const output=owned.reduce((n,x)=>n+x.dev*(1-x.anger/150),0)*eff
+ const development=kind=>g.cities.reduce((v,x,j)=>v+(x.owner===i&&j%3===kind?x.dev:0),0)
+ const expense=owned.reduce((s,x)=>s+100*x.focus,0)+100*Math.max(0,owned.length-3)**2
+ c.cash=cap(c.cash+Math.round(output*(9+tax*4)+development(0)*eff*3-expense-650-700*budget-400*invest),999999)
+ c.men=cap(c.men+Math.round(output*(1+draft)*[1,1.1,1.2,2,0.8,1][i]),150000)
+ for(const x of owned){
+  const id=g.cities.indexOf(x),home=towns[id][1]
+  x.dev=cap(x.dev+(c.cash?0.09+invest*0.1+x.focus*0.25:-0.2))
+  x.anger=cap(x.anger+tax+draft-2.35+(home===i?0:1.5)+Math.max(0,owned.length-5)*0.3-(c.support>g.time?2:0))
+  if(home!==i&&x.anger>90&&x.guard<g.time){
+   x.owner=home;x.anger=35;x.focus=0;x.guard=g.time+72*hour
+   if([home,i].includes(g.player))report(g,towns[id][0]+' 독립 · 통치권 변동')
+  }
+ }
+ const weight=k=>c.theaters.reduce((s,t)=>s+t[k]+1,0)
+ for(const [f,t] of c.theaters.entries()){
+  const group=present(g,c,f)
+  const production=(c.cash?1:0.5)*(0.7+budget*0.3)*(output+development(1)*eff*0.25)/220
+  t.ratio=Math.round(cap((1100+development(2))*production*(1+t.supply)/weight('supply')/Math.max(1,group.length)+(t.boost>g.time?35:0),135))
+  let pool=Math.min(c.men,Math.floor(700*eff*(1+t.recruit)/weight('recruit')))
+  for(const u of group){
+   const add=Math.min(100-u.strength,Math.floor(pool/10),7)
+   u.xp=u.xp*u.strength/Math.max(1,u.strength+add)
+   u.strength+=add;pool-=add*10;c.men-=add*10
+   u.gear=cap(u.gear+t.ratio/20);u.morale=cap(u.morale+6);u.fatigue=cap(u.fatigue-12)
+  }
+ }
+ if(i===g.player)report(g,'일일 정산 · 도시 '+owned.length+'개 · 국고 '+c.cash+' · 충원 대기 '+c.men)
+}
+export function order(g,from,target,front,kind='도시',auto=false){
+ const c=g.countries[from],enemy=g.cities[target].owner
+ if(enemy===from||relation(g,from,enemy)?.state!==2||!adjacent(g,from,target))throw Error('교전 중인 인접 도시만 선택하세요.')
+ if(!present(g,c,front).length||front===2||g.ops.some(o=>o.from===from&&o.front===front))throw Error('가용 전역이 없습니다.')
+ const begin=g.time+(auto?24:0)*hour
+ const duration={'교전':[3,10],'도시':[24,49],'대규모':[72,97]}[kind]
+ const end=begin+(duration[0]+Math.floor(roll(g)*duration[1]))*hour
+ g.ops.push({from,enemy,target,front,kind,begin,end,auto})
+ if([from,enemy].includes(g.player))report(g,names[from]+' · '+towns[target][0]+' '+kind+(auto?' 공세 준비 · 24시간 후':' 작전 개시'))
+}
+function power(g,c,f,attack){
+ const group=present(g,c,f),t=c.theaters[f],cmd=c.staff[21+f]
+ return group.reduce((n,u)=>{
+  const staff=[cmd,c.staff[18+f],c.staff[12+u.division],c.staff[c.units.indexOf(u)]]
+  const bonus=staff.reduce((s,a,k)=>{
+   const [off,def,jud,log,lead,crisis,scale]=a.skill
+   return s+(a.ready>g.time?0:((attack?off:def)+jud+log+lead+(u.strength<65?crisis:55)+(k<2?scale:55)-330)/900+(a.specialty===u.type?0.025:0))
+  },1)
+  const match=attack?[0.95,1.12,1.02,1.06]:[1.1,0.96,1.1,0.98]
+  return n+match[u.type]*u.strength*(0.5+u.gear/200)*(0.6+u.xp/150)*(0.6+u.morale/200)*(1-u.fatigue/200)*bonus
+ },0)*(0.4+Math.min(t.ratio,110)/160)
+}
+function fight(g,o){
+ const city=g.cities[o.target],a=g.countries[o.from],b=g.countries[o.enemy]
+ if(o.cancelled||city.owner!==o.enemy||!adjacent(g,o.from,o.target)||relation(g,o.from,o.enemy)?.state!==2)return
+ const f=o.front,d=o.target%2
+ const x=power(g,a,f,true)*(o.kind==='대규모'?1.15:1),y=power(g,b,d,false)*(1+city.dev/550)
+ const won=x>0&&roll(g)<x*x/Math.max(1,x*x+y*y)
+ for(const [c,k,success,p,q] of [[a,f,won,x,y],[b,d,!won,y,x]]){
+  const troops=present(g,c,k),involved=new Set([18+k,21+k])
+  for(const u of troops){
+   involved.add(c.units.indexOf(u));involved.add(12+u.division)
+   const loss=Math.ceil((success?5:12)*(o.kind==='교전'?0.4:o.kind==='대규모'?1.4:1)*(0.6+roll(g)))
+   u.strength=Math.max(5,u.strength-loss);u.gear=cap(u.gear-loss);u.morale=cap(u.morale+(success?5:-12))
+   u.fatigue=cap(u.fatigue+18);u.xp=cap(u.xp+2)
+  }
+  if(troops.length)for(const j of involved){
+   const h=c.staff[j];if(h.ready>g.time)continue;h.fights++;if(success)h.wins++
+   if((success&&q>p*0.85)||(!success&&q>p*1.6&&roll(g)<h.skill[5]/200)){
+    h.merit++
+    if(roll(g)<0.12+h.potential*0.5)grow(g,h)
+    if(c===g.countries[g.player]&&(h.watch||h.merit===1))report(g,'인사국 · '+officerName(g.player,h.id)+' 전공 인정')
+   }
+  }
+ }
+ const taken=won&&o.kind!=='교전'&&city.guard<=g.time
+ if(taken)Object.assign(city,{owner:o.from,anger:45,dev:city.dev*0.92,focus:0,guard:g.time+72*hour})
+ if([o.from,o.enemy].includes(g.player))report(g,towns[o.target][0]+' · '+names[won?o.from:o.enemy]+(taken?' 점령':' 승리'))
+}
+function grow(g,h){const k=Math.floor(roll(g)*7);h.skill[k]=cap(h.skill[k]+1+Math.floor(roll(g)*6))}
+function daily(g){
+ for(const w of g.wars){
+  if(w.until>g.time)continue
+  if(w.state===3)diplomacy(g,w,0)
+  else if(roll(g)<[0.09,0.13,0.06][w.state])diplomacy(g,w,w.state+1)
+ }
+ for(const [i,c] of g.countries.entries()){
+  economy(g,i)
+  if((g.day-day(g.origin))%365===0)c.staff.forEach((h,j)=>{
+   if(++h.age>=68){
+    if(i===g.player)report(g,'인사국 · 장교 '+(h.id+1)+'호 정년 퇴임')
+    c.staff[j]=officer(g,h.rank,g.serial++)
+   }
+  })
+  for(let k=0;k<6;k++){
+   const j=k*2,h=c.staff[j],boss=c.staff[k+12]
+   if(h.merit>=3&&h.merit>boss.merit+1&&!h.watch&&!boss.watch&&h.ready<=g.time&&boss.ready<=g.time){
+    exchange(g,c,j,k+12,false)
+    if(i===g.player)report(g,'인사국 · 장교 '+(h.id+1)+'호 사단장 발탁')
+   }
+  }
+  for(const f of [0,1]){
+   const h=c.staff[21+f],t=c.theaters[f]
+   if(g.ops.some(o=>o.from===i&&o.front===f)||!present(g,c,f).length||h.ready>g.time)continue
+   const targets=g.cities.flatMap((x,j)=>x.owner!==i&&adjacent(g,i,j)&&relation(g,i,x.owner)?.state===2&&x.guard<=g.time?[j]:[])
+   if(!targets.length||roll(g)>[0.66,0.28,0.33,0.42][h.trait])continue
+   if(t.ratio<60&&roll(g)<h.skill[2]/100)continue
+   order(g,i,targets[Math.floor(roll(g)*targets.length)],f,roll(g)<0.35?'교전':'도시',true)
+  }
+ }
+}
+export function exchange(g,c,j,k,instant){
+ const a=c.staff[j],b=c.staff[k]
+ if(a===b||Math.abs(a.rank-b.rank)>2||Math.max(a.ready,b.ready)>g.time)throw Error('인수인계 중이거나 두 단계 초과입니다.')
+ if(instant)spend(g,0)
+ ;[a.rank,b.rank]=[b.rank,a.rank];c.staff[j]=b;c.staff[k]=a
+ a.ready=b.ready=g.time+(instant?0:24*hour)
+}
+export function spend(g,index,id){
+ const c=g.countries[g.player],price=costs[index]
+ if(g.credits<price)throw Error('크레딧이 부족합니다.')
+ const h=c.staff[id]
+ if(index===4){
+  if(h.training>=2||h.ready>g.time)throw Error('교육 불가')
+  h.training++;h.ready=g.time+72*hour
+  if(roll(g)<0.35+h.potential*0.5)grow(g,h)
+  report(g,'특별교육 등록 · 3일간 지휘 공백')
+ }
+ if(index===1)civic(g,id).anger=cap(g.cities[id].anger-20)
+ if(index===2)c.theaters[id].boost=g.time+72*hour
+ if(index===3)civic(g,id).dev=cap(g.cities[id].dev+5)
+ if(index===5)c.support=g.time+7*24*hour
+ g.credits-=price
+}
+function civic(g,id){
+ if(g.cities[id]?.owner!==g.player)throw Error('소유 도시가 아닙니다.')
+ return g.cities[id]
+}
+function reward(g,n){
+ const solved=Math.max(g.answers,n-g.base)
+ const gain=Math.min(100,10+solved)
+ g.credits+=gain-g.earned;g.earned=gain
+ g.penalty=cap(Math.round((g.penalty-0.3*(Math.min(20,solved)-Math.min(20,g.answers)))*10)/10,20)
+ g.answers=solved
+}
+export function advance(g,now,counts){
+ if(now<g.time)throw Error('기기 시각을 확인하세요.')
+ if(day(now)-g.day>3650)throw Error('기기 날짜를 확인하세요.')
+ while(g.day<day(now)){
+  if(counts.has(g.day))reward(g,counts.get(g.day))
+  g.miss=g.answers?0:g.miss+1
+  if(g.miss>=3)g.penalty=cap(g.penalty+3,20)
+  g.time=(++g.day*24-9)*hour
+  g.answers=g.earned=g.base=0
+  resolve(g);daily(g);resolve(g)
+ }
+ g.time=now;resolve(g);reward(g,counts.get(g.day)||0)
+ return g
+}
+function resolve(g){
+ const due=g.ops.filter(o=>o.end<=g.time).sort((a,b)=>a.end-b.end)
+ g.ops=g.ops.filter(o=>o.end>g.time)
+ const now=g.time
+ const valid=o=>g.cities[o.target].owner===o.enemy&&adjacent(g,o.from,o.target)
+ for(const o of due){
+  g.time=o.end
+  fight(g,o)
+  for(const other of due)if(!valid(other))other.cancelled=true
+  g.ops=g.ops.filter(valid)
+ }
+ g.time=now
+ g.ops=g.ops.filter(valid)
+}
+
+const roster=[
+ ['아서 휴 에드먼드 조지','리드 콜린스 워드 벨 헤일 카터'],
+ ['루이 앙리 폴 장','페랭 뒤발 모렐 로랑 베르네 포레'],
+ ['카를 오토 에밀 프리츠','바우어 베르너 슐츠 리히터 호프만 뮐러'],
+ ['이반 레프 유리 알렉세이','볼코프 오를로프 모로조프 페트로프 레빈 소콜로프'],
+ ['루이스 미겔 하비에르 라울','로하스 비달 루이스 산토스 레온 베가'],
+ ['마르코 루카 카를로 엔초','리치 코스타 폰타나 로시 비안키 로마노']
+]
+export function officerName(country,id){
+ const [given,surname]=roster[country]
+ return given.split(' ')[Math.floor(id/6)%4]+' '+surname.split(' ')[id%6]
+}
