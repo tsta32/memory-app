@@ -22,7 +22,10 @@ async function main(){
       const file=path.resolve(dir,rel);if(!file.startsWith(dir+path.sep))throw Error('path');
       let data=await fs.readFile(file);
       if(!isLoop&&rel==='index.html')data=replaceExact(data.toString(),'data-reading-vocab="disabled"','data-reading-vocab="enabled"');
-      if(!isLoop&&rel==='sync-bootstrap.js')data=replaceExact(data.toString(),expected+'/',canary+'/');
+      if(!isLoop&&rel==='sync-bootstrap.js'){
+        data=replaceExact(data.toString(),expected+'/',canary+'/');
+        data=replaceExact(data,'if(localIntegrity.conflictCount||remoteIntegrity.conflictCount||localIntegrity.canonical!==remoteIntegrity.canonical)throw Error',`if(localIntegrity.conflictCount||remoteIntegrity.conflictCount||localIntegrity.canonical!==remoteIntegrity.canonical){const l=JSON.parse(localIntegrity.canonical),r=JSON.parse(remoteIntegrity.canonical);console.log('Reading baseline mismatch fields: '+DATA_KEYS.filter((k,i)=>JSON.stringify(l[i])!==JSON.stringify(r[i])).join(',')+' counts '+localIntegrity.conflictCount+'/'+remoteIntegrity.conflictCount);}if(localIntegrity.conflictCount||remoteIntegrity.conflictCount||localIntegrity.canonical!==remoteIntegrity.canonical)throw Error`);
+      }
       if(isLoop&&rel==='index.html')data=replaceExact(data.toString(),expected+' ',canary+' '); // test-only CSP host
       if(isLoop&&rel==='app.js')data=replaceExact(data.toString(),expected+'/reading/send',canary+'/reading/send');
       res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(data);
@@ -49,7 +52,7 @@ async function main(){
         if(r.status()>=400)try{const e=await r.json();diagnostic=String(e.error||'').replace(/[^a-zA-Z0-9 ;_-]/g,'').slice(0,80);}catch{}
         console.log('Reading HTTP',endpoint,r.status(),diagnostic);
       }});
-      page.on('console',m=>{if(m.type()==='error'&&m.text().includes('Content Security Policy'))console.log('Browser CSP denied a request');});
+      page.on('console',m=>{if(m.text().startsWith('Reading baseline mismatch fields:'))console.log(m.text());if(m.type()==='error'&&m.text().includes('Content Security Policy'))console.log('Browser CSP denied a request');});
       page.on('requestfailed',r=>{const u=new URL(r.url());if(u.origin===canary)console.log('Canary request failed',u.pathname.split('/').slice(0,3).join('/'),r.failure()?.errorText);});
       return page;
     }

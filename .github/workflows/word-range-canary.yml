@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: tsta32/memory-app
-          ref: 09234c4f400ca2ce40bf65e4eafac421c70c6683
+          ref: 7f4172409e2892d338ca0606fe855963f388afd4
           path: memory-candidate
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - name: Prepare pinned browser without deployment credentials
         run: |
-          test "$(git -C memory-candidate rev-parse HEAD)" = 09234c4f400ca2ce40bf65e4eafac421c70c6683
+          test "$(git -C memory-candidate rev-parse HEAD)" = 7f4172409e2892d338ca0606fe855963f388afd4
           test "$(git -C loop-candidate rev-parse HEAD)" = e22e9f0e5442eda7345d57c2b856008f9ea64546
           npm install --prefix "$RUNNER_TEMP/canary-browser" --no-save --no-package-lock playwright@1.62.1
           "$RUNNER_TEMP/canary-browser/node_modules/.bin/playwright" install --with-deps chromium
