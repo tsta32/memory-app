@@ -1,6 +1,6 @@
 import {routes} from './atlas.mjs'
 import {fill,full,strength} from './forces.mjs'
-import {names,towns,fronts,hour,officerName} from './engine.mjs'
+import {names,towns,fronts,hour,officerName,itinerary} from './engine.mjs'
 
 // A division can have detached brigades. List each only under its current corps.
 export function formations(c,front){
@@ -12,6 +12,12 @@ export function formations(c,front){
  })
  return [...groups.entries()].sort(([a],[b])=>a-b)
 }
+export function transferHours(g,c,from,to){
+ const a=c.theaters[from],b=c.theaters[to]
+ const route=itinerary(g,g.player,a.base,[b.base])
+ if(!route)return 0
+ return Math.max(12,route.hours)
+}
 export function transfer(g,c,indices,to){
  if(!Number.isInteger(to)||to<0||to>=c.theaters.length||!indices.length)throw Error('배속 군단을 확인하세요.')
  const units=indices.map(i=>c.units[i])
@@ -21,7 +27,9 @@ export function transfer(g,c,indices,to){
  if(g.ops.some(o=>o.from===g.player&&o.front===from)&&
    !c.units.some(u=>u.front===from&&u.arrival<=g.time&&!units.includes(u)))
   throw Error('작전 중인 군단의 마지막 부대입니다. 먼저 작전을 중지하세요.')
- for(const unit of units){unit.front=to;unit.arrival=g.time+12*hour}
+ const travel=transferHours(g,c,from,to)
+ if(!travel)throw Error('아군 연결 경로가 없습니다.')
+ for(const unit of units){unit.front=to;unit.arrival=g.time+travel*hour}
 }
 // One current readiness report per corps. No persistent alerts or duplicate logs.
 export function readiness(g,f,network=routes(g,g.player)){
@@ -55,11 +63,12 @@ export function brief(g){
   if(o.from!==g.player&&o.enemy!==g.player)continue
   const incoming=o.enemy===g.player, pending=o.begin>g.time
   const eta=Math.ceil(((pending?o.begin:o.end)-g.time)/hour)
-  reports.push({level:incoming?0:1,title:towns[o.target][0]+' · '+(incoming?'적군 공세':'아군 '+o.kind+' 작전'),
+  reports.push({level:incoming&&o.kind!=='교전'?0:1,title:towns[o.target][0]+' · '+(incoming?'적군 공세':'아군 '+o.kind+' 작전'),
    detail:names[o.from]+' '+fronts[o.front]+' · '+eta+'시간 후 '+(pending?'개시 예정':'종료 예정'),op:o,art:0})
  }
  const network=routes(g,g.player)
  c.theaters.forEach((t,f)=>{
+  if(t.goal>=0)reports.push({level:2,title:fronts[f]+' · 행군 중',detail:towns[t.base][0]+' → '+towns[t.goal][0]+' · 다음 거점까지 '+Math.ceil((t.next-g.time)/hour)+'시간',front:f,art:0})
   const units=c.units.filter(u=>u.front===f)
   const alert=readiness(g,f,network)
   if(alert)reports.push(alert)

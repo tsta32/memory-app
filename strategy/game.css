@@ -125,3 +125,15 @@ article>.line:has(.patch){justify-content:flex-start;gap:16px}
 .alarm{width:100%;background:#3c2420;color:#ffc1a5;border:1px solid #714438;margin:5px 0;font-size:14px}
 .stationList .ally{background:linear-gradient(110deg,#243646,#171f25)}
 .stationList .foe{background:linear-gradient(110deg,#432c29,#251c19)}
+button.hint{display:inline-grid;place-content:center;width:36px;height:40px;min-height:40px;flex:0 0 36px;padding:0;background:radial-gradient(circle,#39382e 0 10px,#b5a886 11px,transparent 12px);color:#f3dfac;font:bold 16px Georgia;border:0}
+dialog.adviser{width:min(88vw,380px);height:fit-content;max-height:78dvh;margin:auto;padding:20px;border:1px solid #83785d;border-top:3px solid #bda274;background:linear-gradient(135deg,#292d29,#141919);box-shadow:0 12px 50px #0009}
+.adviser::backdrop{background:#030707a8}
+.adviser p,.sitrep p{color:#e4decf;line-height:1.6}
+.adviser p{font-size:15px}
+.adviser button{width:100%;margin-top:12px}
+.sitrep{margin:6px 0 10px;border-left:3px solid #b8a373;padding:4px 12px;background:linear-gradient(115deg,#242b28,#171c1b)}
+.sitrep b{color:#e1cb9e}
+.sitrep .lead{min-height:32px;background:none;color:#ffc3ac;border:0;padding:0;text-align:left}
+.sitrep summary{font-size:13px;padding:5px 0}
+.sitrep small{margin:5px 0}
+.adviser p{white-space:pre-line}.mast header .hint{font-size:16px}
