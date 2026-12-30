@@ -72,3 +72,49 @@ test('Ardea mobile personnel links kin, mentor and administrative appointment ac
  await cmd('profile 0').click()
  await expect(page.locator('.page')).toContainText('스승 지정 · 티투스')
 })
+
+test('Ardea map navigates via a gateway and persists provincial administration',async({page})=>{
+ test.skip(!!process.env.MEMORY_APP_TEST_URL,'local fixture only')
+ await page.setViewportSize({width:390,height:844})
+ await page.route('**/rome-fixture.html',r=>r.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><button id="openStrategy" hidden>로마</button><button id="archiveStrategy" hidden></button><script type="module" src="./rome/game.mjs"></script>'}))
+ await page.goto('/rome-fixture.html')
+ page.on('dialog',d=>d.accept())
+ const cmd=v=>page.locator('[data-do="'+v+'"]').first()
+ await page.evaluate(async()=>{
+  const {found}=await import('/rome/realm.mjs')
+  const {day}=await import('/strategy/engine.mjs')
+  const state=found(day(Date.now()))
+  state.held[1]=state.held[2]=1
+  await new Promise((resolve,reject)=>{
+   const open=indexedDB.open('ardea-local',1)
+   open.onupgradeneeded=()=>open.result.createObjectStore('realm')
+   open.onsuccess=()=>{
+    const tx=open.result.transaction('realm','readwrite')
+    tx.objectStore('realm').put({state,rev:1},'v1')
+    tx.oncomplete=()=>{open.result.close();resolve()}
+    tx.onabort=reject
+   }
+  })
+ })
+ await page.locator('#openStrategy').click()
+ await cmd('tab 2').click()
+ await expect(page.locator('.pin')).toHaveCount(10)
+ await cmd('mapMode 1').click()
+ await expect(page.locator('.sea circle')).toHaveCount(108)
+ await page.getByLabel('거점 검색').fill('론디니움')
+ await page.locator('#matches button').first().click()
+ await expect(page.locator('.page article')).toContainText('길목')
+ await page.getByRole('button',{name:/첫 목표/}).click()
+ await expect(page.locator('.page article')).toContainText('출정')
+ await cmd('mapMode 3').click()
+ await cmd('govern 0').click()
+ await cmd('appoint 5 4').click()
+ await expect(page.locator('.page article')).toContainText('총독 폼페이우스')
+ await cmd('policy 0 3').click()
+ await expect(cmd('policy 0 3')).toHaveClass('on')
+ await page.reload()
+ await page.locator('#openStrategy').click()
+ await cmd('tab 2').click()
+ await cmd('mapMode 3').click()
+ await expect(cmd('policy 0 3')).toHaveClass('on')
+})
