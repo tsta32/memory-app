@@ -321,3 +321,25 @@ test('v169 conversion does not alter grades or accept partial district fields',a
  old.countries[0].units[0].free=true
  await assert.rejects(unpack(await backup(old)))
 })
+
+import * as rome from '../rome/realm.mjs'
+test('Roman campaign uses daily totals once, persists return and rejects altered backups',async()=>{
+ const s=rome.found(d),counts=new Map([[d,200]])
+ rome.settle(s,t,counts);rome.settle(s,t,counts)
+ assert.equal(s.stock[4],100)
+ assert.throws(()=>rome.act(s,t,['gear',0]))
+ rome.act(s,t,['build',2])
+ rome.act(s,t,['gear',0])
+ assert.equal(s.stock[4],90)
+ rome.act(s,t,['march',0,1])
+ const raw=await rome.pack(s)
+ assert.deepEqual(await rome.unpack(raw,t),s)
+ await assert.rejects(rome.unpack(raw.replace('아르데아','오스티아'),t))
+ await assert.rejects(rome.unpack(await backup(start(1,t,new Map(),55)),t))
+ rome.settle(s,t+D,counts)
+ assert.equal(s.held[1],1)
+ assert.equal(s.units[0].wins,1)
+ assert.equal(s.stock[3],260)
+ assert.equal(s.stock[4],90)
+ assert.equal(s.mission,null)
+})
