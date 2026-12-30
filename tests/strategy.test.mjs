@@ -339,7 +339,7 @@ test('Roman campaign uses daily totals once, persists return and rejects altered
  rome.settle(s,t+D,counts)
  assert.equal(s.held[1],1)
  assert.equal(s.units[0].wins,1)
- assert.equal(s.stock[3],260)
+ assert.equal(s.stock[3],260+30+90)
  assert.equal(s.stock[4],90)
  assert.equal(s.mission,null)
 })
@@ -349,7 +349,7 @@ import {createHash} from 'node:crypto'
 test('Ardea legacy backup retains campaign and initializes personnel once, rejects broken kinship',async()=>{
  const s=rome.found(d)
  s.units[0].wins=2;s.stock[4]=88
- delete s.gens;delete s.policy;s.held=s.held.slice(0,6)
+ delete s.gens;delete s.war;delete s.policy;s.held=s.held.slice(0,6)
  for(const h of s.history)delete h.who
  const checksum=createHash('sha256').update(JSON.stringify(s)).digest('hex')
  const v=await rome.unpack(JSON.stringify({format:'ardea-v1',state:s,checksum}),t)
@@ -432,7 +432,7 @@ test('imperial atlas has 1080 distinct reachable sites, reciprocal corridors and
 })
 test('v2 backup carries ongoing expedition into a sixth victory, governor succession and working policies',async()=>{
  const s=rome.found(d)
- s.gens.jobs.length=4;delete s.policy
+ s.gens.jobs.length=4;delete s.war;delete s.policy
  s.held=[1,1,1,1,1,0]
  s.units[0].wins=4;officer(s,0).wins=4
  s.mission={i:0,j:5,end:t+900000,win:true}
@@ -463,4 +463,81 @@ test('v2 backup carries ongoing expedition into a sixth victory, governor succes
  assert.notEqual(officer(v,4).id,0)
  assert.ok(v.history.some(x=>x.msg.includes('이탈리아 총독')&&x.msg.includes('복무')))
  rome.validate(v,t+7*32*D)
+})
+
+import {farm,budget} from '../rome/war.mjs'
+test('Ardea v3 verifies first and keeps legacy result, new supply and relief plans are durable',async()=>{
+ const old=rome.found(d)
+ delete old.war
+ old.mission={i:0,j:1,end:t+900000,win:true}
+ const checksum=createHash('sha256').update(JSON.stringify(old)).digest('hex')
+ const v=await rome.unpack(JSON.stringify({format:'ardea-v3',state:old,checksum}),t)
+ rome.settle(v,t+900000,new Map())
+ assert.equal(v.held[1],1)
+ assert.equal(v.units[0].wins,1)
+ for(const fast of [false,true]){
+  const s=rome.found(d)
+  s.held[1]=1;s.units[0].men=100;s.level[2]=3;s.units[0].gear=fast?3:1
+  rome.act(s,t,['march',0,3])
+  const m=s.mission
+  assert.equal(m.plan.porters,10)
+  assert.equal(m.plan.food,50)
+  assert.equal(m.end<m.reliefAt,fast)
+  assert.equal('win' in m,false)
+  for(const change of [x=>x.mission.reliefAt++,x=>x.mission.plan.food++,x=>x.war.villages[5].levy=1,x=>x.war.villages.pop()]){
+   const bad=structuredClone(s);change(bad)
+   await assert.rejects(rome.unpack(await rome.pack(bad),t))
+  }
+  const x=await rome.unpack(await rome.pack(s),t)
+  rome.settle(x,t+D,new Map())
+  rome.settle(x,t+D,new Map())
+  assert.equal(!!x.held[3],fast)
+  assert.equal(x.units[0].wins,+fast)
+  assert.ok(x.history.some(h=>h.msg.includes(fast?'회군':'합류')))
+ }
+})
+test('Farm losses survive discharge, high taxes trigger unrest and depleted reserves release levies',()=>{
+ const s=rome.found(d),a=farm(s,0)
+ rome.act(s,t,['levy',0,3])
+ assert.equal(s.stock[0],700)
+ assert.ok(farm(s,0).revenue<a.revenue&&rome.income(s)[3]<0)
+ rome.act(s,t,['march',0,1])
+ assert.throws(()=>rome.act(s,t,['levy',0,0]))
+ rome.settle(s,t+hour,new Map())
+ rome.act(s,t+hour,['levy',0,0])
+ assert.equal(farm(s,0).farmers,96)
+ assert.equal(s.war.villages[0].dead,4)
+ rome.act(s,t+hour,['tax',2])
+ rome.settle(s,t+26*D,new Map())
+ assert.ok(s.history.some(h=>h.msg.includes('봉기')))
+ const x=rome.found(d)
+ x.stock[0]=99
+ assert.throws(()=>rome.act(x,t,['levy',0,3]))
+ x.stock[0]=100
+ rome.act(x,t,['levy',0,3])
+ rome.settle(x,t+5*D,new Map())
+ assert.equal(budget(x).levy,0)
+ assert.ok(x.stock.every(v=>v>=0))
+})
+test('Allies, founding and automatic border defense remain consistent in daily and offline settlement',()=>{
+ const s=rome.found(d)
+ s.held[1]=1
+ rome.act(s,t,['join',1])
+ assert.throws(()=>rome.act(s,t,['march',0,3]))
+ rome.act(s,t,['join',0])
+ assert.throws(()=>rome.act(s,t,['join',-1]))
+ s.held.fill(1,0,5)
+ rome.act(s,t,['join',-1])
+ const other=structuredClone(s)
+ rome.settle(s,t+7*D,new Map())
+ assert.equal(s.war.raid.due,d+10)
+ assert.ok(s.war.villages.some((v,j)=>v.owner!==other.war.villages[j].owner))
+ const guarded=structuredClone(s)
+ rome.act(guarded,t+7*D,['guard',guarded.war.raid.j])
+ rome.settle(guarded,t+10*D,new Map())
+ assert.equal(guarded.held.filter(Boolean).length,5)
+ for(let i=1;i<=50;i++)rome.settle(other,t+i*D,new Map())
+ rome.settle(s,t+50*D,new Map())
+ assert.deepEqual(rome.validate(s,t+50*D),other)
+ assert.ok(s.held[0]&&s.held.filter(Boolean).length>=3)
 })
