@@ -137,3 +137,7 @@ dialog.adviser{width:min(88vw,380px);height:fit-content;max-height:78dvh;margin:
 .sitrep summary{font-size:13px;padding:5px 0}
 .sitrep small{margin:5px 0}
 .adviser p{white-space:pre-line}.mast header .hint{font-size:16px}
+.district select{max-width:100%;min-width:0;font-size:14px}
+.district .line{margin:6px 0}
+.petition{border-left:3px solid #b9a273;color:#dfc997}
+.petition small{white-space:normal;margin-top:4px}

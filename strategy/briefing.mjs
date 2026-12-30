@@ -1,3 +1,4 @@
+import {detached,unassigned} from './organization.mjs'
 import {routes} from './atlas.mjs'
 import {fill,full,strength} from './forces.mjs'
 import {names,towns,fronts,hour,officerName,itinerary} from './engine.mjs'
@@ -12,11 +13,11 @@ export function formations(c,front){
  })
  return [...groups.entries()].sort(([a],[b])=>a-b)
 }
-export function transferHours(g,c,from,to){
+export function transferHours(g,c,from,to,indices=[]){
  const a=c.theaters[from],b=c.theaters[to]
  const route=itinerary(g,g.player,a.base,[b.base])
  if(!route)return 0
- return Math.max(12,route.hours)
+ return Math.ceil(Math.max(12,route.hours)*(indices.length&&indices.every(i=>detached(c.units[i]))?.75:1))
 }
 export function transfer(g,c,indices,to){
  if(!Number.isInteger(to)||to<0||to>=c.theaters.length||!indices.length)throw Error('배속 군단을 확인하세요.')
@@ -27,7 +28,7 @@ export function transfer(g,c,indices,to){
  if(g.ops.some(o=>o.from===g.player&&o.front===from)&&
    !c.units.some(u=>u.front===from&&u.arrival<=g.time&&!units.includes(u)))
   throw Error('작전 중인 군단의 마지막 부대입니다. 먼저 작전을 중지하세요.')
- const travel=transferHours(g,c,from,to)
+ const travel=transferHours(g,c,from,to,indices)
  if(!travel)throw Error('아군 연결 경로가 없습니다.')
  for(const unit of units){unit.front=to;unit.arrival=g.time+travel*hour}
 }
@@ -56,6 +57,11 @@ export function readiness(g,f,network=routes(g,g.player)){
  const urgent=isolated||risk||score<45||t.ratio<45
  return {...base,level:urgent?0:1,title:fronts[f]+' · '+(risk?'병력 위험':isolated?'군단 고립':t.ratio<75?'보급 부족':'전투력 저하'),
   detail:[towns[t.base][0],'주둔 전투력 '+score+'%',...reasons,isolated?'보급로 확보 필요':risk&&!c.men?'충원 대기 인원 없음':'군단 자동 관리 중'].join(' · ')}
+}
+export function appointment(g){
+ const missing=unassigned(g.countries[g.player])
+ if(!missing.length)return null
+ return {level:missing.length>2?1:2,title:'인사국 · 권역사령관 지정 요청',detail:missing.map(f=>fronts[f]).join(' · ')+(missing.length>2?' / 초과 '+(missing.length-2)+'개 군단 물자 +25%':' / 추가 물자 부담 없음'),district:true,art:1}
 }
 export function brief(g){
  const c=g.countries[g.player],reports=[]

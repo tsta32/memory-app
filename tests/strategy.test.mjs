@@ -162,6 +162,7 @@ test('all levels raise without renumbering command assignments, survive restore 
  assert.throws(()=>order(g,1,id('도버'),3))
  advance(g,t+D,new Map())
  g.ops=[]
+ relation(g,1,0).until=g.time+2*D // Keep AI truce decisions outside the combat record fixture.
  order(g,1,id('도버'),3,'교전')
  assert.deepEqual(await unpack(await backup(g)),g)
  advance(g,g.ops.find(o=>o.from===1&&o.front===3).end,new Map())
@@ -258,4 +259,65 @@ test('observations, war wear and battle honors persist independently from staff'
  assert.equal(c.theaters[0].battles,1)
  assert.ok(c.wear>0&&c.units[0].tradition>0)
  assert.deepEqual(await unpack(await backup(g)),g)
+})
+import {assignRegion,accountability,discretion,setDivisionStatus,joinDivision} from '../strategy/engine.mjs'
+import {unassigned,regional,excess,demand,profile,divisionPlans} from '../strategy/organization.mjs'
+import {appointment,transferHours} from '../strategy/briefing.mjs'
+test('regional chain, reserve exclusion, extra independent corps and delegated caution',async()=>{
+ const g=start(2,t,new Map(),91),c=g.countries[2]
+ assert.deepEqual(unassigned(c),[0,1])
+ assert.equal(appointment(g).level,2)
+ c.men=60000
+ const f=raise(g,2,0,0,id('베를린'))
+ assert.equal(appointment(g).level,1)
+ assert.equal(excess(c,f),true)
+ assert.equal(demand(c,c.units.at(-1)),1.25)
+ assert.throws(()=>assignRegion(g,2,0))
+ assignRegion(g,0,0);assignRegion(g,1,0)
+ assert.equal(excess(c,f),false)
+ assert.equal(regional(c,0),regional(c,1))
+ assignRegion(g,f,1)
+ assert.equal(appointment(g),null)
+ const rules=c.theaters[0].rules
+ rules.liability=0
+ const free=discretion(g,2,1).chance
+ rules.liability=2
+ assert.ok(discretion(g,2,1).chance<free)
+ accountability(g,2,0)
+ assert.equal(discretion(g,2,1).chance,0)
+ assert.ok(discretion(g,2,f).chance>0)
+ assert.equal(rules.until,t+48*hour)
+ assert.deepEqual(await unpack(await backup(g)),g)
+ assert.ok(new Set(c.staff.map(h=>profile(h).career)).size>8)
+})
+test('independent divisions and brigades trade speed for higher material demand',()=>{
+ const g=start(1,t,new Map(),55),c=g.countries[1]
+ const normal=transferHours(g,c,0,1,[0,1])
+ setDivisionStatus(g,0,true)
+ assert.equal(transferHours(g,c,0,1,[0,1]),Math.ceil(.75*normal))
+ assert.equal(demand(c,c.units[0]),1.2)
+ joinDivision(g,1,independent)
+ assert.equal(c.units[1].free,false)
+ assert.equal(demand(c,c.units[1]),1.2)
+ c.men=80000
+ raise(g,1,divisionPlans.length-1,0,0,true)
+ assert.equal(c.units.at(-1).arrival,t+18*hour)
+ raise(g,0,0,0,0,false,1)
+ assert.equal(c.units.at(-1).division,1)
+ assert.equal(c.units.at(-1).arrival,t+24*hour)
+ validate(g)
+})
+test('v169 conversion does not alter grades or accept partial district fields',async()=>{
+ const old=start(0,t,new Map(),6)
+ for(const c of old.countries){
+  for(const a of c.theaters){delete a.region;delete a.rules}
+  for(const u of c.units)delete u.free
+ }
+ const g=await unpack(await backup(old))
+ assert.equal(g.countries[0].staff[0].grade,0)
+ assert.deepEqual(unassigned(g.countries[0]),[0,1])
+ g.countries[0].theaters[0].region=88
+ await assert.rejects(unpack(await backup(g)))
+ old.countries[0].units[0].free=true
+ await assert.rejects(unpack(await backup(old)))
 })
