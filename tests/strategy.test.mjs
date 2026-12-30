@@ -343,3 +343,60 @@ test('Roman campaign uses daily totals once, persists return and rejects altered
  assert.equal(s.stock[4],90)
  assert.equal(s.mission,null)
 })
+
+import {leader as officer,ranks,pupils,dominance,revenue,age} from '../rome/gens.mjs'
+import {createHash} from 'node:crypto'
+test('Ardea legacy backup retains campaign and initializes personnel once, rejects broken kinship',async()=>{
+ const s=rome.found(d)
+ s.units[0].wins=2;s.stock[4]=88
+ delete s.gens
+ for(const h of s.history)delete h.who
+ const checksum=createHash('sha256').update(JSON.stringify(s)).digest('hex')
+ const v=await rome.unpack(JSON.stringify({format:'ardea-v1',state:s,checksum}),t)
+ assert.equal(officer(v,0).wins,2)
+ assert.equal(v.stock[4],88)
+ assert.deepEqual(v.history.map(h=>h.msg),s.history.map(h=>h.msg))
+ assert.deepEqual(await rome.unpack(await rome.pack(v),t),v)
+ for(const corrupt of [g=>g.jobs[1]=0,g=>g.people[0].father=0,g=>g.people[0].teacher=0,g=>g.people[0].spouse=2,g=>g.houses[2].wealth=101]){
+  const x=structuredClone(v)
+  corrupt(x.gens)
+  await assert.rejects(rome.unpack(await rome.pack(x),t))
+ }
+})
+test('Ardea patronage, graduate history, personal education cap and founding a new house',async()=>{
+ const s=rome.found(d),p=s.gens.people[5]
+ for(const i of [0,1,5])rome.act(s,t,['mentor',i,3])
+ assert.equal(pupils(s,3).length,3)
+ assert.throws(()=>rome.act(s,t,['mentor',2,3]))
+ rome.act(s,t,['mentor',0,-1])
+ assert.deepEqual(s.gens.people[0].former,[3])
+ s.stock[4]=100
+ rome.act(s,t,['educate',5,0]);rome.act(s,t,['educate',5,1])
+ assert.throws(()=>rome.act(s,t,['educate',5,3]))
+ assert.equal(s.stock[4],65)
+ rome.act(s,t,['appoint',5,3])
+ assert.ok(revenue(s)>0)
+ assert.throws(()=>rome.act(s,t,['noble',5]))
+ rome.settle(s,t+14*D,new Map())
+ rome.act(s,t+14*D,['noble',5])
+ assert.equal(s.gens.houses[p.house].founder,5)
+ assert.equal(ranks(s).length,6)
+ assert.equal(age(s,p),21)
+ assert.deepEqual(await rome.unpack(await rome.pack(s),t+14*D),s)
+})
+test('Ardea concentration follows active posts and influence changes with service and succession',()=>{
+ const s=rome.found(d)
+ rome.act(s,t,['build',1]);rome.act(s,t,['raise',1])
+ const first=ranks(s).find(r=>r.k===0).score
+ rome.act(s,t,['appoint',6,1])
+ assert.equal(dominance(s).k,0)
+ assert.equal(revenue(s),-5)
+ assert.ok(ranks(s).find(r=>r.k===0).score>first)
+ rome.settle(s,t+7*3*D,new Map())
+ assert.equal(dominance(s),undefined)
+ assert.notEqual(officer(s,1).id,6)
+ rome.settle(s,t+7*60*D,new Map())
+ assert.equal(age(s,s.gens.people[0]),80)
+ assert.ok(s.gens.houses[0].ranks.length===60)
+ rome.validate(s,t+7*60*D)
+})
