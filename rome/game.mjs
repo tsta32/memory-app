@@ -1,5 +1,6 @@
+import {plan} from './war.mjs'
 import {atlas,nearest,results} from './atlas.mjs'
-import {districts,capital,approach,routes} from './world.mjs'
+import {districts,capital} from './world.mjs'
 import {successor} from './gens.mjs'
 let focus=1,mapMode=0
 import {registry} from './registry.mjs'
@@ -40,7 +41,7 @@ function transact(command,restore){
      const now=Date.now(),old=req.result
      if((command||restore)&&rev!==(old?.rev||0))throw Error('다른 창에서 변경했습니다. 다시 열어주세요.')
      const s=restore||old?.state||found(day(now))
-     const legacy=!Object.hasOwn(s,"policy")
+     const legacy=!Object.hasOwn(s,"war")
      validate(migrate(s),now)
      // Opening a second tab must not invalidate a reader unless time or rewards advanced.
      const before=old&&!legacy&&!command&&!restore?JSON.stringify(s):null
@@ -122,7 +123,7 @@ function render(){
  const s=state,scroll=main.querySelector('.page')?.scrollTop||0
  main.innerHTML='<header>'+btn('close','‹ 학습')+s.stock.map((x,i)=>'<div>'+names[i]+'<b>'+x+(i===4?' C':'')+'</b></div>').join('')+'</header>'+
  (tab===0?village(s):'<section class="page">'+(tab===4?registry(s,view,target,category,btn):[null,army,expedition,records][tab](s))+'</section>')+
- '<nav class="tabs">'+['영지','부대','원정','기록','인사'].map((x,i)=>btn('tab '+i,x,false,i===tab?'on':'')).join('')+'</nav>'
+ '<nav class="tabs">'+['영지','부대',s.war.raid?'⚠ 원정':'원정','기록','인사'].map((x,i)=>btn('tab '+i,x,false,i===tab?'on':'')).join('')+'</nav>'
  const history=main.querySelector('#history')
  if(history)for(const h of s.history.slice().reverse()){
   if(filter!==-1&&filter!==h.i)continue
@@ -170,7 +171,11 @@ main.onclick=async e=>{
    const note=old?person(old)+' 이임 · 충성 −5':from>=0&&from<3?'후임 '+person(successor(state)):'공석 충원'
    if(!confirm(person(state.gens.people[i])+' · '+posts[+b]+' 임명을 확정할까요? '+note))return
   }
-  if(op==='march'&&!confirm(towns[+b][0]+' 출정 · 식량 '+routes[approach(state,+b).type][1]+'을 사용합니다. 진행할까요?'))return
+  if(op==='join'&&i===-1&&!confirm('독립 세력을 창설하면 연맹에 가입할 수 없습니다. 창설할까요?'))return
+  if(op==='march'){
+   const p=plan(state,i,+b,power(state,i,+b))
+   if(!confirm(towns[+b][0]+' 선전포고 · 농민병 '+p.levy+'명 동행 · 식량 '+p.food+'을 사용합니다. 출정할까요?'))return
+  }
   await update([op,i,Number(b)]);return
  }
  render()
@@ -197,4 +202,4 @@ main.onchange=async e=>{
  }catch{alert('로마 영지 백업을 확인하세요.')}
 }
 document.addEventListener('visibilitychange',()=>{if(modal.open&&!document.hidden)update()})
-setInterval(()=>{if(modal.open&&state?.mission&&!document.hidden){if(Date.now()>=state.mission.end)update();else if(tab===2&&mapMode===0)render()}},15000)
+setInterval(()=>{if(modal.open&&state?.mission&&!document.hidden){if(Date.now()>=state.mission.end)update();else if(tab===2&&mapMode!==1)render()}},15000)

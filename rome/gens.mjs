@@ -251,7 +251,7 @@ export function verifyGens(s){
   check(p.id===i&&Number.isSafeInteger(p.born)&&p.born>=-80&&p.born<=year(s)&&typeof p.common==='boolean')
   check(p.house===-1||n(p.house,houses.length-1))
   check(n(p.skill,5)&&n(p.trait,4)&&[p.ability,p.loyal,p.ambition,p.talent].every(x=>n(x,100)))
-  check(n(p.wins,towns.length-1)&&n(p.service,year(s))&&n(p.lessons,2)&&n(p.wound,s.date+3))
+  check(n(p.wins,1e9)&&n(p.service,year(s))&&n(p.lessons,2)&&n(p.wound,s.date+3))
   for(const k of [p.father,p.mother])check(ref(k)&&(k===-1||people[k].born<=p.born-18))
   check(p.father===-1||p.father!==p.mother)
   check(ref(p.spouse)&&p.spouse!==i&&(p.spouse===-1||people[p.spouse].spouse===i))

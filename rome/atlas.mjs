@@ -1,3 +1,33 @@
+import {plan,allied,faction,factions,size,defense,threat,recruitOpen,mobilize,quotas,rates,budget,farm} from './war.mjs'
+import {income} from './realm.mjs'
+const sign=x=>x>0?'+'+x:String(x)
+function council(s,btn){
+ const {side,raid}=s.war,n=size(s),locked=!!s.mission||!!raid
+ const title=n>=80?'제국':n>=30?'왕령':n>=10?'백작령':'영주령'
+ let h='<h3>'+(side<0?'아르데아 '+title:side?factions[side]+' 소속':'자유 영주')+' · '+n+'곳</h3>'
+ if(raid)h+='<article><b>'+factions[raid.enemy]+' · '+towns[raid.j][0]+' 침공</b><p>자동 방어까지 '+(raid.due-s.date)+'일 · 방어 '+defense(s)+' / 적 '+threat(raid)+'</p>'+btn('guard '+raid.j,raid.guard?'방비 완료':'방어 +100 · 금화 90',raid.guard||s.stock[0]<90)+'</article>'
+ h+='<small>소속 시 자동 방어 +20 · 같은 연맹 공격 불가 · 원정·침공 중 소속 고정</small>'
+ if(side>0)h+=btn('join 0','연맹 탈퇴',locked)
+ if(!side)h+=btn('join -1','독립 세력 창설 · 5곳 필요',locked||n<5)
+ h+='<small>독립 창설 후 탈퇴 불가 · 10곳 백작령 / 30곳 왕령 / 80곳 제국</small><h3>연맹 모집</h3>'
+ return h+factions.slice(1).map((name,k)=>{
+  const f=k+1,open=recruitOpen(s,f),total=s.war.villages.filter((v,j)=>!s.held[j]&&v.owner===f).length
+  return btn('join '+f,name+' · '+total+'곳 · '+(side===f?'소속':open?'모집 중':'마감'),locked||!!side||!open)
+ }).join('')
+}
+function muster(s,btn){
+ const a=budget(s),net=income(s),w=s.war
+ let h='<h3>농민병 '+a.levy+' / 농민 '+a.farmers+'명</h3><p>하루 순증감 · 금화 '+sign(net[0])+' · 식량 '+sign(net[3])+'</p><small>출정 시 마을 번호순 최대 80명까지 동행 · 동원 1명당 즉시 2금, 매일 1금과 식량 1 추가 소모 · 원정 중 변경 불가 · 고갈 시 귀환 후 다음 정산에 자동 해산</small>'
+ h+='<h3>농업 세율 · 하루 세수와 기본 불만</h3><nav>'+rates.map((rate,i)=>btn('tax '+i,rate+'%<small>'+budget(s,i).revenue+'금<br>불만 '+[-5,-2,'+4'][i]+'</small>',false,i===w.tax?'on':'')).join('')+'</nav><small>마을 식량 적자 시 불만 +3 · 65부터 감산 · 90에 봉기</small>'
+ return h+s.held.flatMap((held,j)=>{
+  if(!held)return []
+  const v=w.villages[j],b=farm(s,j)
+  return '<article><b>'+towns[j][0]+' · 동원 '+b.levy+'명</b><p>경작 '+(v.farmers-b.levy)+'명 · 전사 누계 '+v.dead+'명 · 불만 '+v.unrest+'</p><small>비옥도 '+b.fertile+'% · 수확 '+b.harvest+' · 세금 '+b.revenue+'금<br>즉시 비용과 변경 후 마을 농업 일일 수지</small><nav>'+quotas.map((q,k)=>{
+   const c=mobilize(s,j,k)
+   return btn('levy '+j+' '+k,(q?q+'%':'해산')+'<small>'+c.men+'명<br>'+c.fee+'금<br>금 '+sign(c.gold)+'<br>식 '+sign(c.food)+'</small>',!!s.mission||c.fee>s.stock[0]||c.men===v.levy,c.men===v.levy?'on':'')
+  }).join('')+'</nav></article>'
+ }).join('')
+}
 import {districts,provinces,towns,district,capital,province,roads,gates,approach,itinerary,routes,policies,yields,count} from './world.mjs'
 import {leader,person,assignable,skills} from './gens.mjs'
 import {power,troops} from './realm.mjs'
@@ -66,21 +96,26 @@ function government(s,r,btn){
 export function atlas(s,unit,j,mode,btn){
  const d=district(j),r=province(j),m=s.mission
  const opts=(items,k)=>items.map(([i,v])=>'<option value="'+i+'" '+(i===k?'selected':'')+'>'+v+'</option>').join('')
- const front=towns.map((_,i)=>i).filter(i=>!s.held[i]&&approach(s,i))
+ const front=towns.map((_,i)=>i).filter(i=>!s.held[i]&&!allied(s,i)&&approach(s,i))
  const select='<div class="choose"><select aria-label="속주 선택" id="prov">'+opts(provinces.map((v,i)=>[i,v+' '+count(s,i)]),r)+'</select><select aria-label="권역 선택" id="area">'+opts(districts.flatMap((v,i)=>v.r===r?[[i,v.name]]:[]),d)+'</select></div>'
- let html='<nav>'+['권역','세계지도','진격로','총독'].map((v,i)=>btn('mapMode '+i,v,false,mode===i?'on':'')).join('')+'</nav>'+select+
+ let html='<nav>'+['권역','세계지도','진격로','총독'].map((v,i)=>btn('mapMode '+i,v,false,mode===i?'on':'')).join('')+'</nav><nav>'+btn('mapMode 4',s.war.raid?'⚠ 침공 · 세력':'세력',false,mode===4?'on':'')+btn('mapMode 5','농민 동원',false,mode===5?'on':'')+'</nav>'+(mode<4?select:'')+
  (m?'<h3>'+troops[m.i]+' → '+towns[m.j][0]+' · '+Math.max(0,Math.ceil((m.end-Date.now())/60000))+'분 남음</h3>':'')
+ if(m?.plan)html+='<small>농민병 '+m.plan.levy+'명 포함 · 수송 '+m.plan.trains+'개 조 '+m.plan.porters+'명 · 식량 '+m.plan.food+(m.plan.aid?'<br>'+towns[m.plan.aid.from][0]+' 구원군 · '+(Date.now()>=m.reliefAt?'합류':Math.ceil((m.reliefAt-Date.now())/60000)+'분 후 도착'):'')+'</small>'
+ if(mode===4)return html+council(s,btn)
+ if(mode===5)return html+muster(s,btn)
  if(mode===3)return html+government(s,r,btn)+'<h3>관할 속주</h3>'+provinces.map((v,k)=>count(s,k)?btn('govern '+k,v+' · '+count(s,k)+'곳 · '+(leader(s,4+k)?person(leader(s,4+k)):'미임명')):'').join('')
  if(mode===1)return html+overview(s,j)+'<h3>'+districts[d].name+' 권역</h3>'+btn('siteMap '+j,'권역 열기')+'<input type="search" placeholder="전체 1,080개 거점 검색" aria-label="거점 검색"><div id="matches"></div>'+districts.map((v,i)=>v.r===r?btn('siteMap '+capital(i),v.name+' · '+s.held.slice(10*i,10*i+10).filter(Boolean).length+' / 10'):'').join('')
  if(mode===2)return html+'<h3>진격 가능 · '+front.length+'곳</h3>'+front.sort((a,b)=>(province(a)!==r)-(province(b)!==r)).map(i=>btn('siteMap '+i,towns[i][0]+' · '+approach(s,i).type+' · 방어 '+towns[i][2])).join('')
  const [name,bonus,def,best]=towns[j],via=approach(s,j)
- html+=detail(s,j)+'<article><b>'+name+' · '+(s.held[j]?'점령':('방어 '+def))+'</b><small>'+bonus+'</small>'
- if(!s.held[j]&&via){
-  const [minutes,food]=routes[via.type]
+ html+=detail(s,j)+'<article><b>'+name+' · '+(s.held[j]?'점령':('방어 '+def))+'</b><small>'+faction(s,j)+' · '+bonus+'</small>'
+ if(!s.held[j]&&allied(s,j))html+='<p>같은 연맹 소속입니다.</p>'
+ else if(!s.held[j]&&via){
+  const {duration:minutes,food,attack,porters,trains,levy,aid}=plan(s,unit,j,power(s,unit,j))
+  const required=def+(aid&&aid.minutes<=minutes?25:0)
   html+='<nav>'+troops.map((t,i)=>btn('unitPick '+i,t.slice(2),!s.units[i].men,unit===i?'on':'')).join('')+'</nav>'+
-  '<small>'+towns[via.to][0]+' → '+via.type+' · '+minutes+'분 · 식량 '+food+'<br>'+troops[best].slice(2)+' 우세 +15 · 현재 전력 '+power(s,unit,j)+'</small>'+
-  btn('march '+unit+' '+j,power(s,unit,j)>=def?'출정 · 돌파 가능':'출정 · 패배 예상',!!m||s.stock[3]<food||s.units[unit].men<20)+
-  '<small>최소 20명 · 승리 시 6명, 패배 시 14명 손실</small>'
+  '<small>'+towns[via.to][0]+' → '+via.type+' · '+minutes+'분 · 식량 '+food+'<br>'+troops[best].slice(2)+' 우세 +15 · 현재 전력 '+attack+' / 필요 '+required+'<br>농민병 '+levy+'명 동행 · 수송 '+trains+'개 조 '+porters+'명 전투 제외<br>'+(aid?towns[aid.from][0]+' 구원군 '+aid.minutes+'분 후 · '+(aid.minutes<=minutes?'방어 +25':'점령 시 회군'):'구원군 없음')+'</small>'+
+  btn('march '+unit+' '+j,attack>=required?'선전포고 · 출정':'출정 · 패배 예상',!!m||s.stock[3]<food||s.units[unit].men<20)+
+  '<small>상비군 최소 20명 · 승패별 손실 6 / 14명, 농민병 8 / 23% (마을별 올림)</small>'
  }else if(!s.held[j]){
   const path=itinerary(s,j)
   html+='<p>길목 '+(path.length-2)+'곳을 먼저 확보하세요.</p><small>'+path.map(k=>towns[k][0]).join(' → ')+'</small>'+btn('siteMap '+path[1],'첫 목표 · '+towns[path[1]][0])
