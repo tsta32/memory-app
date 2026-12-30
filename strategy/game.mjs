@@ -522,14 +522,15 @@ async function restoreFile(file){
    await save((_,now)=>advance(data,now,counts()),()=>{page=0;listing=false;cityOpen=false;zoom=false;city=capital(data.player)})
  }catch(e){message('복원 실패 · '+e.message)}
 }
-document.getElementById('openStrategy').onclick=async()=>{
+const archive=document.getElementById('archiveStrategy')
+;(archive||document.getElementById('openStrategy')).onclick=async()=>{
  if(window.memoryStudySession?.isActive())return
  modal.showModal();main.innerHTML='<button id="close">학습으로</button><p id="note">전황 확인 중…</p>'
  root.querySelector('#close').onclick=()=>modal.close()
  await save(null,()=>{page=0;listing=false;cityOpen=false;zoom=false;city=capital(g?.player||0)})
 }
 document.addEventListener('visibilitychange',()=>{if(modal.open&&!document.hidden)save()})
-document.getElementById('openStrategy').hidden=false
+if(!archive)document.getElementById('openStrategy').hidden=false
 function budget(){
  const q=forecast(g,g.player)
  return '<article><h2>내일 국고 예상</h2><div class="line"><b>세입 +'+num(q.income)+'</b><strong>순수지 '+(q.net>=0?'+':'')+num(q.net)+'</strong></div><p>행정 '+num(q.admin)+' · 군비 '+num(q.military)+' · 산업 '+num(q.industry)+' · 도시 개발 '+num(q.cost)+'</p><small>국고 잔액 '+num(Math.min(999999,Math.max(0,country().cash+q.net)))+' · 집중 투자 '+q.owned.filter(x=>x.focus===2).length+'곳</small></article>'

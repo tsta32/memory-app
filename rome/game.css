@@ -1,0 +1,50 @@
+*{box-sizing:border-box}
+dialog{margin:auto;border:0;background:#14120f;color:#f1e4c9;padding:0;width:min(100%,530px);max-width:none;height:100dvh;max-height:none;color-scheme:dark;font:15px/1.45 system-ui;word-break:keep-all}
+dialog::backdrop{background:#100f0d}
+main{display:flex;flex-direction:column;height:100%;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);background:linear-gradient(135deg,#26221b,#100f0c)}
+nav,header,.title{display:flex;align-items:center;gap:4px}
+header,nav.tabs,.panel{background:linear-gradient(#302720,#161410 55%,#211b15);border-block:3px ridge #7c6648;padding:5px;flex:none}
+header{text-align:center;color:#cdbb96;font-size:11px}
+header div,nav button{flex:1}
+header b{display:block;font:600 14px Georgia,serif;color:#faebca}
+button{background:linear-gradient(#382e24,#211c17);color:#f6e7c9;min-height:44px;padding:6px;border:1px solid #806643;box-shadow:inset 0 0 0 2px #16120e,inset 0 0 12px #100a06;border-radius:2px;font:bold 14px/1.28 Georgia,serif;touch-action:manipulation;text-shadow:0 1px 2px black}
+button:disabled{color:#afa591;background:#201e19}
+button.on,button:active{background:linear-gradient(#802f1f,#391510);border-color:#cd9c62}
+nav button{align-self:stretch}
+.tabs button{font-size:17px}
+.ground{position:relative;flex:1;min-height:210px;background:#39311f;overflow:hidden;container-type:size;border-inline:3px ridge #67573e}
+.scene{position:absolute;inset:0;margin:auto;width:100%;height:100%;background:url(field.webp) 1.53% 24.2% / 209% 152.93%;box-shadow:inset 0 0 22px #130e08}
+.building,.line{position:absolute;background:none!important;box-shadow:none;border:none;padding:0;color:#ffedc8}
+.building{width:40%;height:23%;display:grid;place-items:center;align-content:end;min-height:0}
+.building b{background:#150f09da;font-size:13px;box-shadow:0 0 5px #100a06;padding:2px 6px;border-bottom:1px solid #856739}
+.building.chosen b{color:#ffe18b;border-color:#ffe18b}
+.p0{left:30%;top:8%}.p1{left:4%;top:34%}.p2{right:4%;top:34%}.p3{left:4%;top:72%}.p4{right:4%;top:72%}
+.structure{display:block;position:absolute;bottom:17%;width:100%;height:86%;background-image:url(field.webp);background-repeat:no-repeat;filter:drop-shadow(1px 3px 2px #151109a8)}
+.structure.b0{display:none}
+.structure.b1{background-size:522.5% 746.4%;background-position:64.1% 38%;clip-path:polygon(1% 34%,7% 4%,88% 3%,98% 32%,96% 98%,1% 98%)}
+.structure.b2{background-size:522.5% 627%;background-position:96% 36.2%;clip-path:polygon(3% 43%,50% 25%,61% 0,81% 0,76% 32%,98% 50%,99% 98%,2% 98%)}
+.icon,.structure.b3,.structure.b4{background-image:url(field.webp);background-size:1254% 1500%;background-repeat:no-repeat}
+.icon{display:block;width:clamp(45px,15vw,76px);aspect-ratio:1.2;margin:0 auto 4px}
+.b1{background-position:4.15% 93%}.b2{background-position:17.3% 93%}.b3{background-position:30.4% 93%}.b4{background-position:43.6% 93%}
+.structure.b3,.structure.b4{clip-path:polygon(0 38%,24% 8%,67% 2%,100% 32%,99% 97%,0 97%)}
+.tier2{filter:brightness(1.12) drop-shadow(0 0 3px #b78039)}.tier3{filter:brightness(1.15) drop-shadow(0 0 6px #f7b053)}
+.line{top:57%;height:14%;min-height:0;width:32%;display:grid;place-items:center}
+.row0{left:1%}.row1{left:34%}.row2{left:67%}
+.line span{display:flex;align-items:center;justify-content:center;width:100%}
+.soldier{display:inline-block;background:url(troops.webp) 0 0 / 200% 200%;width:52px;aspect-ratio:1;flex:none;filter:drop-shadow(1px 2px 1px #130f0c)}
+.line .soldier{width:min(39%,12cqh);margin-inline:-12%}
+.s1{background-position:100% 0}.s2{background-position:0 100%}.s3{background-position:100% 100%}
+.page .soldier{display:block;margin:auto}
+.title{font:bold 16px serif;justify-content:center;min-height:30px;padding-bottom:5px}
+.title button{min-height:36px;margin-left:auto}
+.panel{max-height:34%;overflow:auto}
+small{display:block;color:#d6c19a;font:13px/1.45 system-ui;margin:5px}
+.page{flex:1;overflow:auto;padding:14px;min-height:0}
+h2,h3{font-family:Georgia,serif;color:#e8c892;margin:10px 0}
+article{margin:12px 0;border:1px solid #584a34;padding:12px;background:#14130fcc}
+article button,.page>button{width:100%;margin-top:6px}
+p{color:#d2c7b1;margin:9px 0}
+#history p{padding:6px 0;border-bottom:1px solid #453d30}
+@media(max-height:600px){.icon{display:none}.ground{min-height:195px}dialog{overflow:auto}main{min-height:465px}}
+.p0 b{position:absolute;top:81%;min-width:70px}
+.line:hover .soldier,.line:focus-visible .soldier{filter:brightness(1.25) drop-shadow(0 0 2px #f7de81)}
