@@ -617,3 +617,48 @@ test('Ardea peer rivals contest an exposed border during a long siege; nearby re
  for(const v of [s,x]){rome.settle(v,end,new Map());rome.validate(v,end)}
  assert.equal(s.held[j],0);assert.equal(x.held[j],1)
 })
+
+import {siege as replay} from '../rome/siege.mjs'
+test('Ardea v5 clock replays a contested siege through reload and midnight without changing the save',async()=>{
+ const now=t+14*hour,s=rome.found(day(now))
+ s.held[1]=1
+ rome.act(s,now,['march',0,3])
+ const m=s.mission,raw=await rome.pack(s),begin=m.end-m.plan.siege*60000
+ assert.equal(JSON.parse(raw).format,'ardea-v5')
+ assert.equal(replay(s,m,now).stage,'접근')
+ assert.equal(replay(s,m,begin).stage,'사격')
+ assert.equal(replay(s,m,begin).aid,null)
+ const mid=replay(s,m,begin+Math.floor(m.plan.siege*.61*60000))
+ assert.equal(mid.stage,'우회')
+ assert.ok(mid.rows[2].spirit<100&&mid.rows[2].attack>0)
+ assert.equal(await rome.pack(s),raw)
+ const x=await rome.unpack(raw,now)
+ for(let at=now;at<m.end;at+=300000)rome.settle(x,at,new Map())
+ const y=await rome.unpack(await rome.pack(x),m.end)
+ for(const state of [s,x,y])rome.settle(state,m.end+hour,new Map())
+ assert.deepEqual(s,x);assert.deepEqual(s,y)
+ assert.equal(s.history.filter(h=>h.msg.includes('최종 전력')).length,1)
+})
+test('Ardea v5 intervention depends on the siege clock and support on the approach',()=>{
+ const s=rome.found(d)
+ s.held[1]=s.held[60]=1
+ s.units[0].men=s.units[0].ranks[0].men=s.units[0].ranks[0].goal=120
+ rome.act(s,t+55*60000,['march',0,3])
+ const m=s.mission,r=replay(s,m,m.end)
+ assert.ok(r.aid&&r.arrived&&r.aid.at>m.start)
+ const u=s.units[1]
+ u.at=r.aid.from;u.men=u.ranks[1].men=u.ranks[1].goal=100
+ const screened=replay(s,m,m.end)
+ assert.ok(screened.defense<r.defense)
+})
+test('Ardea annual balance: no early unification, active borders and identical offline outcomes',()=>{
+ const s=rome.found(d),other=structuredClone(s),initial=standings(s).ranked.length
+ for(let n=1;n<=365;n++){
+  rome.settle(other,t+n*D,new Map())
+  if(n===90)assert.ok(standings(other).ranked.length>=initial*.9)
+ }
+ rome.settle(s,t+365*D,new Map())
+ assert.deepEqual(rome.validate(s,t+365*D),other)
+ assert.ok(s.history.some(h=>h.msg.includes('에서')&&h.msg.includes('점령')))
+ assert.ok(standings(s).ranked[0].count<s.held.length/4)
+})

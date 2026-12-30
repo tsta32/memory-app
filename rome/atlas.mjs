@@ -1,3 +1,4 @@
+import {siege} from './siege.mjs'
 import {standings,location,player,title as factionName,route,locked} from './frontier.mjs'
 import {terrain} from './combat.mjs'
 import {pool} from './estate.mjs'
@@ -12,6 +13,14 @@ function council(s,btn){
  h+='<p>거점당 40점 + 방어력 · 인접 세력 중 국력이 절반~두 배인 가장 가까운 상대를 라이벌로 지정합니다.</p><small>주변 세력은 국경과 위협도에 따라 개입합니다. 라이벌은 더 자주, 더 강하게 견제합니다.</small>'
  const row=a=>'<article><b>'+(ranked.indexOf(a)+1)+'위　'+factionName(a.id)+'</b> · '+a.count+'곳 / '+a.score+'점<small>라이벌　'+(a.rival?factionName(a.rival):'없음')+'</small></article>'
  return h+'<h3>우리 국경</h3>'+row(us)+ranked.filter(a=>us.near.has(a.id)).map(row).join('')+'<h3>상위 20세력</h3>'+ranked.slice(0,20).map(row).join('')
+}
+function battlePanel(s,m){
+ const r=siege(s,m,Date.now())
+ const last=r.rows.at(-1)
+ const aid=r.aid?factions[r.aid.id]+(r.arrived?' 참전 · 방어 +'+r.aid.force:' 이동 중 · '+Math.max(0,Math.ceil((r.aid.at-Date.now())/60000))+'분 후 도착'):r.done>=3?'외부 개입 없음':'참전 미확정'
+ return '<div class="battle"><b>'+r.stage+' · 공성 '+r.percent+'%</b><progress max="100" value="'+r.percent+'"></progress>'+
+ '<small>'+aid+' · 농민병 '+m.plan.levy+'명<br>누적 공격 '+r.attack+' / 방어 '+r.defense+' · 사기 '+(last?.spirit??100)+' 대 '+(last?.enemy??100)+'</small>'+
+ r.rows.map(x=>'<span>'+x.name+' '+(x.impact?'+'+x.impact:'완료')+'</span>').join('')+'</div>'
 }
 function markers(s,j,world=false){
  return s.units.flatMap((u,i)=>u.men&&(world?district(Math.max(0,location(s,i)))===j:Math.max(0,location(s,i))===j)?[i+1]:[]).join('·')
@@ -119,7 +128,8 @@ export function atlas(s,unit,j,mode,btn){
  let html='<nav>'+['권역','유럽 지도','진격로','총독'].map((v,i)=>btn('mapMode '+i,v,false,mode===i?'on':'')).join('')+'</nav><nav>'+btn('mapMode 4',s.war.raid?'⚠ 침공 · 순위':'세력 순위',false,mode===4?'on':'')+btn('mapMode 5','농민 동원',false,mode===5?'on':'')+'</nav>'+(mode<4?select:'')+
  (m?'<h3>'+troops[m.i]+' → '+towns[m.j][0]+' · '+Math.max(0,Math.ceil((m.end-Date.now())/60000))+'분 남음</h3>':'')
  if(m?.plan?.strike)html+='<aside>'+factions[m.plan.strike.id]+' 역습 · '+towns[m.plan.strike.j][0]+' 방어 필요 '+m.plan.strike.force+btn('siteMap '+m.plan.strike.j,'방어 거점 보기')+'</aside>'
- if(m?.plan)html+='<small>농민병 '+m.plan.levy+'명 포함 · 수송 '+m.plan.trains+'개 조 '+m.plan.porters+'명 · 식량 '+m.plan.food+(m.plan.aid?'<br>'+towns[m.plan.aid.from][0]+' 참전 · '+(Date.now()>=m.reliefAt?'합류':Math.ceil((m.reliefAt-Date.now())/60000)+'분 후 도착'):'')+'</small>'
+ if(m?.plan?.fight)html+=battlePanel(s,m)
+ else if(m?.plan)html+='<small>농민병 '+m.plan.levy+'명 포함 · 수송 '+m.plan.trains+'개 조 '+m.plan.porters+'명 · 식량 '+m.plan.food+(m.plan.aid?'<br>'+towns[m.plan.aid.from][0]+' 참전 · '+(Date.now()>=m.reliefAt?'합류':Math.ceil((m.reliefAt-Date.now())/60000)+'분 후 도착'):'')+'</small>'
  if(mode===4)return html+council(s,btn)
  if(mode===5)return html+muster(s,btn)
  if(mode===3)return html+government(s,r,btn)+'<h3>관할 속주</h3>'+provinces.map((v,k)=>count(s,k)?btn('govern '+k,v+' · '+count(s,k)+'곳 · '+(leader(s,4+k)?person(leader(s,4+k)):'미임명')):'').join('')
@@ -129,14 +139,15 @@ export function atlas(s,unit,j,mode,btn){
  html+=detail(s,j)+'<article><b>'+name+' · '+(s.held[j]?'점령':('방어 '+def))+'</b><small>'+faction(s,j)+' · '+bonus+'</small>'
  if(!j)html+=btn('tab 0','아르데아 영지 열기 ›')
  html+=positions(s,btn)+campsite(s,unit,j,btn)
- if(!s.held[j]&&via){
+ if(m?.j===j)html+='<small>교전 중 · 주변 세력과 수비 상황에 따라 종료 시 결과가 달라집니다.</small>'
+ else if(!s.held[j]&&via){
   const {duration:minutes,food,attack,porters,trains,levy,aid,limit,fight,siege,strike}=plan(s,unit,j,power(s,unit,j))
   const required=def+(aid&&aid.minutes<=minutes?aid.force:0)
   const at=s.units[unit].at,wrong=at>=0&&at!==j&&at!==via.to
   html+=(wrong?'<aside>먼저 목표 외곽으로 이동하거나 본영에 복귀하세요.</aside>':'')+
   (strike?'<aside>'+factions[strike.id]+' 역습 예상 · '+towns[strike.j][0]+' / 적 '+strike.force+' · 야영군으로 방어 가능</aside>':'')+
-  '<small>'+towns[via.to][0]+' → '+via.type+' · '+minutes+'분 (공성 '+siege+'분 포함) · 식량 '+food+'<br>'+terrain[fight.land]+' · 보급 적정 '+limit+'명<br>적 중보 / 창 / 궁 / 기병 비율 '+fight.enemy.join('/')+'<br>현재 전력 '+attack+' / 필요 '+required+'<br>농민병 '+levy+'명 동행 · 수송 '+trains+'개 조 '+porters+'명 전투 제외<br>'+(aid?factions[aid.id]+(aid.rival?' 라이벌':'')+' 개입 · '+aid.minutes+'분 후 방어 +'+aid.force:'주변 세력 개입 없음')+'</small>'+
-  btn('march '+unit+' '+j,attack>=required?'선전포고 · 출정':'출정 · 패배 예상',!!m||wrong||locked(s,unit)||s.stock[3]<food||s.units[unit].men<20)+
+  '<small>'+towns[via.to][0]+' → '+via.type+' · '+minutes+'분 (공성 '+siege+'분 포함) · 식량 '+food+'<br>'+terrain[fight.land]+' · 보급 적정 '+limit+'명<br>적 중보 / 창 / 궁 / 기병 비율 '+fight.enemy.join('/')+'<br>예상 전력 '+attack+' / 필요 '+required+'<br>농민병 '+levy+'명 동행 · 수송 '+trains+'개 조 '+porters+'명 전투 제외<br>'+(aid?factions[aid.id]+(aid.rival?' 라이벌':'')+' 개입 가능 · 방어 +'+aid.force:'주변 세력 개입 가능')+'</small>'+
+  btn('march '+unit+' '+j,attack>=required?'우세 예상 · 출정':'출정 · 패배 예상',!!m||wrong||locked(s,unit)||s.stock[3]<food||s.units[unit].men<20)+
   '<small>상비군 최소 20명 · 적정 규모 초과 시 전력 감소 · 병종·치료소에 따라 손실 변동</small>'
  }else if(!s.held[j]){
   const path=itinerary(s,j)

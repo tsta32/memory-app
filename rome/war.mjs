@@ -93,10 +93,10 @@ export function plan(s,i,j,power,config={stable:s.level[4],hospital:s.level[9],s
  const food=Math.ceil(base*Math.max(40,total)/40)
  return {power,trains:Math.ceil(porters/10),via:via.to,loads,levy,porters,food,attack,duration,aid}
 }
-export function resolve(s,m,log){
- const p=m.plan,w=s.war,aid=p.aid
- const arrived=aid&&m.reliefAt<=m.end&&!s.held[aid.from]&&w.villages[aid.from].owner===(aid.id??w.villages[m.j].owner)
- const won=p.attack>=towns[m.j][2]+(arrived?(aid.force??25):0)
+export function resolve(s,m,log,result){
+ const p=m.plan,w=s.war,aid=result?result.aid:p.aid
+ const arrived=result?result.arrived:aid&&m.reliefAt<=m.end&&!s.held[aid.from]&&w.villages[aid.from].owner===(aid.id??w.villages[m.j].owner)
+ const won=result?result.won:p.attack>=towns[m.j][2]+(arrived?(aid.force??25):0)
  if(p.strike){
   const {j,id,force,from}=p.strike
   const defense=40+15*s.level[10]+w.villages[j].levy+cover(s,j)
@@ -110,9 +110,9 @@ export function resolve(s,m,log){
   v.levy-=lost;v.farmers-=lost;v.dead+=lost;deaths+=lost
  }
  log(s,towns[m.j][0]+' · 수송 '+p.porters+'명 · 농민병 전사 '+deaths+'명'+(aid?arrived?' · '+(aid.id?factions[aid.id]+' 개입':'구원군 합류'):won?' · 점령 후 구원군 회군':' · 구원군 미도착':''))
- if(p.fight){
-  const [v,c,b,f]=p.fight.phases
-  log(s,'접근 '+['평야','산악','숲','성곽'][p.fight.land]+' · 사격 '+v+' · 돌격 '+c+' · 백병 '+b+' · 우회 '+f+' · '+(won?'적 패주 · 추격 '+p.fight.pursuit:'아군 후퇴')+' · 최종 전력 '+p.attack,m.i)
+ if(result){
+  const [v,c,b,f,last]=result.rows
+  log(s,'사격 '+v.impact+' · 돌격 '+c.impact+' · 백병 '+b.impact+' · 우회 '+f.impact+' · 사기 '+last.spirit+' 대 '+last.enemy+' · '+(won?'추격 '+result.pursuit:'후퇴')+' · 최종 전력 '+result.attack+' / 방어 '+result.defense,m.i)
  }
  return won
 }
