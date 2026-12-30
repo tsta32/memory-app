@@ -34,7 +34,10 @@ function transact(command,restore){
      if((command||restore)&&rev!==(old?.rev||0))throw Error('다른 창에서 변경했습니다. 다시 열어주세요.')
      const s=restore||old?.state||found(day(now))
      validate(s,now)
+     // Opening a second tab must not invalidate a reader unless time or rewards advanced.
+     const before=old&&!command&&!restore?JSON.stringify(s):null
      settle(s,now,counts)
+     if(before!==null&&before===JSON.stringify(s)){next=old;return}
      if(command)act(s,now,command)
      next={state:validate(s,now),rev:(old?.rev||0)+1}
      store.put(next,'v1')
