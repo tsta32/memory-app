@@ -323,12 +323,19 @@ test('v169 conversion does not alter grades or accept partial district fields',a
 })
 
 import * as rome from '../rome/realm.mjs'
+function oldRealm(){
+ const s=rome.found(d)
+ delete s.copies;delete s.used;delete s.crisis
+ s.level.length=5
+ for(const u of s.units){delete u.ranks;delete u.levyLimit;delete u.at;delete u.move;u.training=u.gear=0}
+ return s
+}
 test('Roman campaign uses daily totals once, persists return and rejects altered backups',async()=>{
  const s=rome.found(d),counts=new Map([[d,200]])
  rome.settle(s,t,counts);rome.settle(s,t,counts)
  assert.equal(s.stock[4],100)
  assert.throws(()=>rome.act(s,t,['gear',0]))
- rome.act(s,t,['build',2])
+ rome.act(s,t,['build',0]);rome.act(s,t,['build',2])
  rome.act(s,t,['gear',0])
  assert.equal(s.stock[4],90)
  rome.act(s,t,['march',0,1])
@@ -339,7 +346,7 @@ test('Roman campaign uses daily totals once, persists return and rejects altered
  rome.settle(s,t+D,counts)
  assert.equal(s.held[1],1)
  assert.equal(s.units[0].wins,1)
- assert.equal(s.stock[3],260+30+90)
+ assert.equal(s.stock[3],260+30+90-s.units[0].men)
  assert.equal(s.stock[4],90)
  assert.equal(s.mission,null)
 })
@@ -347,7 +354,7 @@ test('Roman campaign uses daily totals once, persists return and rejects altered
 import {leader as officer,ranks,pupils,dominance,revenue,age} from '../rome/gens.mjs'
 import {createHash} from 'node:crypto'
 test('Ardea legacy backup retains campaign and initializes personnel once, rejects broken kinship',async()=>{
- const s=rome.found(d)
+ const s=oldRealm()
  s.units[0].wins=2;s.stock[4]=88
  delete s.gens;delete s.war;delete s.policy;s.held=s.held.slice(0,6)
  for(const h of s.history)delete h.who
@@ -386,7 +393,7 @@ test('Ardea patronage, graduate history, personal education cap and founding a n
 })
 test('Ardea concentration follows active posts and influence changes with service and succession',()=>{
  const s=rome.found(d)
- rome.act(s,t,['build',1]);rome.act(s,t,['raise',1])
+ rome.act(s,t,['build',1]);rome.act(s,t,['raise',1,2])
  const first=ranks(s).find(r=>r.k===0).score
  rome.act(s,t,['appoint',6,1])
  assert.equal(dominance(s).k,0)
@@ -427,11 +434,11 @@ test('imperial atlas has 1080 distinct reachable sites, reciprocal corridors and
  const fleet=rome.found(d)
  fleet.held[a]=1
  rome.act(fleet,t,['march',0,b])
- assert.equal(fleet.mission.end,t+35*60000)
+ assert.equal(fleet.mission.end,t+(35+fleet.mission.plan.siege)*60000)
  assert.equal(fleet.stock[3],140)
 })
 test('v2 backup carries ongoing expedition into a sixth victory, governor succession and working policies',async()=>{
- const s=rome.found(d)
+ const s=oldRealm()
  s.gens.jobs.length=4;delete s.war;delete s.policy
  s.held=[1,1,1,1,1,0]
  s.units[0].wins=4;officer(s,0).wins=4
@@ -440,9 +447,9 @@ test('v2 backup carries ongoing expedition into a sixth victory, governor succes
  const v=await rome.unpack(JSON.stringify({format:'ardea-v2',state:s,checksum}),t)
  assert.deepEqual(v.mission,s.mission)
  rome.settle(v,t+900000,new Map())
- v.units[0].men=100;v.level[1]=3;v.level[2]=3;v.units[0].gear=3;v.units[0].training=3
+ v.units[0].men=v.units[0].ranks[0].men=100;v.level[0]=2;v.level[1]=v.level[2]=3;v.copies[1]=v.copies[2]=1;v.units[0].ranks[0].gear=v.units[0].ranks[0].training=3
  rome.act(v,t+900000,['march',0,6])
- rome.settle(v,t+3600000,new Map())
+ rome.settle(v,v.mission.end,new Map())
  assert.equal(officer(v,0).wins,6)
  assert.equal(v.units[0].wins,6)
  assert.equal(v.held[6],1)
@@ -467,7 +474,7 @@ test('v2 backup carries ongoing expedition into a sixth victory, governor succes
 
 import {farm,budget} from '../rome/war.mjs'
 test('Ardea v3 verifies first and keeps legacy result, new supply and relief plans are durable',async()=>{
- const old=rome.found(d)
+ const old=oldRealm()
  delete old.war
  old.mission={i:0,j:1,end:t+900000,win:true}
  const checksum=createHash('sha256').update(JSON.stringify(old)).digest('hex')
@@ -477,12 +484,13 @@ test('Ardea v3 verifies first and keeps legacy result, new supply and relief pla
  assert.equal(v.units[0].wins,1)
  for(const fast of [false,true]){
   const s=rome.found(d)
-  s.held[1]=1;s.units[0].men=100;s.level[2]=3;s.units[0].gear=fast?3:1
+  s.held[1]=1;s.units[0].men=s.units[0].ranks[0].men=s.units[0].ranks[0].goal=100;s.level[0]=2;s.level[2]=3;s.copies[2]=1;s.units[0].ranks[0].gear=fast?3:0
   rome.act(s,t,['march',0,3])
   const m=s.mission
   assert.equal(m.plan.porters,10)
   assert.equal(m.plan.food,50)
-  assert.equal(m.end<m.reliefAt,fast)
+  assert.ok(m.reliefAt<m.end&&m.plan.aid.id!==s.war.villages[3].owner)
+  assert.ok(m.plan.siege>=45)
   assert.equal('win' in m,false)
   for(const change of [x=>x.mission.reliefAt++,x=>x.mission.plan.food++,x=>x.war.villages[5].levy=1,x=>x.war.villages.pop()]){
    const bad=structuredClone(s);change(bad)
@@ -493,7 +501,7 @@ test('Ardea v3 verifies first and keeps legacy result, new supply and relief pla
   rome.settle(x,t+D,new Map())
   assert.equal(!!x.held[3],fast)
   assert.equal(x.units[0].wins,+fast)
-  assert.ok(x.history.some(h=>h.msg.includes(fast?'회군':'합류')))
+  assert.ok(x.history.some(h=>h.msg.includes('백병')))
  }
 })
 test('Farm losses survive discharge, high taxes trigger unrest and depleted reserves release levies',()=>{
@@ -503,11 +511,11 @@ test('Farm losses survive discharge, high taxes trigger unrest and depleted rese
  assert.ok(farm(s,0).revenue<a.revenue&&rome.income(s)[3]<0)
  rome.act(s,t,['march',0,1])
  assert.throws(()=>rome.act(s,t,['levy',0,0]))
- rome.settle(s,t+hour,new Map())
- rome.act(s,t+hour,['levy',0,0])
+ rome.settle(s,t+2*hour,new Map())
+ rome.act(s,t+2*hour,['levy',0,0])
  assert.equal(farm(s,0).farmers,96)
  assert.equal(s.war.villages[0].dead,4)
- rome.act(s,t+hour,['tax',2])
+ rome.act(s,t+2*hour,['tax',2])
  rome.settle(s,t+26*D,new Map())
  assert.ok(s.history.some(h=>h.msg.includes('봉기')))
  const x=rome.found(d)
@@ -519,19 +527,15 @@ test('Farm losses survive discharge, high taxes trigger unrest and depleted rese
  assert.equal(budget(x).levy,0)
  assert.ok(x.stock.every(v=>v>=0))
 })
-test('Allies, founding and automatic border defense remain consistent in daily and offline settlement',()=>{
+test('Sovereign powers and automatic border defense remain consistent in daily and offline settlement',()=>{
  const s=rome.found(d)
  s.held[1]=1
- rome.act(s,t,['join',1])
- assert.throws(()=>rome.act(s,t,['march',0,3]))
- rome.act(s,t,['join',0])
- assert.throws(()=>rome.act(s,t,['join',-1]))
+ assert.throws(()=>rome.act(s,t,['join',1]))
  s.held.fill(1,0,5)
- rome.act(s,t,['join',-1])
  const other=structuredClone(s)
  rome.settle(s,t+7*D,new Map())
  assert.equal(s.war.raid.due,d+10)
- assert.ok(s.war.villages.some((v,j)=>v.owner!==other.war.villages[j].owner))
+ assert.deepEqual(s.war.villages.map(v=>v.owner),other.war.villages.map(v=>v.owner))
  const guarded=structuredClone(s)
  rome.act(guarded,t+7*D,['guard',guarded.war.raid.j])
  rome.settle(guarded,t+10*D,new Map())
@@ -540,4 +544,76 @@ test('Allies, founding and automatic border defense remain consistent in daily a
  rome.settle(s,t+50*D,new Map())
  assert.deepEqual(rome.validate(s,t+50*D),other)
  assert.ok(s.held[0]&&s.held.filter(Boolean).length>=3)
+})
+
+import {standings,player,cover,route} from '../rome/frontier.mjs'
+import {plan as sortie} from '../rome/war.mjs'
+import {ready,pool} from '../rome/estate.mjs'
+test('Ardea v4 preserves a marching party, production, officers and stock; v5 rejects damaged ledgers',async()=>{
+ const s=oldRealm()
+ s.level=[1,2,1,3,2]
+ s.stock[3]=9000
+ s.units[1].men=20;s.units[1].training=2
+ for(const v of s.war.villages)if(v.owner)v.owner=1
+ const plan=sortie(s,0,1,90,null)
+ s.mission={i:0,j:1,start:t,end:t+plan.duration*60000,plan,reliefAt:null}
+ const checksum=createHash('sha256').update(JSON.stringify(s)).digest('hex')
+ const x=await rome.unpack(JSON.stringify({format:'ardea-v4',state:s,checksum}),t)
+ assert.deepEqual(x.mission,s.mission)
+ assert.equal(x.level[5],3);assert.equal(x.units[1].ranks[2].training,2)
+ assert.equal(x.stock[3],9000);assert.deepEqual(x.gens.jobs,s.gens.jobs)
+ for(const change of [v=>v.units[0].men++,v=>v.copies[0]++,v=>v.units[0].at=1080,v=>v.used=1000,v=>v.units[0].ranks.pop()]){
+  const bad=structuredClone(x);change(bad)
+  await assert.rejects(rome.unpack(await rome.pack(bad),t))
+ }
+ rome.settle(x,t+D,new Map());assert.equal(x.held[1],1);assert.equal(x.stock[3],9000)
+})
+test('Ardea barracks share daily training slots, not army size, and cannot duplicate manpower',async()=>{
+ const s=rome.found(d)
+ assert.throws(()=>rome.act(s,t,['build',4]))
+ rome.act(s,t,['build',1]);rome.act(s,t,['extra',1])
+ assert.equal(ready(s),2);assert.equal(pool(s),60)
+ rome.act(s,t,['raise',0,1]);rome.act(s,t,['raise',0,2])
+ assert.equal(ready(s),0);assert.equal(pool(s),20)
+ assert.throws(()=>rome.act(s,t,['levy',0,3]))
+ assert.throws(()=>rome.act(s,t,['train',0,1]))
+ assert.throws(()=>rome.act(s,t,['formation',0,[0,0,0,0]]))
+ assert.deepEqual(await rome.unpack(await rome.pack(s),t),s)
+ s.stock[3]=0
+ rome.settle(s,t+2*D,new Map())
+ assert.ok(s.units[0].men<80&&s.crisis===2)
+ assert.equal(ready(s),2)
+})
+test('Ardea camp outside an unoccupied target shortens siege approach without occupation',async()=>{
+ const s=rome.found(d)
+ const before=sortie(s,0,1,80)
+ assert.ok(before.travel>0)
+ assert.equal(route(s,0,1079),null)
+ rome.act(s,t,['camp',0,1])
+ assert.equal(cover(s,0),0)
+ assert.throws(()=>rome.act(s,t,['march',0,1]))
+ const x=await rome.unpack(await rome.pack(s),t)
+ const end=x.units[0].move.end
+ rome.settle(x,end,new Map())
+ assert.equal(x.held[1],0);assert.equal(x.units[0].at,1);assert.equal(cover(x,1),40)
+ rome.act(x,end,['march',0,1])
+ assert.equal(x.mission.plan.travel,0);assert.equal(x.mission.plan.siege,before.siege)
+ assert.deepEqual(await rome.unpack(await rome.pack(x),end),x)
+})
+test('Ardea peer rivals contest an exposed border during a long siege; nearby reserve averts loss',async()=>{
+ const s=rome.found(d)
+ s.held.fill(1,0,5)
+ const board=standings(s)
+ assert.ok(board.ranked.length>=20&&board.stats[player].rival)
+ for(let k=0;k<100&&!sortie(s,0,5,90).strike;k++)s.date++
+ const now=t+(s.date-d)*D
+ rome.act(s,now,['march',0,5])
+ const p=s.mission.plan
+ assert.ok(p.siege>=180&&p.strike)
+ const x=await rome.unpack(await rome.pack(s),now)
+ const j=p.strike.j
+ x.units[1].at=j;x.units[1].men=x.units[1].ranks[1].goal=x.units[1].ranks[1].men=180
+ const end=s.mission.end
+ for(const v of [s,x]){rome.settle(v,end,new Map());rome.validate(v,end)}
+ assert.equal(s.held[j],0);assert.equal(x.held[j],1)
 })

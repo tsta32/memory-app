@@ -1,6 +1,6 @@
 import {provinces,count,towns} from './world.mjs'
 // Stable roster indexes, including the dead. Only numeric references enter the UI.
-export const posts=['중보병대장','궁병대장','창병대장','아르데아 행정관',...provinces.map(x=>x+' 총독')]
+export const posts=['제1군단장','제2군단장','제3군단장','아르데아 행정관',...provinces.map(x=>x+' 총독')]
 export const skills=['공성','사격','수비','병참','재무','외교']
 export const traits=['신중함','야심가','강직함','성급함','온화함']
 export const programs=[['장학금',10],['사관학교',25],['노장 초빙',30],['해외 유학',40],['부상 치료',15],['유자녀 후원',10],['평민 인재 발굴',20]]
@@ -86,12 +86,12 @@ export function commandBonus(s,i){
  const p=leader(s,i),a=leader(s,3)
  const tie=a&&p.links.find(x=>x[0]===a.id)?.[1]||0
  const team=s.gens.jobs.some(id=>id>=0&&id!==p.id&&occupied(s,id)&&p.house>=0&&s.gens.people[id].house===p.house)?2:0
- return Math.max(0,Math.floor(p.ability/15)+(p.skill===i?2:0)+team+Math.trunc(tie/(p.trait===2?60:30))-(p.wound>s.date?4:0)-(p.loyal<40?2:0))
+ return Math.max(0,Math.floor(p.ability/15)+team+Math.trunc(tie/(p.trait===2?60:30))-(p.wound>s.date?4:0)-(p.loyal<40?2:0))
 }
 function study(s,p,master,intensity){
  const g=s.gens,team=master&&occupied(s,p.id)&&occupied(s,master.id)
  const compatible=master&&master.trait===p.trait
- const success=roll(g,100)<Math.min(92,20+p.talent*.4+intensity+(team?12:0)+(compatible?8:0))
+ const success=roll(g,100)<Math.min(92,20+2*s.level[11]+p.talent*.4+intensity+(team?12:0)+(compatible?8:0))
  if(!success||p.ability===100)return '뚜렷한 변화 없음'
  p.ability=limit(p.ability+1+roll(g,6))
  let msg='실무 역량 향상'
