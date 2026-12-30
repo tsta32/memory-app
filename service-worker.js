@@ -1,8 +1,9 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v174';
+var CACHE_NAME = 'srs-app-v175';
 
 var ASSETS = [
+  './rome/frontier.mjs', './rome/estate.mjs', './rome/combat.mjs', './rome/estate.webp',
   './rome/war.mjs', './rome/world.mjs', './rome/atlas.mjs',
   './rome/gens.mjs', './rome/registry.mjs',
   './rome/game.mjs', './rome/realm.mjs', './rome/game.css', './rome/field.webp', './rome/troops.webp',
