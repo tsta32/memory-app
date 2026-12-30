@@ -58,3 +58,18 @@ aside,.warning{padding:10px;color:#efbe83;background:#41201a;border-left:3px sol
 .warning{width:100%}
 .chart{display:flex;align-items:end;gap:2px;height:84px}
 .chart b{flex:1;text-align:center;font-size:11px;background:linear-gradient(#856336,#362d20)}
+
+.choose{display:flex;gap:5px;margin:7px 0}
+.choose select,.page input[type=search]{color:#e6d3ab;background:#221e17;border:1px solid #84704a;padding:8px;min-height:44px;min-width:0;font:16px system-ui}
+.choose select{flex:1}
+.page input[type=search],#matches button{width:100%;margin-top:6px}
+.localMap,.sea{display:block;position:relative;isolation:isolate;width:100%;background:#172627;border:1px solid #78633c}
+.localMap{height:clamp(258px,35dvh,340px);background:radial-gradient(ellipse at 30% 35%,#494a34,#262e24 75%,#1e241b);box-shadow:inset 0 1px 24px #10130c}
+.localMap svg{position:absolute;width:100%;height:100%;opacity:.75}
+.localMap button.pin{position:absolute;transform:translate(-50%,-50%);max-width:30%;font:600 12px/1.25 system-ui;padding:4px;background:#29261d;min-height:39px;color:#d4cebc}
+.localMap button.held{background:#354c39;border-color:#87ac7a;color:#ebf9cf}
+.localMap button.near{color:#ffde92;border-color:#d09f54}
+.localMap button.focus{background:#653324;outline:2px solid #eed399;z-index:1}
+.sea text{font:bold 14px serif;fill:#96afa8}
+.page nav button{padding-inline:3px}
+header b{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

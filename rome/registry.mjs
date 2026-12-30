@@ -40,7 +40,7 @@ export function registry(s,view,id,mode,btn){
   const note=s.history.slice().reverse().find(h=>h.who===id)
   if(note)html+='<small>최근 · '+esc(note.msg)+'</small>'
   const jobs=assignable(s,p)
-  if(eligible(s,p))html+='<details><summary>보직 임명 · 가문 창건</summary><small>현직끼리는 교환합니다. 출정 중 교체 불가 · 공석인 행정관은 대기 인물로 채우세요.</small>'+
+  if(eligible(s,p))html+='<details><summary>보직 임명 · 가문 창건</summary><small>현직끼리는 교환합니다. 출정 중 교체 불가 · 총독 영전 시 후임을 확인하세요. 속주 내 거점 3개 확보 시 총독직이 열립니다.</small>'+
    jobs.map(j=>btn('appoint '+id+' '+j,posts[j]+' 임명 · '+(leader(s,j)?person(leader(s,j))+' 이임':'공석'))).join('')+
    (p.house<0?btn('noble '+id,'가문 창건 · 1승 또는 복무 2년',!p.wins&&p.service<2):'')+'</details>'
   html+='<details><summary>스승 지정 · '+(q?name(q.id):'미지정')+'</summary><small>제자 최대 3명. 함께 복무하면 성장에 유리합니다. 매년 특기와 성향도 전수될 수 있습니다.</small>'+
@@ -50,7 +50,7 @@ export function registry(s,view,id,mode,btn){
  }
  const board=ranks(s)
  if(view==='ranking'){
-  const list=board.filter((r,i)=>[true,r.army>0,leader(s,3)?.house===r.k,g.houses[r.k].founder>=0&&g.houses[r.k].ranks.length<10,g.houses[r.k].ranks.some(n=>n<i+1)][mode])
+  const list=board.filter((r,i)=>[true,r.army>0,g.jobs.slice(3).some(id=>roster[id]?.house===r.k),g.houses[r.k].founder>=0&&g.houses[r.k].ranks.length<10,g.houses[r.k].ranks.some(n=>n<i+1)][mode])
   return html+'<h2>유력 가문</h2><nav>'+categories.map((v,j)=>btn('ranking '+j,v,false,mode===j?'on':'')).join('')+
    '<small>종합 순위 · 영향력 / 10,000 · 전년 대비</small>'+(list.map(r=>{
     const i=board.indexOf(r)+1,prev=g.houses[r.k].ranks.at(-1)

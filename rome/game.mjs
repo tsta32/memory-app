@@ -1,3 +1,7 @@
+import {atlas,nearest,results} from './atlas.mjs'
+import {districts,capital,approach,routes} from './world.mjs'
+import {successor} from './gens.mjs'
+let focus=1,mapMode=0
 import {registry} from './registry.mjs'
 import {leader,person,programs,posts,dominance} from './gens.mjs'
 let view='people',target=0,category=0
@@ -36,7 +40,7 @@ function transact(command,restore){
      const now=Date.now(),old=req.result
      if((command||restore)&&rev!==(old?.rev||0))throw Error('다른 창에서 변경했습니다. 다시 열어주세요.')
      const s=restore||old?.state||found(day(now))
-     const legacy=!Object.hasOwn(s,"gens")
+     const legacy=!Object.hasOwn(s,"policy")
      validate(migrate(s),now)
      // Opening a second tab must not invalidate a reader unless time or rewards advanced.
      const before=old&&!legacy&&!command&&!restore?JSON.stringify(s):null
@@ -106,17 +110,7 @@ function army(s){
  (!s.level[2]?btn('site 2','대장간 건설하러 가기'):btn('gear '+unit,u.gear===s.level[2]?'장비 한도 · 대장간 '+s.level[2]+'단계':equipment[unit]+(u.gear?' 강화':' 제작')+' +15 전력 · 철 15 / '+price+' C',away||!u.men||u.gear>=s.level[2]||s.stock[2]<15||s.stock[4]<price))+
  btn('tab 2','원정 준비',!u.men)+btn('profile '+s.gens.jobs[unit],'지휘관 열전 · '+person(leader(s,unit)))+btn('bio '+unit,'부대 · 장교 연대기')+'</article>'
 }
-function expedition(s){
- const m=s.mission
- return '<h2>라티움 원정</h2><nav>'+troops.map((t,i)=>btn('unitPick '+i,t.slice(2),!s.units[i].men,unit===i?'on':'')).join('')+'</nav>'+
- '<p>15분 · 식량 20 · 최소 20명<br>전력이 방어 이상이면 점령합니다. 승리 시 6명, 패배 시 14명 손실.</p>'+
- (m?'<h3>'+troops[m.i]+' → '+towns[m.j][0]+' · '+Math.ceil((m.end-Date.now())/60000)+'분 남음</h3>':'')+
- towns.slice(1).map(([name,bonus,def,best],k)=>{
-  const j=k+1,p=power(s,unit,j)
-  return '<article><b>'+name+(s.held[j]?' · 점령 완료':' · 방어 '+def)+'</b><small>'+bonus+'</small>'+
-  (s.held[j]?'':'<p>'+troops[best].slice(2)+' 우세 +15 · 현재 전력 '+p+'</p>'+btn('march '+unit+' '+j,p>=def?'출정 · 돌파 가능':'출정 · 패배 예상',!!m||s.stock[3]<20||s.units[unit].men<20))+'</article>'
- }).join('')
-}
+function expedition(s){return atlas(s,unit,focus,mapMode,btn)}
 function records(s){
  const logs=s.history.filter(h=>filter===-1||h.i===filter)
  return '<nav>'+btn('people 0','인사국 · 인물 열전')+btn('ranking 0','유력 가문 순위')+'</nav><h2>아르데아 연대기</h2><p>매일 '+fmt(income(s))+'</p><p>창설 지원 10 C · 오늘 학습 '+s.paid+' / 90 C<br>영어·일본어 1문제당 1 C</p><nav>'+
@@ -140,6 +134,14 @@ function render(){
  if(page)page.scrollTop=scroll
 }
 main.onclick=async e=>{
+ const sea=e.target.closest('.sea')
+ if(sea&&!busy){
+  const b=sea.getBoundingClientRect()
+  focus=nearest((e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height)
+  mapMode=0;render()
+  main.querySelector('.page').scrollTop=0
+  return
+ }
  const v=e.target.closest('button')?.dataset.do
  if(!v||busy)return
  const [op,a,b]=v.split(' '),i=Number(a)
@@ -152,23 +154,39 @@ main.onclick=async e=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),60000);return
  }
  if(op==='restore'){main.querySelector('input').click();return}
- if(op==='site'){site=i;tab=0}
+ if(op==='mapMode')mapMode=i
+ else if(op==='siteMap'){focus=i;mapMode=0}
+ else if(op==='govern'){focus=capital(districts.findIndex(d=>d.r===i));mapMode=3}
+ else if(op==='site'){site=i;tab=0}
  else if(['people','ranking','house','profile'].includes(op)){tab=4;view=op;target=i;if(op==='ranking')category=i}
- else if(op==='tab'){if(i===4){view='people';target=0}tab=i;site=-1;filter=-1;if(i===2&&!state.units[unit].men)unit=0}
+ else if(op==='tab'){if(i===4){view='people';target=0}tab=i;site=-1;filter=-1;if(i===2){if(!state.units[unit].men)unit=0;if(state.mission)focus=state.mission.j;mapMode=0}}
  else if(op==='unit'){unit=i;tab=1}
  else if(op==='unitPick')unit=i
  else if(op==='bio'){tab=3;filter=i}
  else{
   if(op==='educate'&&!confirm(programs[+b][0]+' · '+programs[+b][1]+' C를 사용합니다. 진행할까요?'))return
-  if(op==='appoint'&&!confirm(person(state.gens.people[i])+' · '+posts[+b]+' 임명을 확정할까요? 기존 담당자의 충성이 5 내려갑니다.'))return
-  if(op==='march'&&!confirm(towns[+b][0]+' 출정 · 식량 20을 사용합니다. 진행할까요?'))return
+  if(op==='appoint'){
+   const old=leader(state,+b),from=state.gens.jobs.indexOf(i)
+   const note=old?person(old)+' 이임 · 충성 −5':from>=0&&from<3?'후임 '+person(successor(state)):'공석 충원'
+   if(!confirm(person(state.gens.people[i])+' · '+posts[+b]+' 임명을 확정할까요? '+note))return
+  }
+  if(op==='march'&&!confirm(towns[+b][0]+' 출정 · 식량 '+routes[approach(state,+b).type][1]+'을 사용합니다. 진행할까요?'))return
   await update([op,i,Number(b)]);return
  }
  render()
  const page=main.querySelector('.page')
  if(page)page.scrollTop=0
 }
+main.oninput=e=>{
+ if(e.target.type==='search')main.querySelector('#matches').innerHTML=results(state,e.target.value.trim(),btn)
+}
 main.onchange=async e=>{
+ if(e.target.id==='prov'||e.target.id==='area'){
+  const k=+e.target.value
+  focus=capital(e.target.id==='area'?k:districts.findIndex(d=>d.r===k))
+  render()
+  return
+ }
  const file=e.target.files?.[0]
  if(!file)return
  e.target.value=''
@@ -179,4 +197,4 @@ main.onchange=async e=>{
  }catch{alert('로마 영지 백업을 확인하세요.')}
 }
 document.addEventListener('visibilitychange',()=>{if(modal.open&&!document.hidden)update()})
-setInterval(()=>{if(modal.open&&state?.mission&&!document.hidden){if(Date.now()>=state.mission.end)update();else if(tab===2)render()}},15000)
+setInterval(()=>{if(modal.open&&state?.mission&&!document.hidden){if(Date.now()>=state.mission.end)update();else if(tab===2&&mapMode===0)render()}},15000)

@@ -349,7 +349,7 @@ import {createHash} from 'node:crypto'
 test('Ardea legacy backup retains campaign and initializes personnel once, rejects broken kinship',async()=>{
  const s=rome.found(d)
  s.units[0].wins=2;s.stock[4]=88
- delete s.gens
+ delete s.gens;delete s.policy;s.held=s.held.slice(0,6)
  for(const h of s.history)delete h.who
  const checksum=createHash('sha256').update(JSON.stringify(s)).digest('hex')
  const v=await rome.unpack(JSON.stringify({format:'ardea-v1',state:s,checksum}),t)
@@ -399,4 +399,68 @@ test('Ardea concentration follows active posts and influence changes with servic
  assert.equal(age(s,s.gens.people[0]),80)
  assert.ok(s.gens.houses[0].ranks.length===60)
  rome.validate(s,t+7*60*D)
+})
+
+import {roads as imperialRoads,provinces,districts,itinerary as imperialPath,approach,province,gates,yields} from '../rome/world.mjs'
+test('imperial atlas has 1080 distinct reachable sites, reciprocal corridors and port-only shipping',()=>{
+ assert.equal(rome.towns.length,1080)
+ assert.equal(new Set(rome.towns.map(v=>v[0])).size,1080)
+ assert.deepEqual(provinces.map((v,r)=>districts.filter(d=>d.r===r).length*10),[120,130,110,70,100,110,100,60,90,100,90])
+ const reached=new Set([0])
+ for(const j of reached){
+  const edges=imperialRoads[j]
+  assert.equal(new Set(edges.map(e=>e.to)).size,edges.length)
+  for(const {to,type} of edges){
+   assert.ok(to!==j&&imperialRoads[to].some(e=>e.to===j&&e.type===type))
+   if(type==='항로')assert.ok(rome.towns[j][4]===4&&rome.towns[to][4]===4)
+   reached.add(to)
+  }
+ }
+ assert.equal(reached.size,1080)
+ const s=rome.found(d)
+ assert.throws(()=>rome.act(s,t,['march',0,3]))
+ assert.throws(()=>rome.act(s,t,['march',0,1079]))
+ const path=imperialPath(s,1079)
+ assert.equal(path[0],0)
+ for(const j of path.slice(1)){assert.ok(approach(s,j));s.held[j]=1}
+ const [a,b]=gates.find(([a,b,k])=>k==='항로')
+ const fleet=rome.found(d)
+ fleet.held[a]=1
+ rome.act(fleet,t,['march',0,b])
+ assert.equal(fleet.mission.end,t+35*60000)
+ assert.equal(fleet.stock[3],140)
+})
+test('v2 backup carries ongoing expedition into a sixth victory, governor succession and working policies',async()=>{
+ const s=rome.found(d)
+ s.gens.jobs.length=4;delete s.policy
+ s.held=[1,1,1,1,1,0]
+ s.units[0].wins=4;officer(s,0).wins=4
+ s.mission={i:0,j:5,end:t+900000,win:true}
+ const checksum=createHash('sha256').update(JSON.stringify(s)).digest('hex')
+ const v=await rome.unpack(JSON.stringify({format:'ardea-v2',state:s,checksum}),t)
+ assert.deepEqual(v.mission,s.mission)
+ rome.settle(v,t+900000,new Map())
+ v.units[0].men=100;v.level[1]=3;v.level[2]=3;v.units[0].gear=3;v.units[0].training=3
+ rome.act(v,t+900000,['march',0,6])
+ rome.settle(v,t+3600000,new Map())
+ assert.equal(officer(v,0).wins,6)
+ assert.equal(v.units[0].wins,6)
+ assert.equal(v.held[6],1)
+ assert.throws(()=>rome.act(v,t+3600000,['appoint',0,5]))
+ const before=yields(v,0)
+ rome.act(v,t+3600000,['appoint',0,4])
+ assert.equal(officer(v,4).id,0)
+ assert.notEqual(officer(v,0).id,0)
+ assert.ok(yields(v,0)[0]>before[0])
+ const normal=yields(v,0)
+ rome.act(v,t+3600000,['policy',0,3])
+ assert.ok(yields(v,0)[3]>normal[3]&&yields(v,0)[0]<normal[0])
+ assert.deepEqual(await rome.unpack(await rome.pack(v),t+3600000),v)
+ const bad=structuredClone(v)
+ bad.gens.jobs[5]=bad.gens.jobs[4]
+ assert.throws(()=>rome.validate(bad,t+3600000))
+ rome.settle(v,t+7*32*D,new Map())
+ assert.notEqual(officer(v,4).id,0)
+ assert.ok(v.history.some(x=>x.msg.includes('이탈리아 총독')&&x.msg.includes('복무')))
+ rome.validate(v,t+7*32*D)
 })

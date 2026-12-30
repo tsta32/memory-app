@@ -1,5 +1,6 @@
+import {provinces,count,towns} from './world.mjs'
 // Stable roster indexes, including the dead. Only numeric references enter the UI.
-export const posts=['중보병대장','궁병대장','창병대장','아르데아 행정관']
+export const posts=['중보병대장','궁병대장','창병대장','아르데아 행정관',...provinces.map(x=>x+' 총독')]
 export const skills=['공성','사격','수비','병참','재무','외교']
 export const traits=['신중함','야심가','강직함','성급함','온화함']
 export const programs=[['장학금',10],['사관학교',25],['노장 초빙',30],['해외 유학',40],['부상 치료',15],['유자녀 후원',10],['평민 인재 발굴',20]]
@@ -25,7 +26,7 @@ function create(s,house,years,father=-1,mother=-1){
  return p
 }
 function event(s,p,msg,other=-1,points=0){
- s.history.push({at:s.date,msg:person(p)+' · '+msg,i:s.gens.jobs.indexOf(p.id)===3?-1:s.gens.jobs.indexOf(p.id),who:p.id,other})
+ s.history.push({at:s.date,msg:person(p)+' · '+msg,i:s.gens.jobs.indexOf(p.id)>=3?-1:s.gens.jobs.indexOf(p.id),who:p.id,other})
  if(p.house>=0&&points){
   const h=s.gens.houses[p.house]
   h.glory+=points;h.wealth=limit(h.wealth+points)
@@ -42,7 +43,7 @@ function bond(a,b,value){
  x[1]=Math.max(-100,Math.min(100,x[1]+value))
 }
 export function seedGens(s){
- const g=s.gens={epoch:s.date,seed:(s.origin*3571+827)>>>0,people:[],houses:Array.from({length:5},()=>house()),jobs:[0,1,2,-1],scouts:0}
+ const g=s.gens={epoch:s.date,seed:(s.origin*3571+827)>>>0,people:[],houses:Array.from({length:5},()=>house()),jobs:[0,1,2,-1,...provinces.map(()=>-1)],scouts:0}
  const initial=[[0,34],[1,29],[2,26],[3,51],[4,45],[-1,19],[0,62],[3,57],[1,31],[0,12],[-1,23],[2,39]]
  initial.forEach(([h,a],i)=>create(s,h,a,i===0?6:i===9?0:-1,i===0?7:i===9?8:-1))
  const p=g.people
@@ -58,7 +59,7 @@ export function seedGens(s){
 export function pupils(s,id){return s.gens.people.filter(p=>p.teacher===id)}
 export function occupied(s,id){
  const j=s.gens.jobs.indexOf(id)
- return j===3||j>=0&&!!s.units[j].men
+ return j>=3||j>=0&&!!s.units[j].men
 }
 export function teachers(s,p){
  return s.gens.people.filter(q=>q.id!==p.teacher&&age(s,q)>=age(s,p)+5&&age(s,q)>=25&&age(s,q)<80&&pupils(s,q.id).length<3)
@@ -113,10 +114,14 @@ export function battle(s,i,won){
   if(won&&q.ambition>85&&q.wins<p.wins)bond(q,p,-20)
  }
 }
+export function successor(s){
+ return s.gens.people.find(p=>eligible(s,p)&&!s.gens.jobs.includes(p.id))
+}
 export function assignable(s,p){
  if(!eligible(s,p)||s.mission&&leader(s,s.mission.i)===p)return []
  const from=s.gens.jobs.indexOf(p.id)
- return posts.map((_,i)=>i).filter(i=>i!==from&&!(i===3&&from>=0&&s.gens.jobs[3]<0)&&s.mission?.i!==i&&(i===3||s.units[i].men))
+ return posts.map((_,i)=>i).filter(i=>i!==from&&!(i>=3&&from>=0&&from<3&&s.gens.jobs[i]<0&&(i===3||!successor(s)))&&s.mission?.i!==i&&
+  (i<3?s.units[i].men:i===3||count(s,i-4)>=3))
 }
 export function personnel(s,[op,i,j]){
  const g=s.gens,p=g.people[i]
@@ -134,13 +139,14 @@ export function personnel(s,[op,i,j]){
  }else if(op==='appoint'){
   check(assignable(s,p).includes(j))
   const from=g.jobs.indexOf(i),old=leader(s,j)
-  if(from>=0&&from<3&&!old)throw Error('먼저 대기 인물을 행정관으로 임명하세요.')
+  const replacement=from>=0&&from<3&&!old?successor(s):old
   if(old){
    old.loyal=limit(old.loyal-5);bond(old,p,-25)
    event(s,old,posts[j]+' 이임 · '+(from<0?'대기':posts[from]),i)
   }
-  if(from>=0)g.jobs[from]=old?.id??-1
+  if(from>=0)g.jobs[from]=replacement?.id??-1
   g.jobs[j]=i
+  if(replacement&&!old)event(s,replacement,person(p)+' 후임 · '+posts[from],i)
   if(p.teacher>=0&&from<0){const q=g.people[p.teacher];q.loyal=limit(q.loyal+3)}
   event(s,p,posts[j]+' 취임',old?.id??-1)
  }else if(op==='noble'){
@@ -203,8 +209,8 @@ export function nextYear(s){
   }
   if(occupied(s,p.id)&&years<=65){
    p.service++
-   const admin=g.jobs[3]===p.id
-   event(s,p,posts[g.jobs.indexOf(p.id)]+' 재임 '+p.service+'년',-1,admin?3:1)
+   const admin=g.jobs.indexOf(p.id)>=3
+   event(s,p,posts[g.jobs.indexOf(p.id)]+' · 누적 복무 '+p.service+'년',-1,admin?3:1)
    for(const j of g.jobs)if(j>=0&&occupied(s,j))bond(p,g.people[j],5)
   }
   const parent=g.people.some(q=>q.father===p.id||q.mother===p.id)
@@ -240,12 +246,12 @@ export function verifyGens(s){
  check(n(epoch,s.date)&&epoch>=s.origin&&n(seed,4294967295)&&n(scouts,24))
  check(Array.isArray(people)&&people.length>=12&&people.length<=5000&&Array.isArray(houses)&&houses.length>=5&&houses.length<=people.length+5)
  const id=x=>n(x,people.length-1),ref=x=>x===-1||id(x)
- check(Array.isArray(jobs)&&jobs.length===4&&new Set(jobs).size===4&&jobs.every((v,k)=>id(v)||k===3&&v===-1))
+ check(Array.isArray(jobs)&&jobs.length===posts.length&&new Set(jobs.filter(x=>x>=0)).size===jobs.filter(x=>x>=0).length&&jobs.every((v,k)=>id(v)&&(k<4||count(s,k-4)>=3)||k>=3&&v===-1))
  people.forEach((p,i)=>{
   check(p.id===i&&Number.isSafeInteger(p.born)&&p.born>=-80&&p.born<=year(s)&&typeof p.common==='boolean')
   check(p.house===-1||n(p.house,houses.length-1))
   check(n(p.skill,5)&&n(p.trait,4)&&[p.ability,p.loyal,p.ambition,p.talent].every(x=>n(x,100)))
-  check(n(p.wins,5)&&n(p.service,year(s))&&n(p.lessons,2)&&n(p.wound,s.date+3))
+  check(n(p.wins,towns.length-1)&&n(p.service,year(s))&&n(p.lessons,2)&&n(p.wound,s.date+3))
   for(const k of [p.father,p.mother])check(ref(k)&&(k===-1||people[k].born<=p.born-18))
   check(p.father===-1||p.father!==p.mother)
   check(ref(p.spouse)&&p.spouse!==i&&(p.spouse===-1||people[p.spouse].spouse===i))
