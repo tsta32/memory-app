@@ -76,7 +76,7 @@ const sprite=i=>'<i class="soldier s'+i+'"></i>'
 import {kinds,roles,weapons,templates,plots,sum,repeat,ready,slots,block,cap,deal,pool,upkeep,unlock} from './estate.mjs'
 import {morale,command,matrix} from './combat.mjs'
 let zoom=1,buildingMode=false
-const icon=(i,n=1)=>'<i class="structure" style="background-position:'+i%4*100/3+'% '+Math.floor(i/4)*50+'%;--tier:'+n+'"></i>'
+const icon=(i,n=1)=>'<i class="structure '+(n<=(i?3:1)?'rural':n>=(i?7:4)?'imperial':'urban')+'" style="background-position:'+i%4*100/3+'% '+Math.floor(i/4)*50+'%;--tier:'+n+'"></i>'
 const level=n=>['','Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ','Ⅶ','Ⅷ','Ⅸ','Ⅹ'][n]
 const short=['세수 · 건물 해금','모집 · 훈련','장비 강화','군량 비축','기병 · 행군','식량 생산','목재 생산','철 생산','거래 · 금화','손실 감소','침공 방어','장교 성장']
 function effect(i,n,c){
@@ -110,6 +110,7 @@ function village(s){
  }
  const n=l[site],c=s.copies[site]
  html+='<div class="title">'+buildings[site]+' '+(n?level(n)+' · '+c+'채':'신축')+btn('site -1','전체 목록')+'</div>'
+ if(n)html+='<small>외관　'+(n<=(site?3:1)?'초기 · '+(site?4:2)+'단계에서 발전':n>=(site?7:4)?'후기':'중기 · '+(site?7:4)+'단계에서 발전')+'</small>'
  if(n)html+='<small>현재　'+effect(site,n,c)+'</small>'
  if(site===0)html+='<small>'+ (n<5?'다음 해금 · '+(buildings.filter((_,k)=>unlock[k]===n+1).join(' · ')||'시설 10단계'):'모든 시설 해금')+'</small>'
  if(site===1)html+='<small>1회에 최대 20명 모집 또는 한 병종 훈련 · 오늘 '+ready(s)+'회 남음. 총병력은 인구와 보급에 달려 있습니다.</small>'
@@ -160,6 +161,7 @@ function records(s){
  '<article id="history">'+(logs.length?'':'아직 기록이 없습니다.')+'</article><nav>'+btn('backup','백업')+btn('restore','복원')+'</nav><input type="file" accept=".json" hidden><h3>아카이브</h3>'+btn('archive','유럽 대전략 열기 ›')+'<small>기존 세이브를 열면 지난 시간도 진행됩니다.</small>'
 }
 function render(){
+ const query=main.querySelector('input[type=search]')?.value
  const ground=main.querySelector('.ground'),s=state,scroll=main.querySelector('.page')?.scrollTop||0
  main.innerHTML='<header>'+btn('close','‹ 학습')+s.stock.map((x,i)=>'<div>'+names[i]+'<b>'+x+(i===4?' C':'')+'</b></div>').join('')+'</header>'+
  (tab===0?village(s):'<section class="page">'+(tab===4?registry(s,view,target,category,btn):[null,army,expedition,records][tab](s))+'</section>')+
@@ -172,6 +174,10 @@ function render(){
   history.append(line)
  }
  const page=main.querySelector('.page')
+ if(query&&main.querySelector('#matches')){
+  main.querySelector('input[type=search]').value=query
+  main.querySelector('#matches').innerHTML=results(state,query.trim(),btn)
+ }
  if(page)page.scrollTop=scroll
  if(ground&&tab===0)main.querySelector('.ground').scrollTo(ground.scrollLeft,ground.scrollTop)
 }
@@ -259,5 +265,5 @@ setInterval(()=>{
  if(!modal.open||!state||document.hidden)return
  const moves=state.units.map(u=>u.move).concat(state.mission).filter(Boolean)
  if(moves.some(m=>Date.now()>=m.end))update()
- else if(moves.length&&tab===2&&mapMode===0)render()
+ else if(moves.length&&tab===2&&(mapMode===0||mapMode===1&&!main.querySelector('input[type=search]:focus')))render()
 },15000)

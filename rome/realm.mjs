@@ -1,3 +1,4 @@
+import {siege} from './siege.mjs'
 import {route,settleMoves,verifyMoves} from './frontier.mjs'
 import {seedGens,verifyGens,nextYear,revenue,person,leader,battle,personnel} from './gens.mjs'
 import {day} from '../strategy/engine.mjs'
@@ -25,19 +26,22 @@ export function settle(s,now,counts){
  const today=day(now)
  check(today>=s.date&&today-s.date<=3650)
  function finish(t){
-  settleMoves(s,t,log)
   const m=s.mission
-  if(!m||m.end>t)return
-  const win=m.plan?resolve(s,m,log):m.win
+  if(!m||m.end>t)return settleMoves(s,t,log)
+  // A reserve arriving after the siege cannot defend it during offline catch-up.
+  settleMoves(s,m.end,log)
+  const result=m.plan?.fight?siege(s,m,m.end):null
+  const win=m.plan?resolve(s,m,log,result):m.win
   const u=s.units[m.i],loss=Math.min(u.men-1,win?6:14)
   const f=m.plan?.fight
-  const amount=f?Math.ceil(Math.max(1,loss+Math.floor(u.men/50)-(win?Math.floor(f.pursuit/3):0))*(1-m.plan.config.hospital*.04)):loss
+  const amount=f?Math.ceil(Math.max(1,loss+result.attrition+Math.floor(u.men/50)-Math.floor(result.pursuit/3))*(1-m.plan.config.hospital*.04)):loss
   const lost=casualties(u,amount,f?.risk||[1,1,1,1])
   if(f)log(s,'병종별 손실 · '+lost.map((n,k)=>kinds[k]+' '+n).join(' / '),m.i)
   if(win){s.held[m.j]=1;u.wins++}
   battle(s,m.i,win)
   log(s,person(leader(s,m.i))+' · '+towns[m.j][0]+(win?' 점령':' 후퇴')+' · 손실 '+sum(lost)+'명',m.i)
   s.mission=null
+  settleMoves(s,t,log)
  }
  for(;;){
   const solved=Math.min(90,counts.get(s.date)||0)

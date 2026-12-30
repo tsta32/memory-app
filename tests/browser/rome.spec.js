@@ -38,6 +38,7 @@ test('Ardea keeps study data isolated, reflects buildings and departing soldiers
  await cmd('siteMap 1').first().click()
  await cmd('march 0 1').click()
  await expect(page.locator('h3').first()).toContainText('라누비움')
+ await expect(page.locator('.battle')).toContainText('누적 공격')
  await open(page)
  await expect(page.locator('.line')).toHaveCount(0)
  await expect(page.locator('.building')).toHaveCount(2)

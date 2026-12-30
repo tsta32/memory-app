@@ -1,12 +1,13 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v175';
+var CACHE_NAME = 'srs-app-v176';
 
 var ASSETS = [
+  './rome/siege.mjs',
   './rome/frontier.mjs', './rome/estate.mjs', './rome/combat.mjs', './rome/estate.webp',
   './rome/war.mjs', './rome/world.mjs', './rome/atlas.mjs',
   './rome/gens.mjs', './rome/registry.mjs',
-  './rome/game.mjs', './rome/realm.mjs', './rome/game.css', './rome/field.webp', './rome/troops.webp',
+  './rome/game.mjs', './rome/realm.mjs', './rome/game.css', './rome/city.webp', './rome/rural.webp', './rome/imperial.webp', './rome/troops.webp',
   './strategy/organization.mjs',
   './strategy/atlas.mjs', './strategy/forces.mjs',
   './strategy/terrain.webp', './strategy/briefing.mjs',
