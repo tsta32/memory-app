@@ -1,6 +1,9 @@
+import {registry} from './registry.mjs'
+import {leader,person,programs,posts,dominance} from './gens.mjs'
+let view='people',target=0,category=0
 import '../strategy/game.mjs'
 import {activity,day} from '../strategy/engine.mjs'
-import {buildings,troops,officers,equipment,towns,cost,income,recruit,power,found,act,settle,validate,pack,unpack} from './realm.mjs'
+import {buildings,troops,equipment,towns,cost,income,recruit,power,found,act,settle,validate,migrate,pack,unpack} from './realm.mjs'
 
 const root=document.createElement('div').attachShadow({mode:'open'})
 document.body.append(root.host)
@@ -33,9 +36,10 @@ function transact(command,restore){
      const now=Date.now(),old=req.result
      if((command||restore)&&rev!==(old?.rev||0))throw Error('다른 창에서 변경했습니다. 다시 열어주세요.')
      const s=restore||old?.state||found(day(now))
-     validate(s,now)
+     const legacy=!Object.hasOwn(s,"gens")
+     validate(migrate(s),now)
      // Opening a second tab must not invalidate a reader unless time or rewards advanced.
-     const before=old&&!command&&!restore?JSON.stringify(s):null
+     const before=old&&!legacy&&!command&&!restore?JSON.stringify(s):null
      settle(s,now,counts)
      if(before!==null&&before===JSON.stringify(s)){next=old;return}
      if(command)act(s,now,command)
@@ -52,6 +56,8 @@ async function update(command,restore){
  try{
   const result=await transact(command,restore)
   state=result.state;rev=result.rev
+  if(command?.[0]==='educate'&&command[2]===6){view='profile';target=state.gens.people.length-1}
+  if(command?.[0]==='noble'){view='house';target=state.gens.people[command[1]].house}
   if(command?.[0]==='build')site=command[1]
   if(restore){tab=0;site=-1;filter=-1}
   render()
@@ -76,6 +82,7 @@ function village(s){
  })
  html+='</div></div><section class="panel">'
  if(site<0){
+  if(s.units.filter(u=>u.men).length>1&&dominance(s))html+=btn('ranking 0','부관 · 군권 집중 경고 ›',false,'warning')
   html+='<div class="title">아르데아　·　건물 '+s.level.filter(Boolean).length+'개</div><nav>'
   for(let i=1;i<5;i++)html+=btn('site '+i,icon(i)+buildings[i]+(s.level[i]?' '+level(s.level[i]):''))
   return html+'</nav></section>'
@@ -92,12 +99,12 @@ function army(s){
  const u=s.units[unit],away=s.mission?.i===unit
  const price=10+10*u.gear
  return '<h2>주둔 부대</h2><nav>'+troops.map((t,i)=>btn('unit '+i,sprite(i)+t.slice(2),false,unit===i?'on':'')).join('')+'</nav><article><h3>'+troops[unit]+' · '+(away?'원정 중':u.men+' / 100명')+'</h3>'+
- '<p>'+(u.men?officers[unit]+' · '+u.wins+'승':'창설 대기')+' · 훈련 '+u.training+'단계</p>'+
+ '<p>'+(u.men?person(leader(s,unit))+' · '+u.wins+'승':'창설 대기')+' · 훈련 '+u.training+'단계</p>'+
  '<p>'+equipment[unit]+' · '+(u.gear?u.gear+'단계 장착':'미장착')+'</p>'+
  (!s.level[1]?btn('site 1','병영 건설하러 가기'):btn('raise '+unit,(u.men?'모집 +'+Math.min(20,100-u.men)+'명':'20명 창설')+' · 금화 '+recruit(s)+' / 식량 10',away||u.men===100||s.stock[0]<recruit(s)||s.stock[3]<10)+
  btn('train '+unit,u.training===s.level[1]?'훈련 한도 · 병영 '+s.level[1]+'단계':'훈련 +10 전력 · 금화 45 / 식량 15',away||!u.men||u.training>=s.level[1]||s.stock[0]<45||s.stock[3]<15))+
  (!s.level[2]?btn('site 2','대장간 건설하러 가기'):btn('gear '+unit,u.gear===s.level[2]?'장비 한도 · 대장간 '+s.level[2]+'단계':equipment[unit]+(u.gear?' 강화':' 제작')+' +15 전력 · 철 15 / '+price+' C',away||!u.men||u.gear>=s.level[2]||s.stock[2]<15||s.stock[4]<price))+
- btn('tab 2','원정 준비',!u.men)+btn('bio '+unit,'부대 · 장교 연대기')+'</article>'
+ btn('tab 2','원정 준비',!u.men)+btn('profile '+s.gens.jobs[unit],'지휘관 열전 · '+person(leader(s,unit)))+btn('bio '+unit,'부대 · 장교 연대기')+'</article>'
 }
 function expedition(s){
  const m=s.mission
@@ -112,16 +119,16 @@ function expedition(s){
 }
 function records(s){
  const logs=s.history.filter(h=>filter===-1||h.i===filter)
- return '<h2>아르데아 연대기</h2><p>매일 '+fmt(income(s))+'</p><p>창설 지원 10 C · 오늘 학습 '+s.paid+' / 90 C<br>영어·일본어 1문제당 1 C</p><nav>'+
+ return '<nav>'+btn('people 0','인사국 · 인물 열전')+btn('ranking 0','유력 가문 순위')+'</nav><h2>아르데아 연대기</h2><p>매일 '+fmt(income(s))+'</p><p>창설 지원 10 C · 오늘 학습 '+s.paid+' / 90 C<br>영어·일본어 1문제당 1 C</p><nav>'+
  ['전체','중보병','궁병','창병'].map((t,i)=>btn('bio '+(i-1),t,false,i-1===filter?'on':'')).join('')+'</nav>'+
- (filter>=0?'<h3>'+officers[filter]+' · '+troops[filter]+'</h3>':'')+
+ (filter>=0?'<h3>'+person(leader(s,filter))+' · '+troops[filter]+'</h3>':'')+
  '<article id="history">'+(logs.length?'':'아직 기록이 없습니다.')+'</article><nav>'+btn('backup','백업')+btn('restore','복원')+'</nav><input type="file" accept=".json" hidden><h3>아카이브</h3>'+btn('archive','유럽 대전략 열기 ›')+'<small>기존 세이브를 열면 지난 시간도 진행됩니다.</small>'
 }
 function render(){
  const s=state,scroll=main.querySelector('.page')?.scrollTop||0
  main.innerHTML='<header>'+btn('close','‹ 학습')+s.stock.map((x,i)=>'<div>'+names[i]+'<b>'+x+(i===4?' C':'')+'</b></div>').join('')+'</header>'+
- (tab===0?village(s):'<section class="page">'+[null,army,expedition,records][tab](s)+'</section>')+
- '<nav class="tabs">'+['영지','부대','원정','기록'].map((x,i)=>btn('tab '+i,x,false,i===tab?'on':'')).join('')+'</nav>'
+ (tab===0?village(s):'<section class="page">'+(tab===4?registry(s,view,target,category,btn):[null,army,expedition,records][tab](s))+'</section>')+
+ '<nav class="tabs">'+['영지','부대','원정','기록','인사'].map((x,i)=>btn('tab '+i,x,false,i===tab?'on':'')).join('')+'</nav>'
  const history=main.querySelector('#history')
  if(history)for(const h of s.history.slice().reverse()){
   if(filter!==-1&&filter!==h.i)continue
@@ -146,11 +153,14 @@ main.onclick=async e=>{
  }
  if(op==='restore'){main.querySelector('input').click();return}
  if(op==='site'){site=i;tab=0}
- else if(op==='tab'){tab=i;site=-1;filter=-1;if(i===2&&!state.units[unit].men)unit=0}
+ else if(['people','ranking','house','profile'].includes(op)){tab=4;view=op;target=i;if(op==='ranking')category=i}
+ else if(op==='tab'){if(i===4){view='people';target=0}tab=i;site=-1;filter=-1;if(i===2&&!state.units[unit].men)unit=0}
  else if(op==='unit'){unit=i;tab=1}
  else if(op==='unitPick')unit=i
  else if(op==='bio'){tab=3;filter=i}
  else{
+  if(op==='educate'&&!confirm(programs[+b][0]+' · '+programs[+b][1]+' C를 사용합니다. 진행할까요?'))return
+  if(op==='appoint'&&!confirm(person(state.gens.people[i])+' · '+posts[+b]+' 임명을 확정할까요? 기존 담당자의 충성이 5 내려갑니다.'))return
   if(op==='march'&&!confirm(towns[+b][0]+' 출정 · 식량 20을 사용합니다. 진행할까요?'))return
   await update([op,i,Number(b)]);return
  }
