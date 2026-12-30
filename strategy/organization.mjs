@@ -8,7 +8,9 @@ export const leader=(c,rank,i)=>c.staff[slot(c,rank,i)]
 export const field=c=>c.theaters.map((_,i)=>i).filter(i=>i!==2)
 export const divisionPlans=[
  ['보병',[0,2],'보병선과 포병 지원'],['기동',[1,3],'기갑 돌파와 기계화 추격'],
- ['경보병',[4,4],'적은 인원으로 거점 확보'],['화력 강화',[0,5],'보병과 화력지원 합동']
+ ['경보병',[4,4],'적은 인원으로 거점 확보'],['화력 강화',[0,5],'보병과 화력지원 합동'],
+ ['기갑 돌파',[1,1],'전차 집중 · 장비 부담 큼'],['요새 방어',[0,0],'두 보병여단 · 방어 지속'],
+ ['기동 예비',[3,4],'경보병과 기계화 혼성'],['포격 지원',[2,5],'야포 집중 · 보병 엄호 필요']
 ]
 export const corpsPlans=[
  ['전선 방어',[0,3],'지속 방어 · 보병과 포병 중심'],
@@ -44,3 +46,18 @@ export const callsigns=[
  '늑대 알프스 수호자 티베르 사보이 아드리아 청동창 베네토'
 ].map(row=>row.split(' '))
 export const title=(player,f)=>fronts[f]+' · '+callsigns[player][f]
+
+// Region numbers refer to command posts, never indexes in the growing staff list.
+export const mandate=()=>({attack:1,relief:1,recall:true,liability:1,until:0,losses:0})
+export const unassigned=c=>field(c).filter(f=>c.theaters[f].region===-1)
+export const excess=(c,f)=>unassigned(c).slice(2).includes(f)
+export const subordinate=(c,r)=>field(c).filter(f=>c.theaters[f].region===r)
+export const regional=(c,f)=>c.theaters[f].region<0?null:leader(c,3,c.theaters[f].region)
+export const detached=u=>u.division===independent||u.free
+export const demand=(c,u)=>(detached(u)?1.2:1)*(excess(c,u.front)?1.25:1)
+export const profile=h=>{
+ const routes=['육군사관학교','전시 임관','지역 방위대','참모대학','기병학교','포병학교','공병대','철도수송대']
+ const service=['산악 초소 지휘','항만 경비','야전 보급','기동훈련 교관','요새 수비','참모부 작전과','국경 정찰','동원 계획','후위대 지휘','예비대 훈련','합동 화력 훈련']
+ const source=h.id*37+h.specialty*19+h.trait*11
+ return {ambition:(source*71+13)%101,career:routes[source%routes.length]+' 출신 · '+service[(source*7+h.id)%service.length]}
+}

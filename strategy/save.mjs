@@ -1,4 +1,4 @@
-import {fronts,divisions,independent} from './organization.mjs'
+import {mandate,fronts,divisions,independent} from './organization.mjs'
 import {roads} from './atlas.mjs'
 import {templates,full} from './forces.mjs'
 import {advance,day,start,postState} from './engine.mjs'
@@ -36,6 +36,15 @@ function upgrade(g){
    }
   }
  }
+ // #81 and earlier campaigns have no district assignments.
+ if(Array.isArray(g?.countries)&&g.countries.length===6&&g.countries.every(c=>
+  Array.isArray(c?.theaters)&&c.theaters.length<=8&&c.theaters.every(t=>t&&!Object.hasOwn(t,'region')&&!Object.hasOwn(t,'rules'))&&
+  Array.isArray(c.units)&&c.units.length<=48&&c.units.every(u=>u&&!Object.hasOwn(u,'free')))){
+  g.countries.forEach((c,i)=>{
+   c.theaters.forEach((t,j)=>Object.assign(t,{region:i===g.player||j===2?-1:0,rules:mandate()}))
+   c.units.forEach(u=>{u.free=false})
+  })
+ }
  return g
 }
 export function validate(g){
@@ -50,7 +59,7 @@ export function validate(g){
   if(b<12||b>48||d<5||d>24||f<3||f>fronts.length||new Set(c.staff.map(h=>h?.id)).size!==c.staff.length)invalid()
   const model=sample.countries[i]
   model.units=Array(b).fill(model.units[0])
-  model.theaters=Array(f).fill(model.theaters[0])
+  model.theaters=Array(f).fill({...model.theaters[0],region:-1})
   model.staff=Array.from({length:c.staff.length},(_,j)=>({...model.staff[0],rank:j<b?0:j<b+d?1:j<b+d+f?2:3}))
  }
  shape(sample,g)
@@ -59,6 +68,16 @@ export function validate(g){
  for(const o of g.ops)if(!integer(o.from,5)||!integer(o.enemy,5)||!integer(o.target,roads.length-1)||!integer(o.origin,roads.length-1)||!roads[o.target].includes(o.origin)||!integer(o.front,g.countries[o.from].theaters.length-1)||o.front===2||!['도시','교전','대규모'].includes(o.kind)||o.end<o.begin)invalid()
  for(const x of g.cities)if(!integer(x.owner,5)||!integer(x.focus,2)||x.anger>100||x.dev>100)invalid()
  for(const c of g.countries){
+  const statuses=new Map()
+  for(const u of c.units){
+   if(u.division===independent&&u.free||statuses.has(u.division)&&statuses.get(u.division)!==u.free)invalid()
+   statuses.set(u.division,u.free)
+  }
+  for(const [f,t] of c.theaters.entries()){
+   if(t.region!==-1&&(f===2||!integer(t.region,c.theaters.length-1)))invalid()
+   const r=t.rules
+   if(![r.attack,r.relief,r.liability].every(n=>integer(n,2))||!integer(r.losses,10000000)||!integer(r.until,g.time+48*3600000))invalid()
+  }
   if(c.wear>100||c.units.some(u=>!integer(u.tradition,30)))invalid()
   for(const t of c.theaters){
    if(!integer(t.stance,5)||![t.goal,t.seen].every(v=>v===-1||integer(v,roads.length-1))||
