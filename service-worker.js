@@ -1,6 +1,6 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v178';
+var CACHE_NAME = 'srs-app-v179';
 
 var ASSETS = [
   './index.html',
@@ -26,10 +26,11 @@ var ASSETS = [
   './civilization.js?v=5',
   './memory-reactor.js?v=1',
   './memory-home.js?v=8',
-  './memory-home.css?v=8',
-  './icons/memory-192-safe.png', './icons/memory-512-safe.png',
-  './icons/memory-192.png',
-  './icons/memory-512.png'
+  './memory-home.css?v=9',
+  './icons/memory-180.png?v=179',
+  './icons/memory-192-safe.png?v=179', './icons/memory-512-safe.png?v=179',
+  './icons/memory-192.png?v=179',
+  './icons/memory-512.png?v=179'
 ];
 
 self.addEventListener('install', function(event) {
