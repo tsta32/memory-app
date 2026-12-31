@@ -316,15 +316,14 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 #memoryBoot:not(.complete) ~ #appOuter #setupScreen{visibility:hidden}
 body:has(#memory-sync-local) #memoryBoot{display:none}
 #memoryBoot .bootDial{position:relative;display:grid;place-items:center;width:112px;height:112px;margin-bottom:12px}
-#memoryBoot img{width:68px;border-radius:16px}
+#memoryBoot img{width:68px;border-radius:16px;opacity:0}
+@media(prefers-reduced-motion:reduce){#memoryBoot img{opacity:1}}
 #memoryBoot svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
-#memoryBoot .bootArc{stroke:#23f4ec;filter:drop-shadow(0 0 4px #00dbee99)}
 #memoryBoot small{color:#54eee6;font:600 14px system-ui;font-variant-numeric:tabular-nums;margin-left:6px}
-#memoryBoot.complete .bootArc{stroke:#aefffa;filter:drop-shadow(0 0 6px #00eaea)}
 #memoryBoot strong{font:750 36px system-ui;letter-spacing:-1.5px}
 #memoryBoot strong + div{margin-top:12px;color:#a6c6e9;font-size:14px}
 #memoryBoot button{margin-top:14px}
-@media(prefers-reduced-motion:no-preference){#memoryBoot.complete{opacity:0;transition:opacity 120ms ease 55ms}}
+@media(prefers-reduced-motion:no-preference){#memoryBoot.complete{opacity:0;transition:opacity 105ms ease 85ms}}
 </style>
 </head>
 <body>
@@ -332,8 +331,19 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
   <div class="bootDial">
     <img alt="" width="68" height="68" src="icons/memory-180.png?v=179">
     <svg viewBox="0 0 112 112" fill="none" stroke-width="3" aria-hidden="true">
-      <circle cx="56" cy="56" r="53" stroke="#1b3950"/>
-      <circle class="bootArc" cx="56" cy="56" r="53" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+      <defs>
+        <radialGradient id="bootGlass" gradientUnits="userSpaceOnUse" cx="56" cy="56" r="55">
+          <stop offset="75%" stop-color="#20d8ce" stop-opacity="0"/>
+          <stop offset="90%" stop-color="#20d8ce" stop-opacity=".17"/>
+          <stop offset="91%" stop-color="#268d98"/>
+          <stop offset="95%" stop-color="#61e2d9"/>
+          <stop offset="98%" stop-color="#82efe5"/>
+          <stop offset="100%" stop-color="#46b6be"/>
+        </radialGradient>
+      </defs>
+      <circle cx="56" cy="56" r="52.5" stroke="#1b3950" stroke-width="5"/>
+      <circle class="bootArc" cx="56" cy="56" r="48" stroke="url(#bootGlass)" stroke-width="14"
+              pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
     </svg>
   </div>
   <strong>Memory</strong>
@@ -1143,13 +1153,16 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
   const retry=boot.querySelector('button');
   retry.onclick=()=>location.reload();
   const arc=boot.querySelector('.bootArc');
+  const logo=boot.querySelector('img');
   const label=boot.querySelector('small');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const start=performance.now();
-  let frame, last=-1;
+  let frame, last=-1, progressValue=0;
   function draw(value){
     arc.setAttribute('stroke-dashoffset',100-value);
-    const percent=Math.floor(value);
+    progressValue=value;
+    logo.style.opacity=value/100;
+    const percent=value===100 ? 100 : Math.min(99,Math.round(value));
     if(last!==percent)label.textContent=percent+'%';
     last=percent;
   }
@@ -1178,7 +1191,7 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
       boot.remove();
       return;
     }
-    const from=Math.max(0,last);
+    const from=progressValue;
     const began=performance.now();
     function finish(now){
       const t=Math.max(0,Math.min(1,(now-began)/110));
