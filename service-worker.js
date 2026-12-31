@@ -1,19 +1,8 @@
 
 /* Update-safe service worker */
-var CACHE_NAME = 'srs-app-v176';
+var CACHE_NAME = 'srs-app-v177';
 
 var ASSETS = [
-  './rome/siege.mjs',
-  './rome/frontier.mjs', './rome/estate.mjs', './rome/combat.mjs', './rome/estate.webp',
-  './rome/war.mjs', './rome/world.mjs', './rome/atlas.mjs',
-  './rome/gens.mjs', './rome/registry.mjs',
-  './rome/game.mjs', './rome/realm.mjs', './rome/game.css', './rome/city.webp', './rome/rural.webp', './rome/imperial.webp', './rome/troops.webp',
-  './strategy/organization.mjs',
-  './strategy/atlas.mjs', './strategy/forces.mjs',
-  './strategy/terrain.webp', './strategy/briefing.mjs',
-  './strategy/game.mjs', './strategy/map.mjs', './strategy/engine.mjs',
-  './strategy/save.mjs', './strategy/game.css', './strategy/banners.webp', './strategy/officers.webp',
-  './docs/grand-strategy-menus.webp',
   './index.html',
   './app.js?v=116',
   './voice-answer.js?v=13',
@@ -34,11 +23,9 @@ var ASSETS = [
   './sentence-library.js?v=86',
   './sentence-proposal.js?v=1',
   './manifest.json',
-  './civilization.js?v=3',
-  './memory-home.js?v=6',
-  './memory-home.css?v=6',
-  './regalia-1.webp',
-  './regalia-3.webp',
+  './civilization.js?v=4',
+  './memory-home.js?v=7',
+  './memory-home.css?v=7',
   './icons/memory-192-safe.png', './icons/memory-512-safe.png',
   './icons/memory-192.png',
   './icons/memory-512.png'
@@ -47,14 +34,7 @@ var ASSETS = [
 self.addEventListener('install', function(event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function(cache) {
-      // Unversioned strategy modules may still be fresh in the HTTP cache.
-      // Refresh them together on install, retaining cache-first offline play.
-      return cache.addAll(ASSETS.map(function(path) {
-        if (/^\.\/strategy\/.*\.(mjs|css)$/.test(path)) {
-          return new Request(new URL(path, self.location.href), { cache: 'reload' });
-        }
-        return path;
-      }));
+      return cache.addAll(ASSETS);
     })
   );
 });
