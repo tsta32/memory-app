@@ -44,8 +44,18 @@ test('mobile navigation keeps the language header and bottom tabs across both la
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
   await expect(page.locator('#launchMain')).toBeInViewport();
+  const icon=id=>page.locator(id).evaluate(node=>getComputedStyle(node,'::before').maskImage);
+  const english=await icon('#tabAllWords');
+  expect(english).toContain('svg');
+  expect(await icon('#tabReadingVocab')).toContain('svg');
+  expect(await icon('#tabReadingVocab')).not.toBe(english);
   for(const lang of ['English','Japanese']){
     if(lang==='Japanese')await page.locator('#studyJapanese').click();
+    if(lang==='Japanese'){
+      expect(await icon('#tabAllWords')).toContain('svg');
+      expect(await icon('#tabAllWords')).not.toBe(english);
+      await expect(page.locator('#tabReadingVocab')).toBeHidden();
+    }
     const tabs=lang==='English'?['AllCards','AllWords','Add','Settings']:['AllWords','Add','Settings'];
     for(const tab of tabs){
       const button=page.locator('#tab'+tab);
