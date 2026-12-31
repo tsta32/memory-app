@@ -159,12 +159,15 @@ test('glass dial uses active language and stamps combine both without a separate
   await expect(page.locator('#stampStrip .earned')).toHaveCount(1);
   await page.emulateMedia({reducedMotion:'reduce'});
   await solve(128);
-  await expect(page.locator('#outputMode')).toHaveText('OVERDRIVE');
+  await expect(page.locator('#todayCount')).toHaveText('128 / 30');
   await expect(page.locator('#stampStatus')).toContainText('누적 1개');
   await expect.poll(()=>page.locator('.reactor canvas').evaluate(c=>{
     const ctx=c.getContext('2d');
-    return ctx.getImageData(c.width/2,c.height*.66,1,1).data[0];
-  })).toBeGreaterThan(75);
+    return ctx.getImageData(c.width*.786,c.height/2,1,1).data[1];
+  })).toBeGreaterThan(150);
+  await expect(page.locator('#outputMode')).toHaveCount(0);
+  await page.locator('#urgencyDetails summary').click();
+  await expect(page.locator('#dueSoonCount')).toBeVisible();
   await page.locator('#studyJapanese').click();
   await expect(page.locator('#todayCount')).toHaveText('2 / 30');
   await expect(page.locator('#stampStatus')).toContainText('오늘 획득');

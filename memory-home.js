@@ -9,7 +9,7 @@ function mount(record){
   scene.id='memoryLandscape';
   scene.innerHTML=`<div class="drawer"><div class="reactor">
       <canvas aria-hidden="true"></canvas>
-      <div class="core"><strong>오늘의 학습</strong><div id="todayCount"></div><span id="outputMode"></span></div>
+      <div class="core"><strong>오늘의 학습</strong><div id="todayCount"></div></div>
     </div><div class="weekGlass">
     <div class="weekTitle">최근 7일<span id="weekTotal"></span></div><div id="studyWeek"></div></div><button id="summary" type="button" aria-controls="quizPane"></button>
     <div class="launch"><button type="button" id="launchMain"></button><button type="button" id="launchWord">단어시험</button></div><details id="stamps"><summary><span>학습 스탬프</span><span id="stampStatus"></span></summary><div id="stampStrip"></div><p>영어와 일본어 합산 5문제 이상이면 하루 한 개씩 쌓여요.</p><div id="stampDates"></div></details></div>`;
@@ -74,7 +74,7 @@ function mount(record){
   function summary(){
     const ja=lang()==='ja',mode=el(ja?'jpStudyMode':'enStudyMode'),order=el(ja?'japaneseOrder':'englishOrder');
     const count=el(ja?'japaneseCount':'customCountInput').value;
-    el('summary').textContent=count+'문제 · '+mode.selectedOptions[0].textContent.split(' ·')[0]+' · '+order.selectedOptions[0].textContent+'  ⌄';
+    el('summary').textContent=count+'문제 · '+mode.selectedOptions[0].textContent.split(' ·')[0]+' · '+order.selectedOptions[0].textContent;
     el('launchMain').textContent=ja?'표현시험 시작 →':'문장시험 시작 →';
     alternate.hidden=ja||word.hidden;
   }
@@ -95,7 +95,15 @@ function mount(record){
   const back=document.createElement('button');
   back.type='button';back.id='backToTown';back.textContent='↑ 학습 홈';
   setup.insertBefore(back,panel);
-  setup.append(el('urgencyDetails'));
+  const review=el('urgencyDetails');
+  review.open=false;
+  el('stamps').before(review);
+  const reviewTitle=review.querySelector('summary span');
+  function updateReview(){
+    reviewTitle.textContent='복습 예정　'+el('dueSoonCount').textContent+'장';
+  }
+  new MutationObserver(updateReview).observe(el('dueSoonCount'),{childList:true,characterData:true,subtree:true});
+  updateReview();
   const banner=document.createElement('div');
   banner.id='townBanner';
   banner.innerHTML='<span></span><strong></strong>';
@@ -125,14 +133,14 @@ function mount(record){
     el('weekTotal').textContent=week.reduce((a,b)=>a+b,0).toLocaleString('ko-KR')+'문제';
     el('studyWeek').innerHTML=week.map((n,i)=>{
       const label=i===6?'오늘':'일월화수목금토'[(today-6+i+4)%7];
-      return '<div aria-label="'+label+' '+n+'문제"><b>'+n+'</b><i style="height:'+Math.max(2,34*n/peak)+'px"></i>'+label+'</div>';
+      return '<div aria-label="'+label+' '+n+'문제"><b>'+n+'</b><i style="height:'+Math.max(2,54*n/peak)+'px"></i>'+label+'</div>';
     }).join('');
     el('tabSettings').textContent='설정';
     banner.firstElementChild.textContent=l==='ja'?'일본어':'영어';
     tabTitle();
     el('todayCount').innerHTML='<b>'+answers+'</b> / 30';
     el('todayCount').classList.toggle('many',answers>=1000);
-    el('outputMode').textContent=answers>=200?'LIMIT BREAK':answers>=100?'OVERDRIVE':answers>=50?'OVERCHARGE':answers>=30?'FULL CHARGE':'';
+
     energize?.(answers,l+today);
     showStamps(today,ledger,model.collect(data,l==='ja'?'en':'ja',today));
     summary();
