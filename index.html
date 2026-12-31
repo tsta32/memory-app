@@ -313,21 +313,31 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 <link rel="stylesheet" href="memory-home.css?v=10">
 <style>
 #memoryBoot{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#091423;color:#e6f0ff}
-#memoryBoot ~ #appOuter #setupScreen{visibility:hidden}
+#memoryBoot:not(.complete) ~ #appOuter #setupScreen{visibility:hidden}
 body:has(#memory-sync-local) #memoryBoot{display:none}
-#memoryBoot img{width:68px;border-radius:16px;margin-bottom:14px}
+#memoryBoot .bootDial{position:relative;display:grid;place-items:center;width:112px;height:112px;margin-bottom:12px}
+#memoryBoot img{width:68px;border-radius:16px}
+#memoryBoot svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
+#memoryBoot .bootArc{stroke:#23f4ec;filter:drop-shadow(0 0 4px #00dbee99)}
+#memoryBoot small{color:#54eee6;font:600 14px system-ui;font-variant-numeric:tabular-nums;margin-left:6px}
+#memoryBoot.complete .bootArc{stroke:#aefffa;filter:drop-shadow(0 0 6px #00eaea)}
 #memoryBoot strong{font:750 36px system-ui;letter-spacing:-1.5px}
-#memoryBoot span{margin-top:12px;color:#a6c6e9;font-size:14px}
+#memoryBoot strong + div{margin-top:12px;color:#a6c6e9;font-size:14px}
 #memoryBoot button{margin-top:14px}
-@media(prefers-reduced-motion:no-preference){#memoryBoot img{animation:bootPulse 1s ease-in-out infinite alternate}}
-@keyframes bootPulse{to{opacity:.68}}
+@media(prefers-reduced-motion:no-preference){#memoryBoot.complete{opacity:0;transition:opacity 120ms ease 55ms}}
 </style>
 </head>
 <body>
 <div id="memoryBoot" role="status" aria-live="polite">
-  <img alt="" width="68" height="68" src="icons/memory-180.png?v=179">
+  <div class="bootDial">
+    <img alt="" width="68" height="68" src="icons/memory-180.png?v=179">
+    <svg viewBox="0 0 112 112" fill="none" stroke-width="3" aria-hidden="true">
+      <circle cx="56" cy="56" r="53" stroke="#1b3950"/>
+      <circle class="bootArc" cx="56" cy="56" r="53" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+    </svg>
+  </div>
   <strong>Memory</strong>
-  <span>학습 준비 중</span>
+  <div><span>학습 준비 중</span><small aria-hidden="true">0%</small></div>
   <button type="button" hidden>다시 불러오기</button>
 </div>
 <!-- 업데이트 알림 배너 -->
@@ -1132,6 +1142,27 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
   const setup=document.getElementById('setupScreen');
   const retry=boot.querySelector('button');
   retry.onclick=()=>location.reload();
+  const arc=boot.querySelector('.bootArc');
+  const label=boot.querySelector('small');
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const start=performance.now();
+  let frame, last=-1;
+  function draw(value){
+    arc.setAttribute('stroke-dashoffset',100-value);
+    const percent=Math.floor(value);
+    if(last!==percent)label.textContent=percent+'%';
+    last=percent;
+  }
+  function progress(now){
+    const elapsed=Math.max(0,now-start);
+    // Estimated progress only. Reserve completion for the existing ready signal.
+    const value=elapsed<1500 ? 90*(1-(1-elapsed/1500)**2)
+      : Math.min(99,90+10*(1-Math.exp(-(elapsed-1500)/5000)));
+    draw(value);
+    if(value<99)frame=requestAnimationFrame(progress);
+  }
+  if(!reduced)frame=requestAnimationFrame(progress);
+  else label.hidden=true;
   const slow=setTimeout(()=>{
     boot.querySelector('span').textContent='준비가 길어지고 있어요';
     retry.hidden=false;
@@ -1141,11 +1172,28 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
     watch.disconnect();
     document.removeEventListener('load',ready,true);
     clearTimeout(slow);
-    boot.remove();
+    cancelAnimationFrame(frame);
+    retry.hidden=true;
+    if(reduced || document.hidden || !boot.getClientRects().length){
+      boot.remove();
+      return;
+    }
+    const from=Math.max(0,last);
+    const began=performance.now();
+    function finish(now){
+      const t=Math.max(0,Math.min(1,(now-began)/110));
+      draw(from+(100-from)*t);
+      if(t<1)return requestAnimationFrame(finish);
+      boot.querySelector('span').textContent='학습 준비 완료';
+      boot.classList.add('complete');
+    }
+    requestAnimationFrame(finish);
+    setTimeout(()=>boot.remove(),300);
   }
   const watch=new MutationObserver(ready);
   watch.observe(setup,{attributes:true,attributeFilter:['class','style']});
   document.addEventListener('load',ready,true);
+  ready();
 })();
 </script>
 <script src="business-contexts.js?v=80"></script>
