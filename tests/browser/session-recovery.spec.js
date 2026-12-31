@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const { test, expect } = require('@playwright/test');
 const SYNC = 'toeic-cloud-sync.tsta32.workers.dev';
 const KEY = 'memory_study_session_v1';
@@ -129,7 +130,7 @@ test('reload preserves pending decisions, both retest stages, queue order, and e
     await expect(page.locator('#doneScreen')).toBeVisible();expect(await records()).toEqual(graded);
     await page.reload();
     await page.locator('#memory-sync-local').click();
-    await expect(page.locator('#launchMain')).toBeVisible();
+    await expect(page.locator('#examOptions')).toBeVisible();
     await expect(page.locator('#setupScreen')).toBeVisible();
     await expect(page.locator('#quizScreen')).toBeHidden();
     expect(app.errors).toEqual([]);
@@ -191,6 +192,7 @@ test('cancel returns home immediately and invalidates old callbacks before a new
     await page.evaluate(()=>{const original=window.setTimeout;window.setTimeout=function(fn,ms,...args){if(ms===150){window.__oldAdvance=fn;return 999;}return original(fn,ms,...args);};});
     await submit(page,'Answer 1.');
     await page.locator('#cancelSessionBtn').click();await expect(page.locator('#setupScreen')).toBeVisible();
+    await openExamOptions(page);
     await page.locator('#practiceBtn').click();const current=await page.locator('#koreanText').innerText();
     await page.locator('#answerInput').fill('new session draft');await page.evaluate(()=>window.__oldAdvance());
     await expect(page.locator('#koreanText')).toHaveText(current);await expect(page.locator('#answerInput')).toHaveValue('new session draft');
@@ -228,10 +230,12 @@ test('repeated mobile sessions finish normally and partial exit still requires c
   const app=await fixture(browser,{count:1});const {page}=app;
   try{
     for(let i=0;i<3;i++){
+      await openExamOptions(page);
       await page.locator('#practiceBtn').tap();await submit(page,'Answer 1.');await expect(page.locator('#doneScreen')).toBeVisible();
       expect(JSON.parse(await page.evaluate(()=>localStorage.getItem('memory_study_session_v1'))).status).toBe('ended');
       await page.locator('#restartBtn').tap();await expect(page.locator('#setupScreen')).toBeVisible();
     }
+    await openExamOptions(page);
     await page.locator('#practiceBtn').tap();await page.locator('#answerInput').fill('confirmed partial draft');
     await page.locator('#failAllBtn').tap();
     page.once('dialog',dialog=>dialog.dismiss());await page.locator('#testStatusFailAll').tap();await expect(page.locator('#quizScreen')).toBeVisible();

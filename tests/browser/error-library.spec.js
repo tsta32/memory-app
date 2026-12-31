@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const { test, expect } = require('@playwright/test');
 
 async function localApp(page, legacy = []) {
@@ -20,6 +21,7 @@ async function localApp(page, legacy = []) {
   await page.locator('#memory-sync-local').click();
   // The setup screen is visible before bootstrap finishes loading app.js.
   await page.waitForFunction(() => typeof window.memoryStudySession?.isActive === 'function');
+  await openExamOptions(page);
   await expect(page.locator('#practiceBtn')).toBeVisible();
 }
 
@@ -50,6 +52,7 @@ test('wrong attempts are incremental, offline and durable while correct answers 
     if (request.method() === 'POST') extraRequests.push(request.url());
   });
   await context.setOffline(true);
+  await openExamOptions(page);
   await page.locator('#practiceBtn').click();
   await page.locator('#answerInput').fill('I am ready.');
   await page.locator('#checkBtn').click();
@@ -61,6 +64,7 @@ test('wrong attempts are incremental, offline and durable while correct answers 
     await page.locator('#checkBtn').click();
   }
   await page.locator('#restartBtn').click();
+  await openExamOptions(page);
   await page.locator('#practiceBtn').click();
   await answer('manual correction');
   await page.locator('#markCorrectBtn').click();
@@ -76,6 +80,7 @@ test('wrong attempts are incremental, offline and durable while correct answers 
     };
   });
   await page.locator('#restartBtn').click();
+  await openExamOptions(page);
   await page.locator('#practiceBtn').click();
   await answer('  I ready.  ');
   await page.locator('#nextBtn').click();
@@ -154,6 +159,7 @@ test('a local storage failure is visible and never blocks advancement', async ({
     window.restoreOpen = indexedDB.open.bind(indexedDB);
     indexedDB.open = () => { throw Error('synthetic storage failure'); };
   });
+  await openExamOptions(page);
   await page.locator('#practiceBtn').click();
   await page.locator('#answerInput').fill('I ready.');
   await page.locator('#checkBtn').click();
@@ -197,6 +203,7 @@ test('backup download and restore preserve IndexedDB records without overwriting
     await receiver.locator('#restoreFile').setInputFiles(path);
     await expect(receiver.locator('#memory-sync-local')).toBeVisible();
     await receiver.locator('#memory-sync-local').click();
+    await openExamOptions(receiver);
     await expect(receiver.locator('#practiceBtn')).toBeVisible();
     expect(await receiver.evaluate(() => MemoryErrorLibrary.backup())).toEqual(archive);
     await receiver.evaluate(data => MemoryErrorLibrary.restore(data), archive);
@@ -230,6 +237,7 @@ test('learning can finish while the cloud KV quota is paused', async ({ page }) 
     localStorage.setItem('srs_chapters_v1',JSON.stringify({chapters:[{id:42,name:'일반 업무'}],nextId:43}));
   });
   await page.goto('./');
+  await openExamOptions(page);
   await page.locator('#practiceBtn').click();
   await page.locator('#answerInput').fill('I am ready.');
   await page.locator('#checkBtn').click();

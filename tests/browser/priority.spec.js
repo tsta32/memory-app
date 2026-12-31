@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const {test,expect}=require('@playwright/test');
 const policy=require('../../business-priorities');
 const fixtureRows=policy.items.map((row,i)=>({...row,priority:({0:'essential',8:'essential',1:'important',3:'important',2:'supplementary'})[i]||row.priority}));
@@ -39,7 +40,7 @@ async function current(page){return page.evaluate(()=>JSON.parse(localStorage.ge
 async function answer(page,text){await page.waitForTimeout(320);await page.locator('#answerInput').fill(text);await page.locator('#checkBtn').click();}
 async function restart(page){await page.locator('#restartBtn').click();}
 async function cancel(page){await page.locator('#cancelSessionBtn').click();}
-async function start(page,mode='translation',practice=false){await page.locator('#quizPromptMode').selectOption(mode);await page.locator(practice?'#practiceBtn':'#startBtn').click();await expect(page.locator('#quizScreen')).toBeVisible();}
+async function start(page,mode='translation',practice=false){await openExamOptions(page);await page.locator('#quizPromptMode').selectOption(mode);await page.locator(practice?'#practiceBtn':'#startBtn').click();await expect(page.locator('#quizScreen')).toBeVisible();}
 function healthy(app){expect(app.errors).toEqual([]);expect(app.workerRequests).toEqual([]);}
 
 test('all 200 cards migrate by source rather than id/order, preserve user fields and do not infer past correctness',async({browser})=>{
@@ -139,17 +140,21 @@ test('newly due essential review wins next session without altering the active i
 test('explicit supplementary, category and selected-card sessions respect user scope and practice can assess future unknown cards',async({browser})=>{
   const app=await open(browser,{other:true});const{page}=app;
   try{
+    await openExamOptions(page);
     await page.locator('#quizPriorityMode').selectOption('supplementary');await start(page,'context',true);
     expect((await current(page)).sessionUniqueIds).toEqual([104]);await answer(page,policy.items[2].en);await expect(page.locator('#doneScreen')).toBeVisible();
-    await restart(page);await page.locator('#quizPriorityMode').selectOption('auto');
+    await restart(page);await openExamOptions(page);await page.locator('#quizPriorityMode').selectOption('auto');
+    await openExamOptions(page);
     await page.locator('#chapterSelectList label').filter({hasText:'다른 카테고리'}).locator('input').check();await start(page);
     expect((await current(page)).sessionUniqueIds).toEqual([999]);await cancel(page);
     await page.locator('#tabAllCards').click();await page.locator('#allCardsSearch').fill(policy.items[1].en);
     await page.locator('#allCardsList .fc-row input[type="checkbox"]').check();await page.locator('#selectedQuizBtn').click();
     expect((await current(page)).sessionUniqueIds).toEqual([102]);await cancel(page);
+    await openExamOptions(page);
     await page.locator('#chapterSelectList label').filter({hasText:'전체'}).first().locator('input').check();
     await page.evaluate(()=>{const k='srs_cards_v2',s=JSON.parse(localStorage.getItem(k));for(const c of s.cards.filter(c=>c.priority==='essential')){c.everAnswered=true;c.stage=9;c.dueAt=Date.now()+86400000;delete c.firstCorrectAt;}localStorage.setItem(k,JSON.stringify(s));});
     await page.reload();await page.locator('#memory-sync-local').click();await expect(page.locator('#chapterSelectList')).toContainText('영어업무(일반)');
+    await openExamOptions(page);
     await page.locator('#quizPriorityMode').selectOption('essential');const before=(await data(page)).cards.filter(c=>c.priority==='essential').map(c=>({id:c.id,stage:c.stage,dueAt:c.dueAt,ngCount:c.ngCount}));
     await start(page,'translation',true);expect((await current(page)).sessionUniqueIds).toEqual([100,101]);
     await answer(page,policy.items[0].en);await expect(page.locator('#koreanText')).toHaveText('사용자 번역 1');
@@ -186,6 +191,7 @@ for(const mobile of [false,true]){
 test('migration after reload preserves the frozen active manual queue and its draft',async({browser})=>{
   const app=await open(browser);const{page}=app;
   try{
+    await openExamOptions(page);
     await page.locator('#quizPriorityMode').selectOption('important');await start(page,'context');await page.locator('#answerInput').fill('내가 입력하던 답안');
     const before=await current(page);await page.evaluate(()=>{const k='srs_cards_v2',s=JSON.parse(localStorage.getItem(k));for(const c of s.cards){delete c.priority;delete c.businessTemplateKey;}localStorage.setItem(k,JSON.stringify(s));});
     await page.reload();await expect(page.locator('#answerInput')).toHaveValue('내가 입력하던 답안');const after=await current(page);

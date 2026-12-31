@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const {test,expect}=require('@playwright/test');
 const words=require('../../word-quiz');
 const jp=words.japanese;
@@ -191,6 +192,7 @@ test('Japanese practice is deterministic, filtered by register and situation, wi
   await expect(page.locator('#allWordsList')).toContainText('帰るね');
   await expect(page.locator('#allWordsList')).not.toContainText('休ませてください');
   await page.locator('#tabQuiz').click();
+  await openExamOptions(page);
   await page.locator('#japaneseRegister').selectOption('polite');
   await page.locator('#japaneseSituation').selectOption('직장');
   await page.locator('#startJapanese').click();
@@ -343,6 +345,7 @@ test('Japanese natural meaning import and editing retain highlights and the orig
 test('Japanese optional hint and first error summary keep only a cause code',async({page})=>{
   await fixture(page);
   await page.locator('#studyJapanese').click();
+  await openExamOptions(page);
   await page.locator('#jpLiteralStart').uncheck();
   await page.locator('#startJapanese').click();
   await expect(page.locator('#japaneseLiteral')).toBeHidden();
@@ -407,14 +410,18 @@ test('Japanese replay combines favorite and retry filters and preserves attempts
     localStorage.setItem(key,JSON.stringify(MemoryWordQuiz.japanese.append(s,events)));
   },item.id);
   await page.locator('#studyJapanese').click();
+  await openExamOptions(page);
   await page.locator('#jpStudyMode').selectOption('free');
+  await openExamOptions(page);
   await page.locator('#japaneseQuizHome summary').click();
   await page.locator('#jpFavorite').check();
   await page.locator('#jpRetry').check();
+  await openExamOptions(page);
   await page.locator('#jpRetryCount').fill('4');
   await page.locator('#startJapanese').click();
   await expect(page.locator('#wordQuizStatus')).toContainText('조건에 맞는 학습 이력이 없습니다');
   await page.locator('#wordQuizClose').click();
+  await openExamOptions(page);
   await page.locator('#jpRetryCount').fill('3');
   await page.locator('#startJapanese').click();
   await page.locator('#wordQuizInput').fill('話しています');
