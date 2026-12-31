@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const {test,expect}=require('@playwright/test');
 const sample=[
   {id:1,en:'We could consider another option.',ko:'다른 대안을 검토할 수도 있어요.',context:'회의에서 다른 대안도 검토하자고 제안하려고 할 때.'},
@@ -47,6 +48,7 @@ for(const mode of ['translation','context']){
     const{page,context,errors,workers}=await open(browser,mode==='context');
     const prompt=c=>mode==='context'?c.context:c.ko;
     try{
+      await openExamOptions(page);
       await page.locator('#quizPromptMode').selectOption(mode);
       await page.locator('#customCountInput').fill('2');
       await page.locator('#startBtn').click();

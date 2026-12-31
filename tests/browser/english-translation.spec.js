@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const {test,expect}=require('@playwright/test');
 const words=require('../../word-quiz');
 test('private translations overlay sentence and word prompts without changing the source',async({page})=>{
@@ -19,6 +20,7 @@ test('private translations overlay sentence and word prompts without changing th
     buffer:Buffer.from(JSON.stringify({kind:words.translations.kind,version:1,entries:[pair]}))});
   await expect(page.locator('#sentenceProposalStatus')).toContainText('번역 1개 저장');
   await expect(page.locator('#allCardsPane .fc-ko').first()).toContainText(pair.natural);
+  await openExamOptions(page);
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizKorean')).toHaveText(pair.natural);
@@ -34,7 +36,9 @@ test('private translations overlay sentence and word prompts without changing th
   await page.reload();
   await page.locator('#memory-sync-local').click();
   await expect(page.locator('#allCardsPane .fc-ko').first()).toContainText(pair.natural);
+  await openExamOptions(page);
   await page.locator('#englishQuizHome #showEnglishLiteral').uncheck();
+  await openExamOptions(page);
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#startWordBtn').click();
   await expect(page.locator('#japaneseLiteral')).toBeHidden();
@@ -42,6 +46,7 @@ test('private translations overlay sentence and word prompts without changing th
   await expect(page.locator('#japaneseLiteral')).toHaveText('('+pair.literal+')');
   await expect(page.locator('#japaneseLiteral .word-quiz-highlight')).toHaveText('시험합니다');
   await page.locator('#wordQuizClose').click();
+  await openExamOptions(page);
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#startBtn').click();
   await expect(page.locator('#koreanText')).toHaveText(pair.natural);
@@ -61,6 +66,7 @@ test('Japanese setup keeps controls on separate rows at phone widths',async({pag
   await page.locator('#studyJapanese').click();
   for(const width of [320,402]){
     await page.setViewportSize({width,height:874});
+    await openExamOptions(page);
     const fields=page.locator('#japaneseQuizHome');
     await expect(fields).toBeVisible();
     await expect(fields.locator('select').first()).toHaveCSS('font-size','16px');
@@ -85,6 +91,7 @@ test('sentence replay excludes unseen cards and keeps future schedules',async({p
   },dueAt);
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
+  await openExamOptions(page);
   await page.locator('#enStudyMode').selectOption('free');
   await page.locator('#startBtn').click();
   await expect(page.locator('#koreanText')).toHaveText('회로를 시험합니다.');
@@ -106,6 +113,7 @@ test('word prompt highlights a rephrased literal after a changed particle',async
   },{source,entry,pair});
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
+  await openExamOptions(page);
   await page.locator('#quizPriorityMode').selectOption('all');
   await page.locator('#startWordBtn').click();
   await expect(page.locator('#wordQuizKorean')).toHaveText(pair.natural);

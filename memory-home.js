@@ -11,8 +11,13 @@ function mount(record){
       <canvas aria-hidden="true"></canvas>
       <div class="core"><strong>오늘의 학습</strong><div id="todayCount"></div></div>
     </div><div class="weekGlass">
-    <div class="weekTitle">최근 7일<span id="weekTotal"></span></div><div id="studyWeek"></div></div><button id="summary" type="button" aria-controls="quizPane"></button>
-    <div class="launch"><button type="button" id="launchMain"></button><button type="button" id="launchWord">단어시험</button></div><details id="stamps"><summary><span>학습 스탬프</span><span id="stampStatus"></span></summary><div id="stampStrip"></div><p>영어와 일본어 합산 5문제 이상이면 하루 한 개씩 쌓여요.</p><div id="stampDates"></div></details></div>`;
+    <div class="weekTitle">최근 7일<span id="weekTotal"></span></div><div id="studyWeek"></div></div>
+    <div class="launch"><button type="button" id="examOptions" aria-label="시험 설정" aria-expanded="false" aria-controls="quizPane">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path d="M19.39 8.94L20.17 10.04L22.46 10.26L22.46 13.74L20.17 13.96L19.39 15.06L19.16 16.39L20.62 18.16L18.16 20.62L16.39 19.16L15.06 19.39L13.96 20.17L13.74 22.46L10.26 22.46L10.04 20.17L8.94 19.39L7.61 19.16L5.84 20.62L3.38 18.16L4.84 16.39L4.61 15.06L3.83 13.96L1.54 13.74L1.54 10.26L3.83 10.04L4.61 8.94L4.84 7.61L3.38 5.84L5.84 3.38L7.61 4.84L8.94 4.61L10.04 3.83L10.26 1.54L13.74 1.54L13.96 3.83L15.06 4.61L16.39 4.84L18.16 3.38L20.62 5.84L19.16 7.61Z"/><circle cx="12" cy="12" r="3.6"/>
+      </svg></button></div>
+    <div id="optionsTitle"><strong>시험 설정</strong><button type="button" id="optionsDone">완료</button></div>
+    <details id="stamps"><summary><span>학습 스탬프</span><span id="stampStatus"></span></summary><div id="stampStrip"></div><p>영어와 일본어 합산 5문제 이상이면 하루 한 개씩 쌓여요.</p><div id="stampDates"></div></details></div>`;
   setup.insertBefore(scene,panel);
   const energize=root.MemoryReactor?.mount(scene.querySelector('canvas'));
   let lastStamps='';
@@ -63,38 +68,30 @@ function mount(record){
     };
   }
   offerCleanup().catch(()=>{});
-  // Keep the native exam control (with its existing handler) in the first viewport.
-  const word=el('startWordBtn'),alternate=el('launchWord');
-  word.before(alternate);
-  scene.querySelector('.launch').append(word);
-  alternate.textContent='설정한 범위로 단어시험 시작';
+  // Keep the original start controls, preference bindings and exam handlers.
+  const gear=el('examOptions');
+  gear.before(el('startBtn'),el('startJapanese'),el('startWordBtn'));
+  gear.parentNode.after(el('customCountHint'));
   if(!document.documentElement.dataset.studyLanguage)document.documentElement.dataset.studyLanguage='en';
   heading.classList.add('memoryBrand');
   const lang=()=>document.documentElement.dataset.studyLanguage==='ja'?'ja':'en';
-  function summary(){
-    const ja=lang()==='ja',mode=el(ja?'jpStudyMode':'enStudyMode'),order=el(ja?'japaneseOrder':'englishOrder');
-    const count=el(ja?'japaneseCount':'customCountInput').value;
-    el('summary').textContent=count+'문제 · '+mode.selectedOptions[0].textContent.split(' ·')[0]+' · '+order.selectedOptions[0].textContent;
-    el('launchMain').textContent=ja?'표현시험 시작 →':'문장시험 시작 →';
-    alternate.hidden=ja||word.hidden;
+  function setOptions(open){
+    setup.classList.toggle('editingExam',open);
+    gear.setAttribute('aria-expanded',String(open));
+    gear.setAttribute('aria-label',open?'시험 설정 닫기':'시험 설정');
   }
-  function showOptions(){
-    panel.scrollIntoView({block:'start'});
-  }
-  el('summary').onclick=showOptions;
-  el('launchMain').onclick=()=>{
-    const btn=el(lang()==='ja'?'startJapanese':'startBtn');
-    if(btn.disabled)showOptions();else btn.click();
+  gear.onclick=()=>{
+    setOptions(!setup.classList.contains('editingExam'));
+    window.scrollTo(0,0);
   };
-  el('launchWord').onclick=()=>el('startWordBtn').disabled?showOptions():el('startWordBtn').click();
-  panel.addEventListener('input',summary);
-  panel.addEventListener('change',summary);
-  let y;
-  scene.querySelector('.drawer').addEventListener('touchstart',e=>{y=e.touches[0].clientY;},{passive:true});
-  scene.querySelector('.drawer').addEventListener('touchend',e=>{if(y-e.changedTouches[0].clientY>42)showOptions();},{passive:true});
-  const back=document.createElement('button');
-  back.type='button';back.id='backToTown';back.textContent='↑ 학습 홈';
-  setup.insertBefore(back,panel);
+  el('optionsDone').onclick=()=>{
+    setOptions(false);
+    gear.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  };
+  setup.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&setup.classList.contains('editingExam'))el('optionsDone').click();
+  });
   const review=el('urgencyDetails');
   review.open=false;
   el('stamps').before(review);
@@ -116,8 +113,15 @@ function mount(record){
     banner.lastElementChild.textContent=setup.querySelector('.main-tab.active')?.textContent.trim()||'';
   }
   new MutationObserver(tabTitle).observe(setup.querySelector('.main-tabs'),{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
-  back.onclick=()=>{window.scrollTo(0,0);};
-  setup.querySelector('.main-tabs').addEventListener('click',back.onclick);
+  setup.querySelector('.main-tabs').addEventListener('click',()=>{
+    setOptions(false);
+    window.scrollTo(0,0);
+  });
+  el('studyLanguage').addEventListener('click',()=>setOptions(false));
+  // Reset as the exam opens. A queued close event can arrive after a new gear click.
+  const exam=el('wordQuizDialog');
+  new MutationObserver(()=>{if(exam.open)setOptions(false);})
+    .observe(exam,{attributes:true,attributeFilter:['open']});
   function render(){
     if(setup.style.display==='none'||document.hidden||root.memoryStudySession?.isActive())return;
     const l=lang();
@@ -143,7 +147,7 @@ function mount(record){
 
     energize?.(answers,l+today);
     showStamps(today,ledger,model.collect(data,l==='ja'?'en':'ja',today));
-    summary();
+
     setup.classList.add('memoryReady');
   }
   let timer;
@@ -152,12 +156,14 @@ function mount(record){
   let display=setup.style.display;
   const observer=new MutationObserver(changes=>{
     if(changes.some(change=>change.target!==setup)||display!==setup.style.display){
-      display=setup.style.display;later();
+      display=setup.style.display;
+      if(display==='none')setOptions(false);
+      later();
     }
   });
   observer.observe(setup,{attributes:true,attributeFilter:['style']});
   observer.observe(panel,{attributes:true,attributeFilter:['class']});
-  observer.observe(el('startWordBtn'),{attributes:true,attributeFilter:['hidden']});
+
   el('wordQuizDialog').addEventListener('close',later);
   document.addEventListener('visibilitychange',later);
   root.addEventListener('storage',e=>{if(e.key?.endsWith('srs_settings_v1'))later();});

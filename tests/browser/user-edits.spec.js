@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const {test,expect}=require('@playwright/test');
 const templates=require('../../business-priorities').items;
 const fs=require('node:fs');
@@ -397,6 +398,7 @@ test('storage capacity checks Worker only in settings and reports thresholds and
   await expect(page.locator('#syncCapacityLocal')).toContainText('추정');
   const counted=reads;
   await page.locator('#tabQuiz').click();
+  await openExamOptions(page);
   await page.locator('#practiceBtn').click();
   await expect(page.locator('#answerInput')).toBeVisible();
   await page.evaluate(()=>memoryShowStorageCapacity());

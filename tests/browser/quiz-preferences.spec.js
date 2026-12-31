@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const {test,expect}=require('@playwright/test');
 
 test('quiz preferences survive closing setup without starting either exam',async({page})=>{
@@ -10,7 +11,7 @@ test('quiz preferences survive closing setup without starting either exam',async
   });
   const enter=async()=>{
     await page.locator('#memory-sync-local').click();
-    await expect(page.locator('#launchMain')).toBeVisible();
+    await expect(page.locator('#examOptions')).toBeVisible();
   };
   await enter();
   await expect(page.locator('#jpStudyMode')).toHaveValue('normal');
@@ -37,18 +38,23 @@ test('quiz preferences survive closing setup without starting either exam',async
   await setValues(ja);
   await page.reload();
   await enter();
-  await expect(page.locator('#summary')).toContainText('12문제 · 자유 복습');
+  await expect(page.locator('#quizPane')).toBeHidden();
+  await openExamOptions(page);
+  await expect(page.locator('#japaneseCount')).toHaveValue('12');
   for(const [id,value] of Object.entries({...en,...ja})){
     if(typeof value==='boolean')await expect(page.locator('#'+id)).toBeChecked({checked:value});
     else await expect(page.locator('#'+id)).toHaveValue(value);
   }
   await page.locator('#studyEnglish').click();
-  await expect(page.locator('#summary')).toContainText('13문제 · 기한 복습');
+  await expect(page.locator('#quizPane')).toBeHidden();
+  await openExamOptions(page);
+  await expect(page.locator('#customCountInput')).toHaveValue('13');
   await expect(page.locator('#englishQuizHome .study-options')).toHaveJSProperty('open',true);
   await expect(page.locator('#chapterSelectList input').nth(1)).toBeChecked();
   await expect(page.locator('#bizChapterSelectList input').first()).not.toBeChecked();
   await expect(page.locator('#bizChapterSelectList input').nth(1)).toBeChecked();
   await page.locator('#chapterSelectList input').first().evaluate(el=>el.click());
+  await openExamOptions(page);
   await page.locator('#enStudyMode').selectOption('normal');
   await page.reload();
   await enter();

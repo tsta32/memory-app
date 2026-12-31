@@ -310,22 +310,22 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 ::-webkit-scrollbar-track{background:transparent;}
 ::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--r-full);}
 </style>
-<link rel="stylesheet" href="memory-home.css?v=9">
+<link rel="stylesheet" href="memory-home.css?v=10">
 <style>
 #memoryBoot{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#091423;color:#e6f0ff}
 #memoryBoot ~ #appOuter #setupScreen{visibility:hidden}
 body:has(#memory-sync-local) #memoryBoot{display:none}
-#memoryBoot svg{width:68px;margin-bottom:14px}
+#memoryBoot img{width:68px;border-radius:16px;margin-bottom:14px}
 #memoryBoot strong{font:750 36px system-ui;letter-spacing:-1.5px}
 #memoryBoot span{margin-top:12px;color:#a6c6e9;font-size:14px}
 #memoryBoot button{margin-top:14px}
-@media(prefers-reduced-motion:no-preference){#memoryBoot svg{animation:bootPulse 1s ease-in-out infinite alternate}}
+@media(prefers-reduced-motion:no-preference){#memoryBoot img{animation:bootPulse 1s ease-in-out infinite alternate}}
 @keyframes bootPulse{to{opacity:.68}}
 </style>
 </head>
 <body>
 <div id="memoryBoot" role="status" aria-live="polite">
-  <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#146ed8"/><path d="M9 28V12L20 23L31 12V28" fill="none" stroke="#fff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="20" cy="30" r="2" fill="#87dcff"/></svg>
+  <img alt="" width="68" height="68" src="icons/memory-180.png?v=179">
   <strong>Memory</strong>
   <span>학습 준비 중</span>
   <button type="button" hidden>다시 불러오기</button>
@@ -346,7 +346,7 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
     </div>
 
     <details id="urgencyDetails" open style="margin-bottom:0;">
-      <summary style="list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;padding:6px 2px;margin-bottom:8px;">
+      <summary style="list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;">
         <span style="font-size:12px;font-weight:700;color:var(--text-3);">▾ 복습 현황</span>
       </summary>
       <div class="urgency-grid">
@@ -1166,7 +1166,7 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
 <script src="voice-answer.js?v=13"></script>
 <script src="civilization.js?v=5"></script>
 <script src="memory-reactor.js?v=1"></script>
-<script src="memory-home.js?v=8"></script>
+<script src="memory-home.js?v=9"></script>
 <script src="sync-bootstrap.js?v=127"></script>
 
 </body>

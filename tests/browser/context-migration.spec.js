@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const {test,expect}=require('@playwright/test');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
@@ -18,7 +19,7 @@ async function verify(page,original,data){
  await expect(page.locator('#allCardsList .fc-context')).toContainText('업무기한 질문');
  await page.locator('#tabAdd').click();await page.locator('#moveCardSearch').fill(items[57].en);
  await expect(page.locator('#moveCardList .fc-context')).toContainText('업무기한 질문');
- await page.locator('#tabQuiz').click();await page.locator('#quizPriorityMode').selectOption('all');await page.locator('#quizPromptMode').selectOption('context');await page.locator('#practiceBtn').click();
+ await page.locator('#tabQuiz').click();await openExamOptions(page);await page.locator('#quizPriorityMode').selectOption('all');await openExamOptions(page);await page.locator('#quizPromptMode').selectOption('context');await openExamOptions(page);await page.locator('#practiceBtn').click();
  await expect(page.locator('#koreanText')).toHaveText(items[0].context);
  // The active checkpoint stores IDs; reload must resolve the same migrated cards.
  await page.locator('#answerInput').fill('saved draft');await page.reload();

@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const { test, expect } = require('@playwright/test');
 const { skipRetestCompletely } = require('./retest-helpers');
 
@@ -57,6 +58,7 @@ async function openApp(browser, reference, grammarOptions = {}, extraCards = 0, 
 async function openQuiz(browser, reference, grammarOptions = {}) {
   const testApp = await openApp(browser, reference, grammarOptions);
   const { context, page, diagnostics } = testApp;
+  await openExamOptions(page);
   await page.locator('#practiceBtn').click();
   await expect(page.locator('#quizScreen')).toBeVisible();
   await expect(page.locator('#koreanText')).toHaveText('브라우저 회귀 검사');
@@ -328,6 +330,7 @@ test('real settings UI exposes only the article option and result buttons settle
     await articleOff.page.locator('#tabSettings').click();
     await articleOff.page.locator('[data-grammar-option="article"]').uncheck();
     await articleOff.page.locator('#tabQuiz').click();
+    await openExamOptions(articleOff.page);
     await articleOff.page.locator('#practiceBtn').click();
     await expect(articleOff.page.locator('#quizScreen')).toBeVisible();
     await enterAnswerAndCheck(articleOff.page, 'I saw the bird.');
@@ -354,6 +357,7 @@ test('real settings UI exposes only the article option and result buttons settle
 
   const nextCard = await openApp(browser, 'I went home.', {}, 1);
   try {
+    await openExamOptions(nextCard.page);
     await nextCard.page.locator('#practiceBtn').click();
     await expect(nextCard.page.locator('#quizScreen')).toBeVisible();
     await enterAnswerAndCheck(nextCard.page, 'I go home.');

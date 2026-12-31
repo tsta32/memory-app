@@ -24,16 +24,17 @@ test('mobile study home opens original controls and keeps the two ledgers separa
   await page.route('**/*.workers.dev/**',route=>route.abort());
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
-  await expect(page.locator('#launchMain')).toBeInViewport();
+  await expect(page.locator('#examOptions')).toBeInViewport();
   await page.locator('#studyJapanese').click();
-  await expect(page.locator('#launchMain')).toHaveText('표현시험 시작 →');
+  await expect(page.locator('#startJapanese')).toBeVisible();
   await expect(page.locator('#village,#townDetails,#troopCount')).toHaveCount(0);
   await expect(page.locator('#openStrategy')).toHaveCount(0);
-  await page.locator('#summary').click();
+  await expect(page.locator('#quizPane')).toBeHidden();
+  await page.locator('#examOptions').click();
   await expect(page.locator('#japaneseCount')).toBeInViewport();
-  await page.locator('#backToTown').click();
+  await page.locator('#optionsDone').click();
   await page.locator('#studyEnglish').click();
-  await expect(page.locator('#launchMain')).toHaveText('문장시험 시작 →');
+  await expect(page.locator('#startBtn')).toBeVisible();
   const keys=await page.evaluate(()=>Object.keys(JSON.parse(localStorage.srs_settings_v1)).filter(k=>k.startsWith('civ1:')));
   expect(keys.length).toBe(2);
 });
@@ -43,7 +44,7 @@ test('mobile navigation keeps the language header and bottom tabs across both la
   await page.route('**/*.workers.dev/**',route=>route.abort());
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
-  await expect(page.locator('#launchMain')).toBeInViewport();
+  await expect(page.locator('#examOptions')).toBeInViewport();
   const icon=id=>page.locator(id).evaluate(node=>getComputedStyle(node,'::before').maskImage);
   const english=await icon('#tabAllWords');
   expect(english).toContain('svg');
@@ -64,11 +65,11 @@ test('mobile navigation keeps the language header and bottom tabs across both la
       await expect(page.locator('#townBanner')).toBeInViewport();
       await expect(page.locator('.main-tabs')).toHaveCSS('position','fixed');
       await expect(page.locator('#tabQuiz')).toBeInViewport();
-      await expect(page.locator('#backToTown')).toBeHidden();
+      await expect(page.locator('#optionsDone')).toBeHidden();
     }
     await page.locator('#tabQuiz').click();
     await expect(page.locator('#townBanner')).toBeHidden();
-    await expect(page.locator('#launchMain')).toBeInViewport();
+    await expect(page.locator('#examOptions')).toBeInViewport();
   }
 });
 
@@ -77,19 +78,19 @@ test('study home has no game entry or game assets',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
-  await expect(page.locator('#launchMain')).toBeInViewport();
+  await expect(page.locator('#examOptions')).toBeInViewport();
   await expect(page.locator('.unit')).toHaveCount(0);
   await expect(page.locator('#studyWeek div')).toHaveCount(7);
   await expect(page.locator('#archiveStrategy, #openStrategy')).toHaveCount(0);
   expect(await page.evaluate(()=>performance.getEntriesByType('resource').some(v=>/\/(rome|strategy|regalia-)/.test(v.name)))).toBe(false);
   for(const width of [320,430]){
     await page.setViewportSize({width,height:740});
-    await expect(page.locator('#launchMain')).toBeInViewport();
+    await expect(page.locator('#examOptions')).toBeInViewport();
     await expect(page.locator('#openStrategy')).toHaveCount(0);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
   await page.locator('#studyJapanese').click();
-  await expect(page.locator('#launchMain')).toHaveText('표현시험 시작 →');
+  await expect(page.locator('#startJapanese')).toBeVisible();
   await expect(page.locator('#todayCount')).toHaveText('0 / 30');
   await page.locator('#tabSettings').click();
   await expect(page.locator('#townBanner span')).toHaveText('일본어');
@@ -107,10 +108,10 @@ test('startup keeps legacy setup hidden until study home is mounted',async({page
   try{
     await page.locator('#memory-sync-local').click();
     await expect(page.locator('#memoryBoot')).toBeVisible();
-    await expect(page.locator('#memoryBoot svg')).toHaveCSS('animation-name','none');
+    await expect(page.locator('#memoryBoot img')).toHaveCSS('animation-name','none');
     await expect(page.locator('#setupScreen')).toBeHidden();
   }finally{release();}
-  await expect(page.locator('#launchMain')).toBeInViewport();
+  await expect(page.locator('#examOptions')).toBeInViewport();
   await expect(page.locator('#memoryBoot')).toHaveCount(0);
 });
 
@@ -153,7 +154,7 @@ test('glass dial uses active language and stamps combine both without a separate
   await page.setViewportSize({width:390,height:844});
   await page.goto('/');
   await page.locator('#memory-sync-local').click();
-  await expect(page.locator('#launchMain')).toBeInViewport();
+  await expect(page.locator('#examOptions')).toBeInViewport();
   const solve=async n=>page.evaluate(n=>{
     const d=MemoryCivilization.day(),data=JSON.parse(localStorage.srs_settings_v1||'{}');
     data['civ1:en:'+d+':sample']=n;
@@ -181,4 +182,28 @@ test('glass dial uses active language and stamps combine both without a separate
   await page.locator('#studyJapanese').click();
   await expect(page.locator('#todayCount')).toHaveText('2 / 30');
   await expect(page.locator('#stampStatus')).toContainText('오늘 획득');
+});
+
+test('one launch row and a square settings button per language, with aligned review labels',async({page})=>{
+  await page.route('**/*.workers.dev/**',route=>route.abort());
+  await page.setViewportSize({width:320,height:740});
+  await page.goto('/');
+  await page.locator('#memory-sync-local').click();
+  for(const lang of ['English','Japanese']){
+    await page.locator('#study'+lang).click();
+    await expect(page.locator('#examOptions')).toBeVisible();
+    await expect(page.locator('#quizPane')).toBeHidden();
+    await expect(page.locator('.launch button:visible')).toHaveCount(lang==='English'?3:2);
+    await expect(page.locator('#quizPane :is(#startBtn,#startJapanese,#startWordBtn),#launchWord,#launchMain')).toHaveCount(0);
+    const gear=await page.locator('#examOptions').boundingBox();
+    expect(gear.width).toEqual(gear.height);
+    expect(gear.x+gear.width).toBeLessThanOrEqual(320);
+    const xs=await page.locator('.weekTitle,#urgencyDetails summary span,#stamps summary span:first-child').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().left));
+    expect(xs).toHaveLength(3);
+    expect(Math.max(...xs)-Math.min(...xs)).toBeLessThan(1);
+    await page.locator('#examOptions').click();
+    await expect(page.locator(lang==='English'?'#englishQuizHome':'#japaneseQuizHome')).toBeVisible();
+    await page.locator('#optionsDone').click();
+    await expect(page.locator('#quizPane')).toBeHidden();
+  }
 });

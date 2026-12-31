@@ -1,3 +1,4 @@
+const {openExamOptions}=require('./exam-options');
 const { test, expect } = require('@playwright/test');
 const { skipRetestCompletely } = require('./retest-helpers');
 const { items } = require('../../business-contexts');
@@ -28,7 +29,9 @@ async function openFixture(browser, {all=false, count=1, index=0, contextOptions
 }
 async function saved(page){return page.evaluate(()=>JSON.parse(localStorage.getItem('srs_cards_v2')));}
 async function start(page,practice=false){
+  await openExamOptions(page);
   await page.locator('#quizPriorityMode').selectOption('all');
+  await openExamOptions(page);
   await page.locator('#quizPromptMode').selectOption('context');
   await page.locator(practice?'#practiceBtn':'#startBtn').click();
   await expect(page.locator('#quizScreen')).toBeVisible();
@@ -116,10 +119,11 @@ async function cancel(page){await page.locator('#cancelSessionBtn').click();}
     await page.reload();await page.locator('#memory-sync-local').click();
     await expect(page.locator('#chapterSelectList')).toContainText('업무대화 일반');
     expect((await saved(page)).cards[0].context).toBe(savedContext);
+    await openExamOptions(page);
     await page.locator('#practiceBtn').click();await expect(page.locator('#koreanText')).toHaveText('기존 한국어 0');
     await cancel(page);
     if(savedContext){await start(page,true);await expect(page.locator('#koreanText')).toHaveText(savedContext);}
-    else{await page.locator('#quizPromptMode').selectOption('context');await page.locator('#practiceBtn').click();await expect(page.locator('#customCountHint')).toBeVisible();await expect(page.locator('#customCountHint')).toContainText('저장된 문맥');}
+    else{await openExamOptions(page);await page.locator('#quizPromptMode').selectOption('context');await openExamOptions(page);await page.locator('#practiceBtn').click();await expect(page.locator('#customCountHint')).toBeVisible();await expect(page.locator('#customCountHint')).toContainText('저장된 문맥');}
     expect(workers).toEqual([]);await context.close();
   }
  });
