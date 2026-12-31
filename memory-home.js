@@ -118,7 +118,10 @@ function mount(record){
     window.scrollTo(0,0);
   });
   el('studyLanguage').addEventListener('click',()=>setOptions(false));
-  el('wordQuizDialog').addEventListener('close',()=>setOptions(false));
+  // Reset as the exam opens. A queued close event can arrive after a new gear click.
+  const exam=el('wordQuizDialog');
+  new MutationObserver(()=>{if(exam.open)setOptions(false);})
+    .observe(exam,{attributes:true,attributeFilter:['open']});
   function render(){
     if(setup.style.display==='none'||document.hidden||root.memoryStudySession?.isActive())return;
     const l=lang();
