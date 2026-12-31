@@ -7,10 +7,34 @@ function mount(record){
   const setup=el('setupScreen'),panel=el('quizPane'),heading=setup.querySelector('h1').parentNode;
   const scene=document.createElement('section');
   scene.id='memoryLandscape';
-  scene.innerHTML=`<div class="drawer"><div class="today"><strong>오늘의 학습</strong><span id="todayCount"></span></div><div class="gauge"></div>
-    <div class="weekTitle">최근 7일<span id="weekTotal"></span></div><div id="studyWeek"></div><button id="summary" type="button" aria-controls="quizPane"></button>
-    <div class="launch"><button type="button" id="launchMain"></button><button type="button" id="launchWord">단어시험</button></div></div>`;
+  scene.innerHTML=`<div class="drawer"><div class="reactor">
+      <canvas aria-hidden="true"></canvas>
+      <div class="core"><strong>오늘의 학습</strong><div id="todayCount"></div><span id="outputMode"></span></div>
+    </div><div class="weekGlass">
+    <div class="weekTitle">최근 7일<span id="weekTotal"></span></div><div id="studyWeek"></div></div><button id="summary" type="button" aria-controls="quizPane"></button>
+    <div class="launch"><button type="button" id="launchMain"></button><button type="button" id="launchWord">단어시험</button></div><details id="stamps"><summary><span>학습 스탬프</span><span id="stampStatus"></span></summary><div id="stampStrip"></div><p>영어와 일본어 합산 5문제 이상이면 하루 한 개씩 쌓여요.</p><div id="stampDates"></div></details></div>`;
   setup.insertBefore(scene,panel);
+  const energize=root.MemoryReactor?.mount(scene.querySelector('canvas'));
+  let lastStamps='';
+  function showStamps(today,ledger,other){
+    const {days,count}=model.stamps(ledger,other,today);
+    const signature=today+'/'+count+'/'+days.join(',');
+    if(lastStamps===signature)return;
+    lastStamps=signature;
+    const earned=new Set(days);
+    el('stampStatus').textContent=(count>=5?'오늘 획득':count+' / 5')+' · 누적 '+days.length+'개';
+    el('stampStrip').innerHTML=Array.from({length:7},(_,i)=>{
+      const d=today+i-6,ok=earned.has(d),label=i===6?'오늘':'일월화수목금토'[(d+4)%7];
+      return '<div class="'+(ok?'earned':'')+'"><b aria-label="'+(ok?'획득':'미획득')+'">'+(ok?'✓':'·')+'</b>'+label+'</div>';
+    }).join('');
+    const months=new Map();
+    for(const d of days){
+      const date=new Date(d*86400000),k=date.getUTCFullYear()+'년 '+(date.getUTCMonth()+1)+'월';
+      if(!months.has(k))months.set(k,[]);
+      months.get(k).push(date.getUTCDate()+'일');
+    }
+    el('stampDates').innerHTML=Array.from(months,([k,dates])=>'<div><strong>'+k+' · '+dates.length+'개</strong><p>'+dates.join('  ')+'</p></div>').join('');
+  }
   // No device identifier or shared flag. Deletion requires a local choice.
   const cleanup=el('oldSaveCleanup'),note=el('oldSaveNote'),erase=el('eraseOldSave');
   const titles=new Map([['ardea-local','로마 영지'],['memory-strategy-local','유럽 대전략']]);
@@ -106,8 +130,11 @@ function mount(record){
     el('tabSettings').textContent='설정';
     banner.firstElementChild.textContent=l==='ja'?'일본어':'영어';
     tabTitle();
-    el('todayCount').textContent=answers+' / 30';
-    scene.style.setProperty('--completed',Math.min(100,answers*100/30)+'%');
+    el('todayCount').innerHTML='<b>'+answers+'</b> / 30';
+    el('todayCount').classList.toggle('many',answers>=1000);
+    el('outputMode').textContent=answers>=200?'LIMIT BREAK':answers>=100?'OVERDRIVE':answers>=50?'OVERCHARGE':answers>=30?'FULL CHARGE':'';
+    energize?.(answers,l+today);
+    showStamps(today,ledger,model.collect(data,l==='ja'?'en':'ja',today));
     summary();
     setup.classList.add('memoryReady');
   }

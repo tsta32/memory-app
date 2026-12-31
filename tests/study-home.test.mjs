@@ -12,8 +12,17 @@ test('daily totals keep device and language boundaries at midnight',()=>{
 test('study shell and offline cache exclude retired games and share versioned home files',()=>{
  const html=readFileSync('index.html','utf8'),sw=readFileSync('service-worker.js','utf8')
  assert.doesNotMatch(html+sw,/openStrategy|archiveStrategy|regalia-|rome\/|strategy\//)
- for(const name of ['memory-home.css','memory-home.js','civilization.js']){
+ for(const name of ['memory-home.css','memory-home.js','memory-reactor.js','civilization.js']){
   const href=html.split('"').find(x=>x.startsWith(name+'?v='))
   assert.ok(href&&sw.includes("'./"+href+"'"))
  }
+})
+
+test('five combined answers earn one stamp per day, retained across gaps and midnight',()=>{
+ const d=21000,a=new Map([[d,3],[d-3,20],[d-1,4]]),b=new Map([[d,1],[d-3,7]])
+ assert.deepEqual(totals.stamps(a,b,d),{days:[d-3],count:4})
+ b.set(d,2)
+ assert.deepEqual(totals.stamps(a,b,d),{days:[d,d-3],count:5})
+ b.set(d,180)
+ assert.deepEqual(totals.stamps(b,a,d+1),{days:[d,d-3],count:0})
 })

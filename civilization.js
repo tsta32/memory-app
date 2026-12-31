@@ -12,7 +12,12 @@ function collect(data,lang,today){
   }
   return days;
 }
-const api={day,collect};
+function stamps(en,ja,today){
+  const total=d=>(en.get(d)||0)+(ja.get(d)||0);
+  const days=[...new Set([...en.keys(),...ja.keys()])].filter(d=>d<=today&&total(d)>=5).sort((a,b)=>b-a);
+  return {days,count:total(today)};
+}
+const api={day,collect,stamps};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.MemoryCivilization=api;
 })(globalThis);

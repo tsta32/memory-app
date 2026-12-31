@@ -19,23 +19,54 @@ html{scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom))}
 #studyLanguage button{margin:0;padding:8px 12px;color:var(--text-3);background:none;border:0;border-radius:10px;font-size:14px;min-height:34px}
 #studyLanguage button.active{background:#285484;color:#f0f7ff}
 .memoryReady:has(#quizPane.active) #memoryLandscape{display:block}
-.drawer{background:linear-gradient(154deg,#193d65,#102846);border:1px solid #294969;border-radius:21px;padding:18px;display:grid;gap:13px;grid-template-columns:minmax(0,1fr)}
-.today,.weekTitle{display:flex;align-items:center;justify-content:space-between}
-.today strong{font-size:21px;letter-spacing:-.7px}
-#todayCount{font-size:19px;color:#b6dcff;font-weight:700;font-variant-numeric:tabular-nums}
-.gauge{height:6px;background:#091d34;border-radius:5px;overflow:hidden}
-.gauge:before{content:"";display:block;height:100%;width:var(--completed,0%);background:linear-gradient(90deg,#328fff,#74d9ff);border-radius:inherit}
-.weekTitle{color:#a6c8eb;font-size:13px;font-weight:600;margin-top:6px}
-#studyWeek{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin:0 -5px}
-#studyWeek div{height:78px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;color:#a3bfdc;font-size:12px;font-variant-numeric:tabular-nums}
-#studyWeek b{font-weight:500;font-size:12px}
-#studyWeek i{background:#619dda;width:48%;border-radius:5px;min-height:2px}
-#studyWeek div:last-child{color:#e6f6ff;font-weight:750}
-#studyWeek div:last-child i{background:#7bdbff}
-#summary{border:0;border-top:1px solid #365475;border-radius:0;background:none;color:#c4dcf6;padding:14px 0 2px;font-size:14px;line-height:1.5;word-break:keep-all;text-align:left}
+.memoryReady{
+ --glass:linear-gradient(145deg,#bdfaff26,transparent 12%,#06162845 62%,#0ea5d619),linear-gradient(175deg,#102b43be,#041323dc);
+ --rim:inset 0 1px 1px #dcfcff80,inset 0 -1px 2px #72ddff66,inset 0 0 14px #228bd428;
+}
+body:has(.memoryReady:not([style*="display: none"]) #quizPane.active){
+ background:radial-gradient(ellipse at 50% 18%,#07355255,transparent 48%),#020b17
+}
+.memoryBrand svg rect{fill:#00d9e9}
+.memoryBrand svg path{stroke:#002134}
+.memoryReady #studyLanguage:not([hidden]),.memoryReady .main-tabs,.weekGlass,#summary,#stamps,#memoryLandscape #startWordBtn{
+ border:1px solid #5288ac;background:var(--glass);box-shadow:var(--rim);border-radius:16px
+}
+#studyLanguage button.active{background:#06d7e926;color:#92ffff;box-shadow:inset 0 0 0 1px #36efff}
+.drawer{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.reactor{position:relative;display:grid;place-items:center;margin:-10px -14px -8px;height:clamp(184px,min(68vw,31dvh),286px);pointer-events:none}
+.reactor canvas{display:block;height:100%;position:absolute;width:auto;max-width:100%}
+.core{text-align:center;color:white;z-index:1;text-shadow:0 1px 5px #00142e,0 0 10px #00142eee;line-height:1.1}
+.core strong{font-size:clamp(14px,2.1dvh,18px)}
+#todayCount{font-weight:650;color:#d5ebff;font-size:clamp(15px,2.2dvh,20px);font-variant-numeric:tabular-nums}
+#todayCount b{display:block;font-size:clamp(42px,min(14vw,7.1dvh),65px);color:#fff;letter-spacing:-.04em;margin:3px 0}
+#todayCount.many b{font-size:30px}
+#outputMode:not(:empty){display:block;color:#53ffff;font-size:10px;font-weight:800;letter-spacing:.19em;margin-top:6px}
+.weekGlass{padding:11px 15px 9px}
+.weekTitle{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:750}
+#weekTotal{font-size:14px;color:#d3e9ff}
+#studyWeek,#stampStrip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin:0 -5px}
+#studyWeek div,#stampStrip div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;color:#b4cee3;font-size:12px;font-variant-numeric:tabular-nums}
+#studyWeek div{height:76px}
+#studyWeek b{font-weight:500;font-size:11px}
+#studyWeek i{width:52%;border-radius:6px 6px 1px 1px;background:linear-gradient(#bbffff 0,#00c7d9 12%,#035477 90%);box-shadow:inset 1px 0 3px #c1ffff80,inset -1px 0 3px #33f7ff9c}
+#studyWeek div:last-child{color:#ebffff;font-weight:700}
+#studyWeek div:last-child i{background:linear-gradient(#fff,#00ffff 18%,#00a9cf 86%,#80ffff);box-shadow:0 0 12px #09eefa88,inset 0 1px 3px white}
+#summary,#stamps summary{padding:12px 14px;font-size:14px;min-height:44px;color:#e0f4ff;line-height:1.4;text-align:left;word-break:keep-all}
 .launch{display:flex;gap:9px}
-.launch button,#memoryLandscape #startWordBtn{flex:1.35;border:none;border-radius:13px;background:var(--accent);color:white;font-size:16px;min-height:52px;padding:10px 4px;margin:0;letter-spacing:-.04em}
-#memoryLandscape #startWordBtn{flex:1;background:#29496d;color:#e2efff;font-size:15px}
+.launch button,#memoryLandscape #startWordBtn{flex:1.6;border-radius:14px;font-size:16px;min-height:52px;padding:10px 4px;margin:0;letter-spacing:-.04em}
+#launchMain{background:linear-gradient(175deg,#cfffff,#25f9ff 18%,#00ddeb 72%,#57fcff);color:#002234;font-weight:850;border:1px solid #aaffff;box-shadow:0 4px 21px #03e6ff26,inset 0 2px 4px white}
+#memoryLandscape #startWordBtn{flex:1;color:#e2efff;font-size:15px}
+#stamps summary{display:flex;align-items:center;gap:7px;cursor:pointer;font-weight:700}
+#stamps summary::-webkit-details-marker{display:none}
+#stamps summary:after{content:"›";font-size:18px}
+#stamps[open] summary:after{transform:rotate(90deg)}
+#stampStatus{margin-left:auto;font-size:13px;color:#7affff}
+#stampStrip{margin:4px 8px 12px}
+#stampStrip b{display:grid;place-items:center;width:29px;aspect-ratio:1;border:1px dashed #537895;border-radius:50%}
+#stampStrip .earned b{background:#00efff1f;color:#62ffff;border:1px solid #51ffff;box-shadow:inset 0 0 8px #00ffff55;font-size:18px}
+#stamps p{font-size:13px;color:#b6cfdf;margin:6px 14px 12px;line-height:1.55}
+#stampDates{max-height:190px;overflow:auto;font-size:14px}
+#stampDates strong{margin-left:14px}
 html[data-study-language=ja] #memoryLandscape #startWordBtn{display:none}
 #launchWord{grid-column:1/-1}
 #quizPane{scroll-margin-top:62px}
@@ -57,7 +88,15 @@ html[data-study-language=ja] #memoryLandscape #startWordBtn{display:none}
 .memoryReady .main-tabs{position:fixed;z-index:10;left:0;right:0;bottom:0;width:100%;max-width:530px;margin:auto;gap:0;background:#0e1d30f7;backdrop-filter:blur(16px);padding:6px 0 calc(7px + env(safe-area-inset-bottom));border-top:1px solid #2b4058}
 .memoryReady .main-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0;min-width:0;min-height:54px;gap:5px;border:0;border-radius:0;background:none;font-weight:600;font-size:clamp(11px,3vw,13px);white-space:nowrap;color:#9ab3cc}
 .memoryReady .main-tab[hidden]{display:none!important}
-.memoryReady .main-tab.active{color:#7cbfff}
+.memoryReady .main-tab.active{color:#53ffff}
+.memoryReady .main-tabs{bottom:env(safe-area-inset-bottom);width:calc(100% - 20px);padding:3px 0;background-color:#041322f5}
+@media(max-height:690px){
+ .drawer{gap:6px}
+ .weekGlass{padding-block:6px}
+ .reactor{height:178px}
+ .core strong{font-size:13px}
+ #todayCount b{font-size:38px}
+}
 .memoryReady .main-tab:before{content:"";display:block;width:23px;height:23px;background:currentColor;-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
 #tabQuiz{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.75%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20d%3D%22M3%204q5%20-2%209%201q4%20-3%209%20-1v16q-5%20-2%20-9%201q-4%20-3%20-9%20-1z%20M12%205v16%22%2F%3E%3C%2Fsvg%3E")}
 #tabAllCards{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.75%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20d%3D%22M4%203h16v18H4z%20M8%208h8%20M8%2012h8%20M8%2016h5%22%2F%3E%3C%2Fsvg%3E")}
@@ -71,6 +110,6 @@ html[data-study-language=ja] #memoryLandscape #startWordBtn{display:none}
  .memoryBrand h1{font-size:24px;gap:6px}
  .memoryBrand svg{width:29px}
  #studyLanguage button{padding-inline:8px}
- .drawer,.memoryReady .pane>.card{padding:12px}
+ .memoryReady .pane>.card{padding:12px}
  .launch button,#memoryLandscape #startWordBtn{font-size:14px}
 }
