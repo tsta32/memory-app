@@ -136,3 +136,39 @@ test('only a confirmed local cleanup removes retired campaigns',async({page})=>{
   expect(remaining).not.toContain('memory-strategy-local');
   expect(await page.evaluate(()=>localStorage.srs_settings_v1)).toBe(settings);
 });
+
+test('glass dial uses active language and stamps combine both without a separate save',async({page})=>{
+  test.skip(!!process.env.MEMORY_APP_TEST_URL,'local fixture only');
+  await page.route('**/*.workers.dev/**',route=>route.abort());
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/');
+  await page.locator('#memory-sync-local').click();
+  await expect(page.locator('#launchMain')).toBeInViewport();
+  const solve=async n=>page.evaluate(n=>{
+    const d=MemoryCivilization.day(),data=JSON.parse(localStorage.srs_settings_v1||'{}');
+    data['civ1:en:'+d+':sample']=n;
+    data['civ1:ja:'+d+':sample']=2;
+    localStorage.srs_settings_v1=JSON.stringify(data);
+    MemoryHome.invalidate();
+  },n);
+  await solve(2);
+  await expect(page.locator('#stampStatus')).toContainText('4 / 5');
+  await solve(3);
+  await expect(page.locator('#stampStatus')).toContainText('오늘 획득');
+  await page.locator('#stamps summary').click();
+  await expect(page.locator('#stampStrip .earned')).toHaveCount(1);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await solve(128);
+  await expect(page.locator('#todayCount')).toHaveText('128 / 30');
+  await expect(page.locator('#stampStatus')).toContainText('누적 1개');
+  await expect.poll(()=>page.locator('.reactor canvas').evaluate(c=>{
+    const ctx=c.getContext('2d');
+    return ctx.getImageData(c.width*.786,c.height/2,1,1).data[1];
+  })).toBeGreaterThan(150);
+  await expect(page.locator('#outputMode')).toHaveCount(0);
+  await page.locator('#urgencyDetails summary').click();
+  await expect(page.locator('#dueSoonCount')).toBeVisible();
+  await page.locator('#studyJapanese').click();
+  await expect(page.locator('#todayCount')).toHaveText('2 / 30');
+  await expect(page.locator('#stampStatus')).toContainText('오늘 획득');
+});
