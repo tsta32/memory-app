@@ -6,8 +6,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F7F5F0",
-  "theme_color": "#F7F5F0",
+  "background_color": "#091423",
+  "theme_color": "#091423",
   "icons": [
     {
       "src": "icons/memory-192.png",

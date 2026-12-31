@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="theme-color" content="#F7F5F0" />
+<meta name="theme-color" content="#091423" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Memory" />
@@ -309,67 +309,22 @@ select{font-family:'Nunito',sans-serif;background:var(--surface-2);color:var(--t
 ::-webkit-scrollbar-track{background:transparent;}
 ::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--r-full);}
 </style>
-<link rel="stylesheet" href="memory-home.css?v=6">
+<link rel="stylesheet" href="memory-home.css?v=7">
 <style>
-#memoryBoot{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(ellipse at 50% 43%,#293044,#101620 59%,#090d14);color:#ffe6bb;isolation:isolate}
+#memoryBoot{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#091423;color:#e6f0ff}
 #memoryBoot ~ #appOuter #setupScreen{visibility:hidden}
 body:has(#memory-sync-local) #memoryBoot{display:none}
-#memoryBoot svg{width:min(89vw,400px,88vh);height:auto}
-#memoryBoot strong{font:italic bold clamp(42px,12vw,62px)/1.15 Georgia,serif;letter-spacing:-.055em}
-#memoryBoot span{font:500 13px/2 system-ui,sans-serif;letter-spacing:.14em;margin-top:16px;color:#dbd4c7}
-#memoryBoot button{margin-top:12px;background:#242e40;color:#ffe6bb;border:1px solid #987956;padding:10px 20px;border-radius:6px}
-#memoryBoot button[hidden]{display:none}
-@media(prefers-reduced-motion:no-preference){
-  #memoryBoot .bootRise{transform-origin:50% 145px;animation:bootRise .42s ease-out both}
-  #memoryBoot .bootCity{animation-delay:.38s}
-  #memoryBoot circle{animation:bootSun .85s ease-out both}
-  #memoryBoot span{animation:bootPulse 1s ease-in-out infinite alternate}
-}
-@keyframes bootRise{from{opacity:0;transform:translateY(6px) scaleY(.12)}}
-@keyframes bootSun{from{opacity:.35;transform:translateY(25px)}}
-@keyframes bootPulse{to{opacity:.62}}
-</style>
-<style>
-#openStrategy{display:none}
-.memoryReady:has(#quizPane.active) #openStrategy:not([hidden]){display:block;align-self:flex-end;margin:8px 14px;min-height:44px;border:1px solid #c5ab76;border-radius:3px;background:#191912ed;color:#ffe3af;padding:6px 13px;font:700 15px system-ui}
+#memoryBoot svg{width:68px;margin-bottom:14px}
+#memoryBoot strong{font:750 36px system-ui;letter-spacing:-1.5px}
+#memoryBoot span{margin-top:12px;color:#a6c6e9;font-size:14px}
+#memoryBoot button{margin-top:14px}
+@media(prefers-reduced-motion:no-preference){#memoryBoot svg{animation:bootPulse 1s ease-in-out infinite alternate}}
+@keyframes bootPulse{to{opacity:.68}}
 </style>
 </head>
 <body>
 <div id="memoryBoot" role="status" aria-live="polite">
-  <svg viewBox="0 0 360 168" aria-hidden="true">
-    <defs>
-      <linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#ffd48c"/><stop offset="1" stop-color="#dc6250"/></linearGradient>
-      <path id="roof" d="M-30 0Q-15 0 0-12Q15 0 30 0L21 4H-21Z"/>
-      <path id="hut" d="M0 0V-15H-4L12-27L28-15H24V0Z"/>
-    </defs>
-    <circle cx="180" cy="110" r="42" fill="url(#dawn)"/>
-    <path fill="#42465a" d="M12 143L70 111L92 116L133 81L191 132L231 104L260 117L290 101L349 143Z"/>
-    <path fill="#e1d6c3" d="M111 100L133 81L157 102L134 94L129 99L125 95Z"/>
-    <g fill="#151c29">
-      <use href="#hut" x="28" y="145"/><use href="#hut" x="104" y="145"/>
-      <use href="#hut" x="212" y="145"/><use href="#hut" x="305" y="145"/>
-    </g>
-    <g class="bootRise" fill="#cf7859">
-      <path d="M68 145V80H91V145M78 82V54H81V82"/>
-      <use href="#roof" transform="translate(79 79) scale(.65)"/>
-      <use href="#roof" transform="translate(79 95) scale(.84)"/>
-      <use href="#roof" x="79" y="112"/>
-      <use href="#roof" transform="translate(79 65) scale(.49)"/><use href="#roof" transform="translate(79 128) scale(1.12)"/>
-      <path stroke="#241e26" stroke-width="5" d="M70 87H89M70 104H89M70 121H89"/>
-      <path fill="#96b6ce" d="M254 145V98H259V84Q275 59 291 84V98H297V145M271 76V59H278V76"/>
-      <path stroke="#283248" stroke-width="4" d="M254 99H297M260 106V137M270 106V137M280 106V137M290 106V137"/>
-    </g>
-    <g class="bootRise bootCity" fill="#597a9a">
-      <path d="M183 145V126H198V108H214V145M225 145V82H231V66H235V56H239V33H241V56H245V66H249V82H254V145M296 145V89L318 78V145M321 145V113H333V145"/>
-      <path stroke="#f8d591" stroke-width="3" stroke-dasharray="4 5" d="M233 88V137M240 74V137M247 88V137M304 97V137M312 94V137M206 114V138"/>
-      <g stroke="#f59369" fill="none">
-        <path stroke-width="4" d="M95 145Q116 112 118 49Q120 112 141 145M106 121H130M110 99H126M106 86H130M113 58H123"/>
-        <path stroke-width="2" d="M118 55V24M100 140L128 121L111 99L124 86M136 140L108 121L125 99L112 86"/>
-      </g>
-      <path stroke="#fff1cc" stroke-width="4" d="M107 88H129M115 42H121"/>
-    </g>
-    <path stroke="#d9b47a" d="M15 145H345M98 151H262M158 157H202"/>
-  </svg>
+  <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#146ed8"/><path d="M9 28V12L20 23L31 12V28" fill="none" stroke="#fff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="20" cy="30" r="2" fill="#87dcff"/></svg>
   <strong>Memory</strong>
   <span>학습 준비 중</span>
   <button type="button" hidden>다시 불러오기</button>
@@ -385,10 +340,8 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
 
   <!-- ===== SETUP SCREEN ===== -->
   <div id="setupScreen">
-    <button id="openStrategy" type="button" hidden>로마 영지 ›</button>
-    <button id="archiveStrategy" type="button" hidden>유럽 대전략</button>
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-      <h1 style="font-size:20px;">Memory</h1>
+      <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#146ed8"/><path d="M9 28V12L20 23L31 12V28" fill="none" stroke="#fff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="20" cy="30" r="2" fill="#87dcff"/></svg>Memory</h1>
     </div>
 
     <details id="urgencyDetails" open style="margin-bottom:0;">
@@ -715,6 +668,11 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
           <button type="button" id="addChapterBtn" style="white-space:nowrap;">추가</button>
         </div>
         <p class="muted" id="chapterFeedback" style="margin-top:8px;min-height:16px;"></p>
+      </div>
+      <div class="card" id="oldSaveCleanup" hidden>
+        <h2>이 기기의 이전 게임 저장</h2>
+        <p class="muted" id="oldSaveNote" role="status"></p>
+        <button type="button" id="eraseOldSave">게임 저장 삭제</button>
       </div>
     </div>
 
@@ -1205,9 +1163,9 @@ body:has(#memory-sync-local) #memoryBoot{display:none}
 <script src="word-quiz-ui.js?v=32"></script>
 <script src="sync-merge.js?v=5"></script>
 <script src="voice-answer.js?v=13"></script>
-<script src="civilization.js?v=3"></script>
-<script src="memory-home.js?v=6"></script>
+<script src="civilization.js?v=4"></script>
+<script src="memory-home.js?v=7"></script>
 <script src="sync-bootstrap.js?v=127"></script>
-<script type="module" src="rome/game.mjs"></script>
+
 </body>
 </html>
